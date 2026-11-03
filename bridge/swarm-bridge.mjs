@@ -371,8 +371,12 @@ export function discoverCredentials(home, env) {
 export const LOCAL_SERVERS = [
   { provider: "ollama", name: "Ollama", base: "http://127.0.0.1:11434/v1", probe: "http://127.0.0.1:11434/api/tags" },
   { provider: "lmstudio", name: "LM Studio", base: "http://127.0.0.1:1234/v1", probe: "http://127.0.0.1:1234/v1/models" },
-  { provider: "llamacpp", name: "llama.cpp / Llamafile", base: "http://127.0.0.1:8080/v1", probe: "http://127.0.0.1:8080/v1/models" },
-  { provider: "jan", name: "Jan", base: "http://127.0.0.1:1337/v1", probe: "http://127.0.0.1:1337/v1/models" },
+  // :8080 is llama.cpp's llama-server, a llamafile, or MLX-LM's mlx_lm.server — all OpenAI-compatible.
+  { provider: "llamacpp", name: "llama.cpp / Llamafile / MLX-LM", base: "http://127.0.0.1:8080/v1", probe: "http://127.0.0.1:8080/v1/models" },
+  // :1337 is Jan's API server or Osaurus (osaurus-ai/osaurus) — both OpenAI-compatible.
+  { provider: "jan", name: "Jan / Osaurus", base: "http://127.0.0.1:1337/v1", probe: "http://127.0.0.1:1337/v1/models" },
+  { provider: "mlxserve", name: "mlx-serve", base: "http://127.0.0.1:11234/v1", probe: "http://127.0.0.1:11234/v1/models" },
+  { provider: "locals", name: "Locals", base: "http://127.0.0.1:8321/v1", probe: "http://127.0.0.1:8321/v1/models" },
   { provider: "msty", name: "Msty", base: "http://127.0.0.1:10000/v1", probe: "http://127.0.0.1:10000/v1/models" },
   { provider: "lemonade", name: "Lemonade", base: "http://127.0.0.1:8000/api/v1", probe: "http://127.0.0.1:8000/api/v1/models" },
   { provider: "docker_models", name: "Docker Model Runner", base: "http://127.0.0.1:12434/engines/v1", probe: "http://127.0.0.1:12434/engines/v1/models" },
@@ -429,12 +433,45 @@ export const CLI_AGENTS = {
     argv: ["-p", "{prompt}", "--silent"],
     note: "Runs whatever model your Continue config points at. Point it at a local model and it costs nothing."
   },
+  aider: {
+    bin: "aider", label: "Aider",
+    // --message runs one instruction and exits; no auto-commits so you review the diff yourself.
+    argv: ["--message", "{prompt}", "--yes-always", "--no-auto-commits", "--no-pretty"],
+    modelFlag: ["--model", "{model}"],
+    note: "Aider pair programmer, one-shot. Edits files in the bridge's working folder; never commits."
+  },
+  opencode: {
+    bin: "opencode", label: "OpenCode",
+    argv: ["run", "{prompt}"],
+    note: "OpenCode's non-interactive run, on whatever provider its config selects (local models work)."
+  },
+  cline: {
+    bin: "cline", label: "Cline CLI",
+    argv: ["--yolo", "{prompt}"],
+    note: "Cline's headless mode. --yolo auto-approves its own actions, so this only runs when CLI agents are allowed."
+  },
+  interpreter: {
+    bin: "interpreter", label: "Open Interpreter",
+    argv: ["exec", "{prompt}"],
+    modelFlag: ["-m", "{model}"],
+    note: "Open Interpreter's non-interactive exec mode."
+  },
   bsk: {
     bin: "bsk", label: "BrowserSkill",
     argv: ["{prompt}"],          // the app passes an explicit bsk subcommand line
     raw: true,
     note: "Tencent BrowserSkill. Borrows a tab from your real logged-in browser. Page content is untrusted."
   }
+};
+
+/* Runtimes worth knowing about. Detected only — SWARM OS never installs or
+ * starts them for you. */
+export const RUNTIME_BINS = {
+  openshell: { bin: "openshell", label: "NVIDIA OpenShell", note: "Kernel-enforced sandboxes for agents. Run CLI agents inside one: openshell sandbox create --name swarm" },
+  mlx_lm: { bin: "mlx_lm.server", label: "MLX-LM server", note: "mlx_lm.server --model <repo> serves an OpenAI API on :8080 (Apple silicon)." },
+  mlx_serve: { bin: "mlx-serve", label: "mlx-serve", note: "Serves MLX models on :11234." },
+  locals: { bin: "locals", label: "Locals", note: "Agent-oriented local server on :8321." },
+  ollama: { bin: "ollama", label: "Ollama", note: "ollama serve on :11434." }
 };
 
 /* ========================================================== SANDBOXES
@@ -531,6 +568,10 @@ export async function startBridge(opts = {}) {
       return { id, label: c.label, bin: c.bin, path: bin || null, installed: !!bin, note: c.note, argv: c.argv };
     });
   }
+  /* Runtimes the app reports but never launches on its own. */
+  function detectRuntimes() {
+    return Object.entries(RUNTIME_BINS).map(([id, r]) => { const p = whichSync(r.bin) || null; return { id, ...r, path: p, installed: !!p } });
+  }
 
   /* ------------------------------------------------------------- HTTP I/O */
   function cors(res) {
@@ -571,6 +612,7 @@ export async function startBridge(opts = {}) {
 
   let CREDS = discoverCredentials(HOME, env);
   let CLIS = detectClis();
+  let RUNTIMES = detectRuntimes();
   let LOCALS = [];
   let localsAt = 0;
   async function refreshLocals(force) {
@@ -594,7 +636,7 @@ export async function startBridge(opts = {}) {
       // names and sources only. Values never leave this process.
       cli: Object.entries(CREDS.found).map(([p, v]) => ({ provider: p, source: v.source, preview: redact(v.key) })),
       searchCli: Object.entries(CREDS.search).map(([p, v]) => ({ provider: p, source: v.source, preview: redact(v.key) })),
-      clis: CLIS, localServers: LOCALS,
+      clis: CLIS, localServers: LOCALS, runtimes: RUNTIMES,
       // apiBase can itself come from a secret, so the page only learns whether one is set.
       continue: {
         present: cont.present, file: cont.file, hubRefs: cont.hubRefs,
@@ -637,7 +679,7 @@ export async function startBridge(opts = {}) {
     if (url.pathname === "/v1/hello") {
       if (!authed(req)) return send(res, 401, { ok: false, error: "Bad or missing pairing token." });
       CREDS = discoverCredentials(HOME, env);
-      CLIS = detectClis();
+      CLIS = detectClis(); RUNTIMES = detectRuntimes();
       await refreshLocals(url.searchParams.get("rescan") === "1");
       return send(res, 200, hello());
     }

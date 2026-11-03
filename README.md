@@ -6,7 +6,59 @@ SWARM OS is an agentic super harness. You talk to one orchestrator model, and it
 - **On the web, from any phone or laptop.** Deploy it to Vercel. It installs to the home screen and includes an optional cloud bridge.
 - **As a single HTML file in a browser**, next to the standalone bridge script.
 
+## The interface
+
+Seven sections instead of twenty-six tabs: **Chat, Swarm, Build, Memory, Activity, Tools, Settings**. Each section's views are tabs in the top bar, so everything is one click away and the main actions sit in a one-line header above the fold. In the chat views the composer stays on screen; only the messages scroll.
+
+- **A menu that gets out of the way.** Collapse it to icons with « or **⌘B / Ctrl+B**, and expand it the same way. While a run is working it tucks itself away and comes back when the run ends (Settings → Themes → *Tuck the menu away while a run is working*). Jump straight to a section with **⌘1–⌘7**. On a phone it becomes a drawer behind a bottom bar.
+- **Live highlighting.** Every action pulses the section it belongs to: a model call lights Chat, an agent lights Swarm, an artifact lights Build, a page fetch lights Activity. Sections you are not looking at count what you missed. The latest action is always in the top bar; click it for the log.
+- **Everything links.** An audit entry links to its session, agent, artifact, workflow and the site it touched. An agent card links to its activity and to the artifacts it wrote. A memory links to the session it came from.
+- **Themes that work.** Every theme is a full palette, and each swatch shows its own colours. Picking one repaints the whole app (it used to change only a hidden attribute, which the Studio's own colours overrode). **◐** in the menu cycles through them.
+
 ## What it does
+
+### Audit log
+
+**Activity → Audit log** records every model call (provider, model, endpoint, prompt excerpt, tokens, cost), every tool call with its arguments and result, agent spawns and finishes, web searches and every page fetched, MCP calls, CLI agent runs, artifact writes, approvals and declines, memory changes, workflow stages and errors. Each entry has an ISO timestamp to the millisecond, a start time and a duration. Filter by kind, by text, by problems only, or by one agent, session or workflow; export as JSON or CSV. Keys and tokens are redacted from the details before anything is stored. Up to 5,000 entries are kept on the device (IndexedDB).
+
+### Long-term memory and Dreaming
+
+Memory follows [Letta](https://github.com/letta-ai/letta) and [mem0](https://github.com/mem0ai/mem0); the code is SWARM OS's own:
+
+- **Core memory.** Three short blocks, about you, the current project and how the swarm should behave. Every orchestrator and agent prompt carries them.
+- **Archival memory.** Facts, preferences and lessons, recalled by relevance to each request rather than dumped wholesale (8 by default; pinned ones always). The orchestrator has `remember` and `recall_memory`; agents have `memory_search` and `memory_save`.
+- **Extraction.** After each turn, durable facts are pulled out of the exchange. This uses a heuristic, plus a local or free model when one is reachable (a paid model only if you allow it). Near-duplicates update the existing memory instead of piling up.
+- **Lessons.** A run that misses part of its Definition of Done leaves a lesson for next time (the Reflexion pattern).
+- **Dreaming.** When you have been idle for two minutes and nothing is running, a local or free model free-associates across your memories, recent sessions, artifacts and unfinished criteria, and leaves a few ideas. It runs on a schedule you choose. Nothing acts on a dream until you send it to the chat; with no model available, an offline heuristic still pairs up unrelated threads.
+
+### Workflows
+
+**Build → Workflows** runs well-known shapes of multi-agent work on one small engine. You can watch each stage, every document becomes an artifact, and everything is audited.
+
+| Workflow | Stages | After |
+|---|---|---|
+| 🐘 **Elephant–Goldfish design review** | Brainstorm (no code) → Goldfish lenses on the concept → design doc → six fresh-context Goldfish reviewers (comprehension explain-back, structural, hostile design critic, implementation readiness, zoom-out, **security**) → synthesizer → go / no-go Goldfish | [google/elephant-goldfish-model](https://github.com/google/elephant-goldfish-model) |
+| 🏭 **Software factory** | Triage → bounded spec → implement → cold verifier → code review → **your decision** (it never merges on its own) | [addyosmani/factory](https://github.com/addyosmani/factory), [awesome-software-factories](https://github.com/varun1505/awesome-software-factories) |
+| 🔎 **Local research agent** | Plan sub-questions → search → read the best pages → answer citing only what was read → citation check | [outputlayer/local-research-agent](https://github.com/outputlayer/local-research-agent) |
+| 👥 **Crew** | Researcher → writer → editor, each with a role, goal and expected output | [crewAI](https://github.com/crewAIInc/crewAI) |
+| ⟳ **Critique loop** | Draft ⇄ critic until it passes (max 3 rounds) | LangGraph-style state loop |
+| 💬 **Group chat debate** | Optimist, skeptic and pragmatist, round robin × 2 → moderator decision | AutoGen-style group chat |
+| ⚙ **Coder + tester pair** | Coder → tester (fresh) → coder fixes | — |
+
+"Fresh context" is the Goldfish idea: that reviewer receives only the document, with no chat history and no earlier stages, so it cannot fill gaps from context a real reader will not have. The test suite checks this. The Security Goldfish is SWARM OS's addition; EGM's default panel has none.
+
+### Evals
+
+**Activity → Evals**, after the eval-first habit [ai-engineering-from-scratch](https://github.com/rohitg00/ai-engineering-from-scratch) teaches. Write cases one per line as `prompt | expected | exact · contains · regex · judge`, pick models, and run. Per model you get pass rate, judge score, latency and cost as bars, a case-by-model grid, and a pass-rate-over-time chart across saved runs. Free mode applies here too.
+
+### More coding agents, more local servers, skill packs
+
+- **CLI agents through the bridge**, alongside Claude Code, Codex, Gemini, Kimi and Continue: **Aider** (`--message … --yes-always --no-auto-commits`, so it never commits on its own), **OpenCode** (`run`), **Cline** (headless `--yolo`), **Open Interpreter** (`exec`). As before, CLI agents only run when you allow them.
+- **Local servers probed:** MLX-LM's `mlx_lm.server` (:8080, shared with llama.cpp), **mlx-serve** (:11234), **Locals** (:8321), **Osaurus** (:1337, shared with Jan), plus the eight Continue runtimes. All are OpenAI-compatible and free.
+- **Runtimes detected, never started for you:** NVIDIA **OpenShell** (kernel-enforced agent sandboxes; run CLI agents inside one for stronger isolation), `mlx_lm.server`, `mlx-serve`, `locals`, `ollama`.
+- **Skill packs from GitHub:** browse [affaan-m/ECC](https://github.com/affaan-m/ECC) (imported scoped to coder agents), [addyosmani/agent-skills](https://github.com/addyosmani/agent-skills) and the EGM skills, and import the ones you want. Each keeps its source and license. **Push to disk** then makes them available to Claude Code and Kimi as well. Third-party skills are instructions, so read one before you enable it.
+
+Not integrated, and why: the Swift libraries (mlx-swift, mlx-swift-lm, agent-squad's Swift port) would need a native rewrite of an Electron app. thenamangoyal/multi-agent-mlx has no license, so none of its code is used. Octopus-SI-OS and dsh-superagent are full systems with their own kernels or hosts; their ideas informed Dreaming and the attention-light approvals. past.dev could not be fetched. OpenHands' headless CLI flags could not be verified from its repository, so it is not wired in as a CLI agent; it can still use SWARM OS's local servers.
 
 ### Live artifacts: watch the swarm build
 
@@ -140,5 +192,7 @@ test/                node:test suites and the Electron smoke runner
 The first commit is the harness and bridge exactly as provided, so `git diff` against it shows every change.
 
 ## Acknowledgements
+
+The Elephant–Goldfish workflow follows the method of [google/elephant-goldfish-model](https://github.com/google/elephant-goldfish-model) (Apache-2.0); its reviewer personas are paraphrased and condensed, with attribution in the source and in `THIRD_PARTY_NOTICES.md`. Memory follows ideas from Letta and mem0 (Apache-2.0), and the workflows follow addyosmani/factory, crewAI, LangGraph, AutoGen and outputlayer/local-research-agent. All of it is reimplemented; none of their code is included.
 
 Local-runtime default ports and the `config.yaml`/`.env` layout follow [Continue](https://github.com/continuedev/continue) (Apache-2.0). No Continue source code is included. Features were ported from the author's Agent-OS Forge 5 and RTBT Forge harnesses, and modelled on [Open WebUI](https://github.com/open-webui/open-webui)'s chat experience (reimplemented, not copied).

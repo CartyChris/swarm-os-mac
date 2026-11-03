@@ -5,7 +5,8 @@ import os from "node:os";
 import path from "node:path";
 import http from "node:http";
 import {
-  startBridge, tinyYaml, discoverContinue, discoverCredentials, detectLocalServers, fill, parseDotEnv
+  startBridge, tinyYaml, discoverContinue, discoverCredentials, detectLocalServers, fill, parseDotEnv,
+  CLI_AGENTS, LOCAL_SERVERS, RUNTIME_BINS
 } from "../bridge/swarm-bridge.mjs";
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "swarm-bridge-test-"));
@@ -45,6 +46,9 @@ fs.writeFileSync(path.join(tmp, "app.html"), "<!doctype html><title>SWARM OS</ti
 
 // A stand-in coding CLI: prints its argv after a short delay.
 fs.writeFileSync(path.join(bin, "cn"), "#!/bin/sh\nsleep 0.3\nprintf 'ARGS:'\nfor a in \"$@\"; do printf '[%s]' \"$a\"; done\necho\n", { mode: 0o755 });
+// Stand-ins for aider and openshell, to prove argv shape and runtime detection.
+fs.writeFileSync(path.join(bin, "aider"), "#!/bin/sh\nprintf 'ARGS:'\nfor a in \"$@\"; do printf '[%s]' \"$a\"; done\necho\n", { mode: 0o755 });
+fs.writeFileSync(path.join(bin, "openshell"), "#!/bin/sh\necho openshell\n", { mode: 0o755 });
 
 const env = { PATH: bin + path.delimiter + (process.env.PATH || ""), HOME: home };
 let bridge, detectCalls = 0;
@@ -172,6 +176,30 @@ test("CLI agent runs to completion with the prompt intact", async () => {
   const out = lines.filter((l) => l.type === "stdout").map((l) => l.text).join("");
   assert.equal(out.trim(), "ARGS:[-p][costs $'5 and $& more][--silent]");
   assert.deepEqual(lines.at(-1), { type: "end", code: 0 });
+});
+
+test("new coding CLIs run headless with the prompt as one argument, and the model flag only when asked", async () => {
+  for (const id of ["aider", "opencode", "cline", "interpreter"]) {
+    const def = CLI_AGENTS[id];
+    assert.ok(def && def.bin, id + " missing");
+    assert.equal(def.argv.filter((a) => a === "{prompt}").length, 1, id + " must pass the prompt exactly once");
+  }
+  assert.ok(CLI_AGENTS.aider.argv.includes("--no-auto-commits"), "aider must never commit on its own");
+  const r = await call("/v1/cli/run", { method: "POST", body: JSON.stringify({ cli: "aider", prompt: "fix it; rm -rf /", model: "ollama/qwen2.5-coder" }) });
+  const lines = (await r.text()).trim().split("\n").map((l) => JSON.parse(l));
+  const out = lines.filter((l) => l.type === "stdout").map((l) => l.text).join("").trim();
+  assert.equal(out, "ARGS:[--message][fix it; rm -rf /][--yes-always][--no-auto-commits][--no-pretty][--model][ollama/qwen2.5-coder]");
+});
+
+test("MLX-family local servers are probed, and runtimes are reported but never started", async () => {
+  const ports = LOCAL_SERVERS.map((l) => new URL(l.base).port);
+  for (const p of ["11434", "1234", "8080", "1337", "11234", "8321"]) assert.ok(ports.includes(p), "no probe for :" + p);
+  assert.ok(RUNTIME_BINS.openshell && RUNTIME_BINS.mlx_lm);
+  const j = await (await call("/v1/hello")).json();
+  const os1 = j.runtimes.find((x) => x.id === "openshell");
+  assert.equal(os1.installed, true);
+  assert.equal(j.runtimes.find((x) => x.id === "locals").installed, false);
+  assert.ok(j.clis.some((c) => c.id === "aider" && c.installed));
 });
 
 test("CLI agents are refused when not allowed", async () => {

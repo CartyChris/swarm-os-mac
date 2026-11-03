@@ -37,6 +37,15 @@ const ollama = http.createServer((req, res) => {
       if (body.stream && /GAME/.test(lastText) && !/Definition of Done|criteria/i.test(lastText)) return streamSlow(res, gameReply(lastText));
       if (body.stream && /TOOLART/.test(lastText) && !toolDone) return streamToolCall(res);
       const sys = String(body.messages[0]?.role === "system" ? body.messages[0].content : "");
+      const reply = (content) => { res.writeHead(200, { "Content-Type": "application/json" }); res.end(JSON.stringify({ choices: [{ index: 0, message: { role: "assistant", content }, finish_reason: "stop" }], usage: { prompt_tokens: 5, completion_tokens: 9 } })); };
+      if (!body.stream && /You extract durable memories/.test(sys)) return reply(JSON.stringify({ memories: /TypeScript/.test(lastText) ? [{ text: "Prefers TypeScript for all code examples", kind: "preference" }] : [] }));
+      if (!body.stream && /dreaming between tasks/.test(sys)) return reply(JSON.stringify({ ideas: [{ title: "Offline sync", idea: "Combine the TypeScript preference with the kanban app idea.", why: "both recur", next_step: "Sketch a sync model" }, { title: "Eval the evals", idea: "Track judge drift.", why: "trust", next_step: "Add a judge-agreement eval" }] }));
+      if (!body.stream && /final, fresh reviewer/.test(sys)) return reply(JSON.stringify({ verdict: "GO WITH CHANGES", blockers: ["No rate limit on webhook retries"], must_fix_first: ["Add backoff"], reason: "Sound design with one gap." }));
+      if (!body.stream && /You triage work/.test(sys)) return reply(JSON.stringify({ route: "implement", size: "S", reason: "clear bug" }));
+      if (!body.stream && /independent verifier who has seen only the spec/.test(sys)) return reply(JSON.stringify({ verdict: "pass", criteria: [{ criterion: "export not empty", met: true, why: "patched" }], risks: [] }));
+      if (!body.stream && /What is 17 \* 23/.test(lastText)) return reply("391");
+      if (!body.stream && /capital of Australia/.test(lastText)) return reply("The capital is Canberra.");
+      if (!body.stream && /You are a Goldfish/.test(sys)) return reply("- [MAJOR] Section 3 never defines “delivery attempt”.\nVERDICT: needs work");
       if (/suggest what a user might sensibly ask next/.test(sys)) {
         res.writeHead(200, { "Content-Type": "application/json" });
         return res.end(JSON.stringify({ choices: [{ index: 0, message: { role: "assistant", content: '["What about mobile?","Show a code example","Make it faster"]' }, finish_reason: "stop" }], usage: { prompt_tokens: 5, completion_tokens: 9 } }));
@@ -154,6 +163,9 @@ before(async () => {
   page.on("pageerror", (e) => errors.push(String(e)));
   await page.goto(bridge.url + "/");
   await page.waitForFunction(() => window.SWARM && window.SWARM.state && window.SWARM.state.ready, null, { timeout: 30000 });
+  // Background memory extraction makes its own model call after each turn; the
+  // tests that count model calls switch it off, the memory test switches it on.
+  await page.evaluate(() => { SWARM.state.settings.memoryExtract = false; });
 });
 after(async () => {
   await browser?.close();
@@ -541,6 +553,28 @@ test("Design Studio: wallpaper, texture and button styles apply", async (t) => {
 });
 
 
+test("themes: clicking a theme really changes the colours on screen", async (t) => {
+  if (skip) return t.skip(skip);
+  await page.evaluate(() => { SWARM.state.layout = "advanced"; SWARM.state.view = "studio"; SWARM.applySkin({ ...SWARM.state.skin, base: "forge" }, false); SWARM.render(); });
+  const read = () => page.evaluate(() => { const cs = getComputedStyle(document.documentElement); return { bg: cs.getPropertyValue("--bg").trim(), accent: cs.getPropertyValue("--accent").trim(), text: cs.getPropertyValue("--text").trim(), body: getComputedStyle(document.body).backgroundImage, scheme: cs.colorScheme }; });
+  const before = await read();
+  await page.click('[data-skin-base="terminal"]');
+  const term = await read();
+  assert.notEqual(term.bg, before.bg, "background did not change");
+  assert.notEqual(term.accent, before.accent, "accent did not change");
+  assert.notEqual(term.body, before.body, "page background did not repaint");
+  await page.click('[data-skin-base="paper"]');
+  const paper = await read();
+  assert.equal(paper.scheme, "light");
+  assert.ok(SWARM_luma(paper.bg) > 0.8 && SWARM_luma(paper.text) < 0.3, "light theme is not light: " + JSON.stringify(paper));
+  // Every theme swatch previews its own colours, not the current theme's.
+  const fills = await page.$$eval("[data-skin-base] b", (bs) => bs.map((b) => b.getAttribute("style")));
+  assert.equal(new Set(fills).size, fills.length, "swatches look identical");
+  // The command palette path works too, and the choice survives a reload of the skin.
+  await page.evaluate(() => { SWARM.applySkin({ ...SWARM.state.skin, base: "forge", ...SWARM.THEME_PALETTES.forge }, false); SWARM.render(); });
+});
+function SWARM_luma(h) { const n = parseInt(String(h).replace("#", "").padEnd(6, "0").slice(0, 6), 16); return (0.299 * (n >> 16 & 255) + 0.587 * (n >> 8 & 255) + 0.114 * (n & 255)) / 255; }
+
 test("critique & revise: an independent review rewrites an answer with real defects", async (t) => {
   if (skip) return t.skip(skip);
   seen.length = 0;
@@ -641,6 +675,193 @@ test("an artifact snapshot can be attached to the chat for a vision model", asyn
   assert.equal(a.name, "card.png"); assert.equal(a.type, "image/png");
   assert.match(a.dataUrl, /^data:image\/png;base64,/);
   await page.evaluate(() => { SWARM.state.pendingAttachments.length = 0; SWARM.render(); });
+});
+
+test("shell: seven groups, the menu collapses and expands, sub-tabs and shortcuts switch views", async (t) => {
+  if (skip) return t.skip(skip);
+  await page.evaluate(() => { localStorage.setItem("swarmos.side", "expanded"); SWARM.state.groupLast = {}; SWARM.state.layout = "advanced"; SWARM.state.view = "orchestrator"; SWARM.render(); });
+  assert.equal(await page.locator(".side [data-gnav]").count(), 7);
+  const wide = await page.locator(".side").evaluate((e) => e.getBoundingClientRect().width);
+  await page.click('.side [data-action="side-toggle"]');
+  assert.equal(await page.evaluate(() => document.documentElement.dataset.side), "collapsed");
+  const narrow = await page.locator(".side").evaluate((e) => e.getBoundingClientRect().width);
+  assert.ok(narrow < 80 && wide > 180, `menu did not get out of the way: ${wide} → ${narrow}`);
+  await page.keyboard.press("Control+b");
+  assert.equal(await page.evaluate(() => document.documentElement.dataset.side), "expanded");
+  await page.click('.side [data-gnav="activity"]');
+  assert.equal(await page.evaluate(() => SWARM.state.view), "activity");
+  assert.deepEqual(await page.locator(".subtabs [data-subtab]").evaluateAll((b) => b.map((x) => x.dataset.subtab)), ["activity", "monitor", "trace", "evals", "runs"]);
+  await page.click('.subtabs [data-subtab="evals"]');
+  assert.equal(await page.evaluate(() => SWARM.state.view), "evals");
+  await page.keyboard.press("Control+3");
+  assert.equal(await page.evaluate(() => SWARM.state.view), "artifacts");
+  // The composer is on screen without scrolling.
+  await page.evaluate(() => { SWARM.state.view = "orchestrator"; SWARM.render(); });
+  const box = await page.locator("#chatInput").boundingBox();
+  assert.ok(box && box.y + box.height <= 960, "composer is below the fold: " + JSON.stringify(box));
+});
+
+test("audit log: every model call is time-stamped, linked, live-highlighted and exportable", async (t) => {
+  if (skip) return t.skip(skip);
+  await page.evaluate(() => { SWARM.doAction("new-session"); SWARM.state.settings.requireDoD = false; SWARM.state.settings.useTools = false; SWARM.state.layout = "advanced"; SWARM.state.view = "orchestrator"; SWARM.render(); });
+  const before = await page.evaluate(() => SWARM.state.events.length);
+  await page.fill("#chatInput", "AUDITME please");
+  await page.click('[data-action="send"]');
+  // While the run is working the Chat group glows.
+  await page.waitForFunction(() => document.querySelector('.side [data-gnav="chat"]')?.classList.contains("live"), null, { timeout: 10000 });
+  await page.waitForFunction(() => !SWARM.RUN.active, null, { timeout: 20000 });
+  const e = await page.evaluate((n) => { const s = SWARM.currentSession().id; return SWARM.state.events.slice(0, SWARM.state.events.length - n).find((x) => x.type === "model" && x.refs?.session === s && x.refs?.role === "orchestrator"); }, before);
+  assert.ok(e, "no audited model call for this session");
+  assert.match(e.created, /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/);
+  assert.ok(e.started && e.ms >= 0 && e.model && e.url, "missing timing/model/url: " + JSON.stringify(e));
+  assert.match(e.detail.prompt, /AUDITME/);
+  await page.evaluate(() => { SWARM.state.auditFilter = { kind: "model" }; SWARM.state.view = "activity"; SWARM.render(); });
+  assert.ok(await page.locator(".audit-row").count() >= 1);
+  const csv = await page.evaluate(() => SWARM.auditCsv(SWARM.auditRows()));
+  assert.match(csv.split("\n")[0], /^created,started,ms,type,level,ok,label,model/);
+  assert.match(csv, /AUDITME|ollama/);
+  // A link in the log goes straight to the session it belongs to.
+  await page.click(`.audit-row >> nth=0`);
+  await page.click(`.audit-row[open] [data-goto^="session:"] >> nth=0`);
+  assert.equal(await page.evaluate(() => SWARM.state.view), "orchestrator");
+  // Pulses light the group that owns the action, and mark it unseen elsewhere.
+  await page.evaluate(() => SWARM.pulse("dreams"));
+  assert.ok(await page.locator('.side [data-gnav="memory"]').evaluate((b) => b.classList.contains("live") && !b.querySelector(".badge").hidden));
+  await page.evaluate(() => { SWARM.state.auditFilter = {}; });
+});
+
+test("memory: core memory reaches every prompt; facts are extracted, merged and recalled", async (t) => {
+  if (skip) return t.skip(skip);
+  await page.evaluate(() => { SWARM.state.view = "memory"; SWARM.state.layout = "advanced"; SWARM.render(); });
+  await page.fill("#core-human", "My name is Chris. I build agent harnesses.");
+  await page.evaluate(() => { SWARM.state.settings.memoryExtract = true; SWARM.doAction("new-session"); SWARM.state.view = "orchestrator"; SWARM.render(); });
+  seen.length = 0;
+  await page.fill("#chatInput", "I prefer TypeScript over Python for all examples. Write a hello world.");
+  await page.click('[data-action="send"]');
+  await page.waitForFunction(() => SWARM.state.memories.some((m) => /TypeScript/.test(m.text) && m.kind === "preference"), null, { timeout: 20000 });
+  const sys = String(seen.find((b) => b.stream)?.messages[0].content || "");
+  assert.match(sys, /<human>\nMy name is Chris/);
+  const mems = await page.evaluate(() => SWARM.state.memories.filter((m) => /TypeScript/.test(m.text)).map((m) => ({ kind: m.kind, source: m.source })));
+  assert.ok(mems.length >= 1 && mems.length <= 2, "near-duplicates should merge: " + JSON.stringify(mems));
+  const recall = await page.evaluate(() => SWARM.memoryPromptFor("show me examples in typescript"));
+  assert.match(recall, /RELEVANT LONG-TERM MEMORY[\s\S]*TypeScript/);
+  const r = await page.evaluate(() => SWARM.saveMemory("Prefers TypeScript for all code examples.", { kind: "preference" }));
+  assert.notEqual(r.op, "add", "an equivalent memory must not be stored twice");
+  assert.ok(await page.evaluate(() => SWARM.state.events.some((e) => e.type === "memory")));
+  await page.evaluate(() => { SWARM.state.settings.memoryExtract = false; });
+});
+
+test("Dreaming: ideas from the local model land in Dreaming and go to the chat on request", async (t) => {
+  if (skip) return t.skip(skip);
+  await page.evaluate(() => { SWARM.state.layout = "advanced"; SWARM.state.view = "dreams"; SWARM.render(); });
+  await page.click('[data-action="dream-now"]');
+  await page.waitForFunction(() => SWARM.state.memories.filter((m) => m.kind === "dream").length >= 2, null, { timeout: 15000 });
+  const d = await page.evaluate(() => SWARM.state.memories.find((m) => m.kind === "dream"));
+  assert.match(d.source, /^dream:ollama/);
+  await page.evaluate(() => SWARM.render());
+  await page.click('[data-action="dream-chat"] >> nth=0');
+  assert.equal(await page.evaluate(() => SWARM.state.view), "orchestrator");
+  assert.match(await page.inputValue("#chatInput"), /→ Next:/);
+  await page.fill("#chatInput", "");
+});
+
+test("Elephant–Goldfish: Goldfish see only the document, a Security Goldfish reviews, the verdict is parsed", async (t) => {
+  if (skip) return t.skip(skip);
+  seen.length = 0;
+  const run = await page.evaluate(() => SWARM.runWorkflow("egm", "Add webhook delivery with retries and idempotency."));
+  assert.equal(run.status, "done", run.error);
+  assert.equal(run.verdict, "GO WITH CHANGES");
+  const review = run.stages.find((s) => s.id === "review");
+  assert.equal(review.outputs.length, 6);
+  assert.ok(review.outputs.some((o) => /Security Goldfish/.test(o.who)));
+  const goldfish = seen.filter((b) => /You are a Goldfish/.test(b.messages[0]?.content || ""));
+  assert.ok(goldfish.length >= 10, "panel calls missing: " + goldfish.length);
+  for (const b of goldfish) {
+    assert.equal(b.messages.length, 2, "a Goldfish must get a fresh context");
+    assert.ok(!b.messages.some((m) => m.role === "assistant"), "a Goldfish saw conversation history");
+  }
+  assert.ok(seen.some((b) => /You review for security only/.test(b.messages[0]?.content || "") && /Mode: REVIEW/.test(b.messages[1]?.content || "")));
+  const arts = await page.evaluate((id) => SWARM.state.artifacts.filter((a) => a.pipelineId === id).map((a) => a.name), run.id);
+  assert.ok(arts.some((n) => /concepts_brief\.md$/.test(n)) && arts.some((n) => /design_draft\.md$/.test(n)) && arts.some((n) => /design_review\.md$/.test(n)), JSON.stringify(arts));
+  await page.evaluate((id) => { SWARM.state.selectedPipeline = id; SWARM.state.layout = "advanced"; SWARM.state.view = "workflows"; SWARM.render(); }, run.id);
+  assert.match(await page.locator(".stage").innerText(), /GO WITH CHANGES[\s\S]*No rate limit on webhook retries/);
+});
+
+test("software factory pauses at the human gate and finishes only when approved", async (t) => {
+  if (skip) return t.skip(skip);
+  await page.evaluate(() => { window.__fac = SWARM.runWorkflow("factory", "The export button downloads an empty file when the list is filtered."); SWARM.state.view = "workflows"; });
+  await page.waitForFunction(() => SWARM.WF.gate, null, { timeout: 20000 });
+  await page.evaluate(() => SWARM.render());
+  await page.click('[data-action="wf-approve"]');
+  const run = await page.evaluate(() => window.__fac);
+  assert.equal(run.status, "done");
+  assert.equal(run.verdict, "approved");
+  assert.equal(run.stages.find((s) => s.id === "verify").verdict.verdict, "pass");
+  assert.ok(await page.evaluate((id) => SWARM.state.events.some((e) => e.type === "approval" && e.refs?.pipeline === id && e.ok === true), run.id));
+});
+
+test("evals: models are scored per case and the results are graphed", async (t) => {
+  if (skip) return t.skip(skip);
+  const ref = await page.evaluate(() => SWARM.state.settings.orchestratorModel);
+  const run = await page.evaluate((ref) => SWARM.runEvals([ref], SWARM.parseEvalCases("What is 17 * 23? Answer with the number only. | 391 | exact\nName the capital of Australia. | Canberra | contains\nName the capital of Australia. | ^Sydney$ | regex")), ref);
+  assert.equal(run.status, "done");
+  assert.deepEqual(run.results.map((r) => r.ok).sort(), [false, true, true]);
+  assert.equal(run.summary[0].pass, 2);
+  await page.evaluate(() => { SWARM.state.layout = "advanced"; SWARM.state.view = "evals"; SWARM.render(); });
+  assert.ok(await page.locator(".eval-model .hbar").count() >= 4);
+});
+
+test("skill packs: browse a pack on GitHub and import skills with their license", async (t) => {
+  if (skip) return t.skip(skip);
+  await page.route("https://api.github.com/repos/addyosmani/agent-skills/contents/skills", (r) => r.fulfill({ status: 200, contentType: "application/json", headers: { "Access-Control-Allow-Origin": "*" }, body: JSON.stringify([{ name: "test-driven-development", type: "dir" }, { name: "code-review-and-quality", type: "dir" }, { name: "README.md", type: "file" }]) }));
+  await page.route("https://raw.githubusercontent.com/addyosmani/agent-skills/HEAD/skills/**", (r) => r.fulfill({ status: 200, contentType: "text/plain", headers: { "Access-Control-Allow-Origin": "*" }, body: "---\nname: test-driven-development\ndescription: Write the failing test first.\n---\n# TDD\nRed, green, refactor." }));
+  await page.evaluate(() => { SWARM.state.layout = "advanced"; SWARM.state.view = "skills"; SWARM.render(); });
+  await page.click('[data-action="pack-browse"][data-pack="agent-skills"]');
+  await page.waitForSelector('[data-pack-item="test-driven-development"]');
+  assert.equal(await page.locator("[data-pack-item]").count(), 2, "files are not skills");
+  await page.check('[data-pack-item="test-driven-development"]');
+  await page.click('[data-action="pack-import"]');
+  await page.waitForFunction(() => SWARM.state.skills.some((s) => s.slug === "test-driven-development" && s.license === "MIT"), null, { timeout: 10000 });
+  const sk = await page.evaluate(() => SWARM.state.skills.find((s) => s.slug === "test-driven-development"));
+  assert.equal(sk.source, "addyosmani/agent-skills");
+  assert.match(sk.body, /Red, green, refactor/);
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+});
+
+test("every view fits a phone: no sideways scrolling, menu becomes a drawer", async (t) => {
+  if (skip) return t.skip(skip);
+  await page.setViewportSize({ width: 390, height: 844 });
+  const bad = await page.evaluate(async () => {
+    const out = [];
+    SWARM.state.layout = "advanced";
+    for (const v of SWARM.VIEWS.map((x) => x.id)) {
+      SWARM.state.view = v; SWARM.render();
+      await new Promise((r) => setTimeout(r, 30));
+      if (document.documentElement.scrollWidth > innerWidth + 1) {
+        const off = [...document.querySelectorAll("#app *")].find((el) => el.getBoundingClientRect().right > innerWidth + 1 && !el.closest(".subtabs") && !(el.parentElement && el.parentElement.getBoundingClientRect().right > innerWidth + 1));
+        out.push(v + ":" + document.documentElement.scrollWidth + " " + (off ? off.tagName.toLowerCase() + "." + [...off.classList].join(".") + " «" + (off.textContent || "").trim().slice(0, 30) + "»" : ""));
+      }
+    }
+    return out;
+  });
+  assert.deepEqual(bad, []);
+  // On a phone the artifact dock is a full-screen sheet; close it to reach the nav.
+  if (await page.locator('#artifactDock:not([hidden]) [data-dock="close"]').count()) await page.click('#artifactDock [data-dock="close"]');
+  // A background re-render in the middle of a tap must not swallow the tap.
+  const more = await page.locator('.mobile-nav [data-action="side-open"]').boundingBox();
+  await page.mouse.move(more.x + more.width / 2, more.y + more.height / 2);
+  await page.mouse.down();
+  await page.evaluate(() => SWARM.render());
+  await page.mouse.up();
+  const opened = await page.waitForFunction(() => document.documentElement.dataset.side === "drawer", null, { timeout: 3000 }).then(() => true, () => false);
+  if (!opened) {
+    const diag = await page.evaluate(() => { const b = document.querySelector('.mobile-nav [data-action="side-open"]'); const r = b?.getBoundingClientRect(); const at = r && document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return { layout: SWARM.state.layout, view: SWARM.state.view, drawer: SWARM.state.sideDrawer, side: document.documentElement.dataset.side, dock: !document.getElementById("artifactDock")?.hidden, dockClass: document.getElementById("artifactDock")?.className, at: at && (at.tagName + "." + at.className + "#" + at.id), rect: r && [r.x, r.y, r.width, r.height] }; });
+    assert.fail("drawer did not open: " + JSON.stringify(diag));
+  }
+  await page.screenshot({ path: path.join(outDir, "phone-drawer.png") });
+  await page.click('.side [data-gnav="build"]');
+  assert.equal(await page.evaluate(() => document.documentElement.dataset.side !== "drawer" && SWARM.GROUPS.find((g) => g.id === "build").views.includes(SWARM.state.view)), true, "picking a section closes the drawer and opens it");
+  await page.setViewportSize({ width: 1440, height: 960 });
 });
 
 test("Free AI view renders and screenshots cleanly", async (t) => {
