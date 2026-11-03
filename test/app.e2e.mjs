@@ -34,7 +34,7 @@ const ollama = http.createServer((req, res) => {
       const last = [...body.messages].reverse().find((m) => m.role === "user");
       const lastText = String(typeof last?.content === "string" ? last.content : "");
       const toolDone = body.messages.some((m) => m.role === "tool");
-      if (body.stream && /GAME/.test(lastText) && !/Definition of Done|criteria/i.test(lastText)) return streamSlow(res, gameReply(lastText));
+      if (body.stream && /GAME/.test(lastText) && !/Definition of Done|criteria/i.test(lastText)) return streamSlow(res, gameReply(lastText), 90);
       if (body.stream && /TOOLART/.test(lastText) && !toolDone) return streamToolCall(res);
       const sys = String(body.messages[0]?.role === "system" ? body.messages[0].content : "");
       const reply = (content) => { res.writeHead(200, { "Content-Type": "application/json" }); res.end(JSON.stringify({ choices: [{ index: 0, message: { role: "assistant", content }, finish_reason: "stop" }], usage: { prompt_tokens: 5, completion_tokens: 9 } })); };
@@ -95,12 +95,14 @@ function gameReply(prompt) {
   ].join("\n");
   return "Here is the game.\n\n```html title=\"snake.html\"\n" + html + "\n```\n\nUse the arrow keys.";
 }
-async function streamSlow(res, text) {
+// The preview refreshes at most every 700 ms while a file is being written, so
+// a stream must last a few refreshes for a test to see it mid-write on a slow runner.
+async function streamSlow(res, text, ms = 35) {
   res.writeHead(200, { "Content-Type": "text/event-stream" });
   const parts = text.match(/[\s\S]{1,40}/g);
   for (const p of parts) {
     res.write("data: " + JSON.stringify({ choices: [{ index: 0, delta: { content: p } }] }) + "\n\n");
-    await new Promise((r) => setTimeout(r, 35));
+    await new Promise((r) => setTimeout(r, ms));
   }
   res.write("data: " + JSON.stringify({ choices: [{ index: 0, delta: {}, finish_reason: "stop" }], usage: { prompt_tokens: 5, completion_tokens: 50 } }) + "\n\n");
   res.end("data: [DONE]\n\n");
