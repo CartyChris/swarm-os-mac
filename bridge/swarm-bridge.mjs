@@ -71,6 +71,10 @@ export const DEFAULT_ALLOWED_HOSTS = [
   "api.deepseek.com", "api.groq.com", "api.mistral.ai", "api.x.ai",
   "api.together.xyz", "api.cerebras.ai", "api.fireworks.ai",
   "api.typesafe.ai",
+  // free tiers and no-key providers
+  "gen.pollinations.ai", "oai.endpoints.kepler.ai.cloud.ovh.net", "api.llm7.io", "api.sambanova.ai",
+  "integrate.api.nvidia.com", "api.siliconflow.com", "api.cohere.com", "router.huggingface.co",
+  "models.github.ai", "api.kilo.ai",
   "api.tavily.com", "api.exa.ai", "api.firecrawl.dev", "google.serper.dev",
   "api.search.brave.com", "r.jina.ai",
   "127.0.0.1", "localhost"
@@ -93,6 +97,13 @@ export const CREDENTIAL_HOSTS = {
   zai: ["api.z.ai", "open.bigmodel.cn"],
   moonshot: ["api.moonshot.ai", "api.kimi.com"],
   jev: ["api.typesafe.ai"],
+  sambanova: ["api.sambanova.ai"],
+  nvidia: ["integrate.api.nvidia.com"],
+  siliconflow: ["api.siliconflow.com"],
+  cohere: ["api.cohere.com"],
+  huggingface: ["router.huggingface.co"],
+  github_models: ["models.github.ai"],
+  kilo: ["api.kilo.ai"],
   tavily: ["api.tavily.com"],
   exa: ["api.exa.ai"],
   firecrawl: ["api.firecrawl.dev"],
@@ -307,6 +318,13 @@ export function discoverCredentials(home, env) {
   put("zai", E.ZAI_API_KEY || E.ZHIPUAI_API_KEY || E.GLM_API_KEY || E.Z_AI_API_KEY, "env ZAI_API_KEY");
   put("moonshot", E.MOONSHOT_API_KEY || E.KIMI_API_KEY, "env MOONSHOT_API_KEY");
   put("jev", E.TYPESAFE_API_KEY || E.JEV_API_KEY, "env TYPESAFE_API_KEY");
+  put("sambanova", E.SAMBANOVA_API_KEY, "env SAMBANOVA_API_KEY");
+  put("nvidia", E.NVIDIA_API_KEY || E.NGC_API_KEY, "env NVIDIA_API_KEY");
+  put("siliconflow", E.SILICONFLOW_API_KEY, "env SILICONFLOW_API_KEY");
+  put("cohere", E.COHERE_API_KEY || E.CO_API_KEY, "env COHERE_API_KEY");
+  put("huggingface", E.HF_TOKEN || E.HUGGINGFACE_API_KEY || E.HUGGING_FACE_HUB_TOKEN, "env HF_TOKEN");
+  put("github_models", E.GITHUB_MODELS_TOKEN, "env GITHUB_MODELS_TOKEN");
+  put("kilo", E.KILO_API_KEY || E.KILOCODE_API_KEY, "env KILO_API_KEY");
 
   // Claude Code. It may be pointed at z.ai or Kimi via ANTHROPIC_BASE_URL, in
   // which case the token belongs to that plan, not to Anthropic.

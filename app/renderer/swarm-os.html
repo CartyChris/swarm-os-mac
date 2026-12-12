@@ -684,6 +684,10 @@ export const DEFAULT_ALLOWED_HOSTS = [
   "api.deepseek.com", "api.groq.com", "api.mistral.ai", "api.x.ai",
   "api.together.xyz", "api.cerebras.ai", "api.fireworks.ai",
   "api.typesafe.ai",
+  // free tiers and no-key providers
+  "gen.pollinations.ai", "oai.endpoints.kepler.ai.cloud.ovh.net", "api.llm7.io", "api.sambanova.ai",
+  "integrate.api.nvidia.com", "api.siliconflow.com", "api.cohere.com", "router.huggingface.co",
+  "models.github.ai", "api.kilo.ai",
   "api.tavily.com", "api.exa.ai", "api.firecrawl.dev", "google.serper.dev",
   "api.search.brave.com", "r.jina.ai",
   "127.0.0.1", "localhost"
@@ -706,6 +710,13 @@ export const CREDENTIAL_HOSTS = {
   zai: ["api.z.ai", "open.bigmodel.cn"],
   moonshot: ["api.moonshot.ai", "api.kimi.com"],
   jev: ["api.typesafe.ai"],
+  sambanova: ["api.sambanova.ai"],
+  nvidia: ["integrate.api.nvidia.com"],
+  siliconflow: ["api.siliconflow.com"],
+  cohere: ["api.cohere.com"],
+  huggingface: ["router.huggingface.co"],
+  github_models: ["models.github.ai"],
+  kilo: ["api.kilo.ai"],
   tavily: ["api.tavily.com"],
   exa: ["api.exa.ai"],
   firecrawl: ["api.firecrawl.dev"],
@@ -920,6 +931,13 @@ export function discoverCredentials(home, env) {
   put("zai", E.ZAI_API_KEY || E.ZHIPUAI_API_KEY || E.GLM_API_KEY || E.Z_AI_API_KEY, "env ZAI_API_KEY");
   put("moonshot", E.MOONSHOT_API_KEY || E.KIMI_API_KEY, "env MOONSHOT_API_KEY");
   put("jev", E.TYPESAFE_API_KEY || E.JEV_API_KEY, "env TYPESAFE_API_KEY");
+  put("sambanova", E.SAMBANOVA_API_KEY, "env SAMBANOVA_API_KEY");
+  put("nvidia", E.NVIDIA_API_KEY || E.NGC_API_KEY, "env NVIDIA_API_KEY");
+  put("siliconflow", E.SILICONFLOW_API_KEY, "env SILICONFLOW_API_KEY");
+  put("cohere", E.COHERE_API_KEY || E.CO_API_KEY, "env COHERE_API_KEY");
+  put("huggingface", E.HF_TOKEN || E.HUGGINGFACE_API_KEY || E.HUGGING_FACE_HUB_TOKEN, "env HF_TOKEN");
+  put("github_models", E.GITHUB_MODELS_TOKEN, "env GITHUB_MODELS_TOKEN");
+  put("kilo", E.KILO_API_KEY || E.KILOCODE_API_KEY, "env KILO_API_KEY");
 
   // Claude Code. It may be pointed at z.ai or Kimi via ANTHROPIC_BASE_URL, in
   // which case the token belongs to that plan, not to Anthropic.
@@ -2898,6 +2916,7 @@ const DEFAULT_SETTINGS = {
   cacheResponses: true, showThinking: true, soundOnDone: false,
   traceEnabled: true,
   autoMinimizeMenu: true,
+  countFreeTiers: true, useKeyless: true,
   coreMemory: {}, memoryExtract: true, memoryRecallK: 8, memoryPaidOk: false,
   dreamEnabled: false, dreamEveryMin: 30, dreamModel: "", workflowModel: "",
 
@@ -3011,7 +3030,9 @@ const PROVIDERS = {
     label: "Google Gemini", short: "GEM", wire: "openai", cors: "direct",
     base: "https://generativelanguage.googleapis.com/v1beta/openai", chat: "/chat/completions", models: "/models",
     auth: "bearer", keyHint: "AIza…", keyUrl: "https://aistudio.google.com/apikey",
-    fallbackModels: ["gemini-3-pro-preview", "gemini-3-flash-preview"]
+    fallbackModels: ["gemini-3-pro-preview", "gemini-3-flash-preview"],
+    freeTier: true, freeModels: ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-3-flash-preview", "gemini-3.1-flash-lite", "gemini-3.5-flash", "gemma-3-27b-it"],
+    freeNote: "AI Studio free tier: Flash models only, daily limits; Pro is paid."
   },
   moonshot: {
     label: "Moonshot · Kimi", short: "KIMI", wire: "openai", cors: "direct",
@@ -3035,12 +3056,16 @@ const PROVIDERS = {
   groq: {
     label: "Groq", short: "GRQ", wire: "openai", cors: "direct",
     base: "https://api.groq.com/openai/v1", chat: "/chat/completions", models: "/models",
-    auth: "bearer", keyUrl: "https://console.groq.com/keys"
+    auth: "bearer", keyUrl: "https://console.groq.com/keys",
+    freeTier: true, freeModels: "*", fallbackModels: ["openai/gpt-oss-120b", "llama-3.3-70b-versatile", "qwen/qwen3-32b"],
+    freeNote: "Free plan: daily request and token limits per model."
   },
   mistral: {
     label: "Mistral", short: "MST", wire: "openai", cors: "direct",
     base: "https://api.mistral.ai/v1", chat: "/chat/completions", models: "/models",
-    auth: "bearer", keyUrl: "https://console.mistral.ai/api-keys"
+    auth: "bearer", keyUrl: "https://console.mistral.ai/api-keys",
+    freeTier: true, freeModels: "*", fallbackModels: ["mistral-large-latest", "devstral-latest", "codestral-latest", "mistral-small-latest"],
+    freeNote: "Experiment plan: free, about 1 billion tokens a month, low rate limits; your data may be used for training."
   },
   xai: {
     label: "xAI · Grok", short: "XAI", wire: "openai", cors: "direct",
@@ -3056,7 +3081,9 @@ const PROVIDERS = {
     label: "Cerebras", short: "CBR", wire: "openai", cors: "bridge",
     base: "https://api.cerebras.ai/v1", chat: "/chat/completions", models: "/models",
     auth: "bearer", keyUrl: "https://cloud.cerebras.ai",
-    corsNote: "Measured: blocks browser requests. Routed through the bridge."
+    corsNote: "Measured: blocks browser requests. Routed through the bridge.",
+    freeTier: true, freeModels: "*", fallbackModels: ["gpt-oss-120b", "zai-glm-4.7"],
+    freeNote: "Free plan: about a million tokens a day."
   },
   fireworks: {
     label: "Fireworks", short: "FW", wire: "openai", cors: "direct",
@@ -3207,6 +3234,89 @@ const PROVIDERS = {
     note: "Named presets from Library: a base model with its own system prompt."
   },
 
+  /* ---- Free AI, more of it. Endpoints and free model lists follow the
+     free-tier catalogue in OmniRoute (docs/reference/FREE_TIERS.md, researched
+     2026-06/07), leaving out every provider it flags as ToS "avoid". Free
+     tiers change: the app treats a model as free only if it is listed here. */
+  pollinations: {
+    label: "Pollinations (no key)", short: "POL", wire: "openai", cors: "auto",
+    base: "https://gen.pollinations.ai/v1", chat: "/chat/completions", models: "/models",
+    auth: "none", keyless: true, free: true,
+    fallbackModels: ["openai", "openai-fast", "qwen-coder", "mistral", "deepseek"],
+    note: "Works with no account at all, rate-limited. Good as a last-resort free model.", keyUrl: "https://pollinations.ai"
+  },
+  ovhcloud: {
+    label: "OVHcloud AI Endpoints (no key)", short: "OVH", wire: "openai", cors: "auto",
+    base: "https://oai.endpoints.kepler.ai.cloud.ovh.net/v1", chat: "/chat/completions", models: "/models",
+    auth: "none", keyless: true, free: true,
+    fallbackModels: ["gpt-oss-120b", "Qwen3.6-27B", "Mistral-Small-3.2-24B-Instruct-2506", "gpt-oss-20b"],
+    note: "Anonymous access is free and rate-limited.", keyUrl: "https://endpoints.ai.cloud.ovh.net"
+  },
+  llm7: {
+    label: "LLM7 (no key)", short: "LM7", wire: "openai", cors: "auto",
+    base: "https://api.llm7.io/v1", chat: "/chat/completions", models: "/models",
+    auth: "none", keyless: true, free: true,
+    fallbackModels: ["gpt-4o-mini-2024-07-18", "qwen2.5-coder-32b-instruct", "deepseek-r1-0528"],
+    note: "Free for experimentation and research, rate-limited.", keyUrl: "https://llm7.io"
+  },
+  sambanova: {
+    label: "SambaNova Cloud", short: "SNV", wire: "openai", cors: "auto",
+    base: "https://api.sambanova.ai/v1", chat: "/chat/completions", models: "/models",
+    auth: "bearer", keyUrl: "https://cloud.sambanova.ai/apis",
+    freeTier: true, freeModels: "*", fallbackModels: ["DeepSeek-V3.2", "gpt-oss-120b", "Meta-Llama-3.3-70B-Instruct"],
+    freeNote: "Free tier with daily limits."
+  },
+  nvidia: {
+    label: "NVIDIA NIM (build.nvidia.com)", short: "NIM", wire: "openai", cors: "auto",
+    base: "https://integrate.api.nvidia.com/v1", chat: "/chat/completions", models: "/models",
+    auth: "bearer", keyHint: "nvapi-…", keyUrl: "https://build.nvidia.com",
+    freeTier: true, freeModels: "*", fallbackModels: ["qwen/qwen3.5-397b-a17b", "openai/gpt-oss-120b", "mistralai/devstral-2-123b-instruct-2512", "z-ai/glm-5.2"],
+    freeNote: "Free credits for prototyping, then rate-limited."
+  },
+  siliconflow: {
+    label: "SiliconFlow", short: "SLF", wire: "openai", cors: "auto",
+    base: "https://api.siliconflow.com/v1", chat: "/chat/completions", models: "/models",
+    auth: "bearer", keyUrl: "https://cloud.siliconflow.com/account/ak",
+    freeTier: true, freeModels: ["deepseek-ai/DeepSeek-V3.2", "deepseek-ai/DeepSeek-V3.1", "deepseek-ai/DeepSeek-R1", "Qwen/Qwen3-235B-A22B-Instruct-2507", "Qwen/Qwen3-Coder-480B-A35B-Instruct", "Qwen/Qwen3-32B", "moonshotai/Kimi-K2.5", "zai-org/GLM-4.7", "openai/gpt-oss-120b"],
+    fallbackModels: ["Qwen/Qwen3-Coder-480B-A35B-Instruct", "deepseek-ai/DeepSeek-V3.2"],
+    freeNote: "These models are free, rate-limited."
+  },
+  cohere: {
+    label: "Cohere (trial key)", short: "COH", wire: "openai", cors: "auto",
+    base: "https://api.cohere.com/compatibility/v1", chat: "/chat/completions", models: "/models",
+    auth: "bearer", keyUrl: "https://dashboard.cohere.com/api-keys",
+    freeTier: true, freeModels: "*", fallbackModels: ["command-a-03-2025", "command-a-reasoning-08-2025", "command-r7b-12-2024"],
+    freeNote: "Trial keys are free (about 1,000 calls a month), not for production."
+  },
+  huggingface: {
+    label: "Hugging Face Inference", short: "HF", wire: "openai", cors: "auto",
+    base: "https://router.huggingface.co/v1", chat: "/chat/completions", models: "/models",
+    auth: "bearer", keyHint: "hf_…", keyUrl: "https://huggingface.co/settings/tokens",
+    freeTier: true, freeModels: "*", fallbackModels: ["deepseek-ai/DeepSeek-V3", "Qwen/Qwen2.5-7B-Instruct", "meta-llama/llama-3.1-8b-instruct"],
+    freeNote: "Small monthly free credit for inference."
+  },
+  github_models: {
+    label: "GitHub Models", short: "GHM", wire: "openai", cors: "auto",
+    base: "https://models.github.ai/inference", chat: "/chat/completions", models: "/models",
+    auth: "bearer", keyHint: "github_pat_… (models: read)", keyUrl: "https://github.com/settings/personal-access-tokens",
+    freeTier: true, freeModels: "*", fallbackModels: ["openai/gpt-4.1-mini", "openai/gpt-4.1", "deepseek/DeepSeek-V3-0324"],
+    freeNote: "Free for every GitHub account, with per-day request limits."
+  },
+  kilo: {
+    label: "Kilo Gateway (free models)", short: "KLO", wire: "openai", cors: "auto",
+    base: "https://api.kilo.ai/api/gateway", chat: "/chat/completions", models: "/models",
+    auth: "bearer", keyUrl: "https://app.kilo.ai",
+    freeTier: true, freeModels: ["kilo-auto/free", "stepfun/step-3.7-flash:free", "poolside/laguna-m.1:free", "nvidia/nemotron-3-super-120b-a12b:free", "nvidia/nemotron-3-ultra-550b-a55b:free", "kwaipilot/kat-coder-pro-v2.5:free", "cohere/north-mini-code:free"],
+    fallbackModels: ["kilo-auto/free", "kwaipilot/kat-coder-pro-v2.5:free"],
+    freeNote: "Models ending in :free cost nothing; the set rotates."
+  },
+  glm_flash: {
+    label: "Zhipu GLM Flash (free)", short: "GLMF", wire: "openai", cors: "auto",
+    base: "https://open.bigmodel.cn/api/paas/v4", chat: "/chat/completions", models: "/models",
+    auth: "bearer", sharesKeyWith: "zai", keyUrl: "https://open.bigmodel.cn/usercenter/apikeys",
+    freeTier: true, freeModels: ["glm-4.7-flash", "glm-4.5-flash", "glm-4-flash"], fallbackModels: ["glm-4.7-flash", "glm-4.5-flash"],
+    freeNote: "The Flash models are free with no published token cap."
+  },
   custom: {
     label: "Custom OpenAI-compatible", short: "CST", wire: "openai", cors: "direct",
     base: "", chat: "/chat/completions", models: "/models", auth: "bearer",
@@ -3272,6 +3382,7 @@ function isFreeRef(ref) {
   if (r.provider === "preset") { const pr = presetById(r.model); return pr ? isFreeRef(pr.base) : false }
   const p = providerCfg(r.provider);
   if (p.local || p.free) return true;
+  if (p.freeTier && state.settings.countFreeTiers !== false) return p.freeModels === "*" || (p.freeModels || []).includes(r.model);
   if (r.provider !== "openrouter") return false;
   if (/:free$/i.test(r.model)) return true;
   const price = (state.modelsByProvider.openrouter || []).find(m => m.id === r.model)?.pricing;
@@ -3288,12 +3399,23 @@ function freeCandidates() {
     const listed = (state.modelsByProvider[l.provider] || []).map(m => m.id);
     (listed.length ? listed : l.models || []).filter(id => !/embed/i.test(id)).forEach(id => add(makeRef(l.provider, id)));
   }
+  // Free tiers you hold a key for (Mistral, Groq, Cerebras, Gemini Flash, GitHub Models, …).
+  if (state.settings.countFreeTiers !== false) for (const pid of FREE_TIER_ORDER) {
+    const p = providerCfg(pid);
+    if (!p.freeTier || !providerReady(pid)) continue;
+    const listed = (state.modelsByProvider[pid] || []).map(m => m.id);
+    const pool = p.freeModels === "*" ? (p.fallbackModels || []) : (p.freeModels || []);
+    pool.concat(p.freeModels === "*" ? [] : listed.filter(id => (p.freeModels || []).includes(id))).forEach(id => add(makeRef(pid, id)));
+  }
   if (providerReady("openrouter")) {
     CURATED_MODELS.filter(m => /:free$/.test(m.id)).forEach(m => add(makeRef("openrouter", m.id)));
     (state.modelsByProvider.openrouter || []).filter(m => isFreeRef(makeRef("openrouter", m.id))).forEach(m => add(makeRef("openrouter", m.id)));
   }
+  // No account at all: last resort, rate-limited, shared with the world.
+  if (state.settings.useKeyless !== false) for (const pid of ["pollinations", "ovhcloud", "llm7"]) (providerCfg(pid).fallbackModels || []).slice(0, 2).forEach(id => add(makeRef(pid, id)));
   return out;
 }
+const FREE_TIER_ORDER = ["mistral", "groq", "cerebras", "google", "github_models", "sambanova", "nvidia", "siliconflow", "glm_flash", "kilo", "cohere", "huggingface"];
 function pickFreeRef(avoid) {
   const c = freeCandidates();
   return c.find(r => r !== avoid) || c[0] || null;
@@ -3445,7 +3567,12 @@ function needsBridgeReason(url) {
 /* One place decides direct-vs-bridge, so nothing else has to think about it. */
 async function routedFetch(pid, url, init) {
   const viaBridge = needsBridge(pid) || state.settings.forceBridge || (!providerKey(pid) && bridgeHasCredential(pid));
-  if (!viaBridge) return fetch(url, init);
+  if (!viaBridge && providerCfg(pid).cors === "auto") {
+    // Try the browser first; if the provider refuses cross-origin requests,
+    // the bridge (Mac app, local or cloud) carries it instead.
+    try { return await fetch(url, init) }
+    catch (e) { if (!state.bridge.connected || init?.signal?.aborted) throw e; logEvent("fallback", providerCfg(pid).label + ": browser request refused, using the bridge", { level: "info" }) }
+  } else if (!viaBridge) return fetch(url, init);
   // When we hold no key locally, name the credential and let the bridge attach
   // it: the value then never enters the browser at all.
   const cred = providerKey(pid) ? null : (providerCfg(pid).sharesKeyWith && (state.bridge.providers || []).includes(providerCfg(pid).sharesKeyWith) ? providerCfg(pid).sharesKeyWith : pid);
@@ -11706,9 +11833,9 @@ function selfTest() {
     return true;
   });
   check("Free mode swaps metered calls and refuses when nothing is free", () => {
-    const keepS = state.settings.freeMode, keepB = state.bridge, keepM = state.modelsByProvider.ollama;
+    const keepS = state.settings.freeMode, keepB = state.bridge, keepM = state.modelsByProvider.ollama, keepK = state.settings.useKeyless;
     try {
-      state.settings.freeMode = true;
+      state.settings.freeMode = true; state.settings.useKeyless = false;   // no-key providers would make "nothing is free" untestable
       state.bridge = { ...keepB, connected: true, localServers: [] };
       delete state.modelsByProvider.ollama;
       if (providerReady("openrouter")) return true;          // a real key makes the empty case untestable here
@@ -11724,7 +11851,7 @@ function selfTest() {
       const paid = parseRef("anthropic:claude-opus-5");
       return freeGate(paid) === paid ? true : "free mode off still swapped";
     } finally {
-      state.settings.freeMode = keepS; state.bridge = keepB;
+      state.settings.freeMode = keepS; state.bridge = keepB; state.settings.useKeyless = keepK;
       if (keepM) state.modelsByProvider.ollama = keepM;
     }
   });

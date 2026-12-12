@@ -208,12 +208,34 @@ test("with free mode on and no free model, a metered call is refused, not sent",
   const msg = await page.evaluate(async () => {
     const keep = SWARM.state.bridge;
     SWARM.state.bridge = { ...keep, localServers: [] };
+    SWARM.state.settings.useKeyless = false;
     try { await SWARM.callModel([{ role: "user", content: "x" }], { ref: "anthropic:claude-opus-5", stream: false }); return "no error" }
     catch (e) { return String(e.message) }
-    finally { SWARM.state.bridge = keep }
+    finally { SWARM.state.bridge = keep; SWARM.state.settings.useKeyless = true }
   });
   assert.match(msg, /Free mode is on and no free model is reachable/);
   assert.equal(seen.length, 0);
+});
+
+test("with no local model and no keys, free mode falls back to a no-key provider (Pollinations)", async (t) => {
+  if (skip) return t.skip(skip);
+  const hits = [];
+  await page.route("https://gen.pollinations.ai/v1/chat/completions", async (r) => {
+    hits.push(JSON.parse(r.request().postData()));
+    await r.fulfill({ status: 200, contentType: "application/json", headers: { "Access-Control-Allow-Origin": "*" }, body: JSON.stringify({ choices: [{ index: 0, message: { role: "assistant", content: "POLLINATIONS-OK" }, finish_reason: "stop" }] }) });
+  });
+  const out = await page.evaluate(async () => {
+    const keep = SWARM.state.bridge;
+    SWARM.state.bridge = { ...keep, localServers: [] };
+    try { const r = await SWARM.callModel([{ role: "user", content: "hi" }], { ref: "anthropic:claude-opus-5", stream: false }); return r.content }
+    catch (e) { return "ERR " + e.message }
+    finally { SWARM.state.bridge = keep }
+  });
+  assert.equal(out, "POLLINATIONS-OK");
+  assert.equal(hits.length, 1);
+  assert.equal(hits[0].model, "openai");
+  assert.ok(await page.evaluate(() => SWARM.isFreeRef("mistral:devstral-latest") && SWARM.isFreeRef("google:gemini-2.5-flash") && !SWARM.isFreeRef("google:gemini-3-pro-preview")), "free-tier lists decide what is free");
+  await page.unroute("https://gen.pollinations.ai/v1/chat/completions");
 });
 
 test("the app's own selfTest passes", async (t) => {
