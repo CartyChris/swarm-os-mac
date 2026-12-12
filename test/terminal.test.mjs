@@ -1,0 +1,127 @@
+/*
+ * The terminal: the bridge starts pfterm.py on 127.0.0.1 and the page talks to
+ * it directly. These run the real pfterm with the system python3.
+ */
+import { test, before, after } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import crypto from "node:crypto";
+import { execFileSync } from "node:child_process";
+import { startBridge } from "../bridge/swarm-bridge.mjs";
+
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "swarm-term-test-"));
+const home = path.join(tmp, "home");
+const root = path.join(tmp, "work");
+fs.mkdirSync(home, { recursive: true });
+const env = { PATH: process.env.PATH, HOME: home, SHELL: "/bin/bash", LANG: "C.UTF-8" };
+let on, off, term;
+
+const call = (b, p, body) => fetch(b.url + p, { method: "POST", headers: { "X-Swarm-Token": "term-test-token", "Content-Type": "application/json" }, body: JSON.stringify(body) });
+const strip = (s) => s.replace(/\x1b\[[0-9;?]*[ -/]*[@-~]/g, "").replace(/\x1b\][^\x07]*(\x07|\x1b\\)/g, "").replace(/\r/g, "");
+
+before(async () => {
+  off = await startBridge({ port: 0, token: "term-test-token", home, env, quiet: true });
+  on = await startBridge({ port: 0, token: "term-test-token", home, env, quiet: true, allowTerminal: true, terminalRoot: root });
+});
+after(async () => { await on?.close(); await off?.close(); fs.rmSync(tmp, { recursive: true, force: true }); });
+
+test("the terminal is refused unless the bridge was started with it allowed", async () => {
+  const r = await call(off, "/v1/terminal", { op: "start" });
+  assert.equal(r.status, 403);
+  assert.match((await r.json()).error, /--allow-terminal/);
+  const h = await (await fetch(on.url + "/v1/hello", { headers: { "X-Swarm-Token": "term-test-token" } })).json();
+  assert.equal(h.allowTerminal, true);
+  assert.equal(h.terminalRoot, root);
+});
+
+test("start returns a loopback URL and a token, and the token never appears in argv", async () => {
+  const r = await call(on, "/v1/terminal", { op: "start" });
+  const j = await r.json();
+  assert.equal(r.status, 200, j.error);
+  assert.match(j.url, /^http:\/\/127\.0\.0\.1:\d+$/);
+  assert.ok(j.token.length >= 32);
+  term = j;
+  assert.equal(await (await fetch(j.url + "/health")).text(), "ok");
+  // A second start reuses the running one.
+  const again = await (await call(on, "/v1/terminal", { op: "start" })).json();
+  assert.equal(again.url, j.url);
+  if (process.platform === "linux") {
+    const args = execFileSync("ps", ["-eo", "args"], { encoding: "utf8" }).split("\n").filter((l) => l.includes("pfterm.py") && l.includes(String(new URL(j.url).port)));
+    assert.equal(args.length, 1, "pfterm process not found");
+    assert.ok(!args[0].includes(j.token), "the token leaked into argv");
+  }
+  assert.equal((await fetch(j.url + "/fs/list?token=wrong-token-0000000")).status, 401);
+});
+
+test("WebSocket: a real shell computes 6*7 and reports its exit code", async () => {
+  const out = await new Promise((resolve, reject) => {
+    const ws = new WebSocket(term.url.replace(/^http/, "ws") + "/pty?token=" + encodeURIComponent(term.token));
+    ws.binaryType = "arraybuffer";
+    let buf = "", exit = null;
+    const t = setTimeout(() => { ws.close(); reject(new Error("timed out: " + strip(buf).slice(-300))); }, 15000);
+    ws.onopen = () => {
+      ws.send(JSON.stringify({ type: "start", command: "bash", args: ["--noprofile", "--norc", "-i"], env: ["PS1=$ ", "TERM=xterm-256color"], cols: 100, rows: 30 }));
+      ws.send(new TextEncoder().encode("echo $((6*7))\n"));
+      setTimeout(() => ws.send(new TextEncoder().encode("exit 3\n")), 600);
+    };
+    ws.onmessage = (ev) => {
+      if (typeof ev.data === "string") { try { const m = JSON.parse(ev.data); if (m.type === "exit") { exit = m.code; clearTimeout(t); try { ws.close(); } catch { /* closing */ } resolve({ text: strip(buf), exit }); } } catch { /* text */ } return; }
+      buf += new TextDecoder().decode(ev.data);
+    };
+    ws.onclose = () => { clearTimeout(t); resolve({ text: strip(buf), exit }); };   // the exit message settles it first
+    ws.onerror = () => { clearTimeout(t); reject(new Error("ws error")); };
+  });
+  assert.match(out.text, /^42$/m, out.text);
+  assert.equal(out.exit, 3);
+});
+
+test("SSE fallback: fast typing arrives in order", async () => {
+  const q = "?token=" + encodeURIComponent(term.token);
+  const { id } = await (await fetch(term.url + "/s" + q, { method: "POST", body: JSON.stringify({ command: "bash", args: ["--noprofile", "--norc", "-i"], env: ["PS1=$ "], cols: 80, rows: 24 }) })).json();
+  assert.ok(id);
+  const ac = new AbortController();
+  const res = await fetch(term.url + "/s/" + id + "/out" + q, { signal: ac.signal });
+  const reader = res.body.getReader();
+  let text = "", raw = "";
+  const reading = (async () => {
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      raw += new TextDecoder().decode(value);
+      const events = raw.split("\n\n"); raw = events.pop();
+      for (const ev of events) { const d = ev.split("\n").find((l) => l.startsWith("data: ")); if (d) text += Buffer.from(d.slice(6), "base64").toString("utf8"); }
+      if (/abcdefghij\s*\n.*abcdefghij/s.test(strip(text))) break;
+    }
+  })();
+  for (const ch of "echo abcdefghij\n") await fetch(term.url + "/s/" + id + "/in" + q, { method: "POST", body: ch });
+  await Promise.race([reading, new Promise((r) => setTimeout(r, 8000))]);
+  ac.abort();
+  assert.match(strip(text), /^abcdefghij$/m, strip(text).slice(-200));
+  assert.equal((await fetch(term.url + "/s/" + id + q, { method: "DELETE" })).status, 200);
+});
+
+test("files: text and binary round-trip byte for byte, escapes are refused, deletes work", async () => {
+  const q = "?token=" + encodeURIComponent(term.token);
+  const bin = crypto.randomBytes(70000);
+  const w = await fetch(term.url + "/fs/write" + q, { method: "POST", body: JSON.stringify({ files: [{ path: "a/notes.md", b64: Buffer.from("# Héllo ✓\n").toString("base64") }, { path: "blob.bin", b64: bin.toString("base64") }] }) });
+  assert.deepEqual(await w.json(), { written: 2 });
+  const r = await (await fetch(term.url + "/fs/read" + q, { method: "POST", body: JSON.stringify({ paths: ["a/notes.md", "blob.bin"] }) })).json();
+  assert.equal(Buffer.from(r.files[0].b64, "base64").toString("utf8"), "# Héllo ✓\n");
+  assert.ok(Buffer.from(r.files[1].b64, "base64").equals(bin));
+  assert.ok(fs.existsSync(path.join(root, "a", "notes.md")), "files land under the terminal root");
+  const esc = await fetch(term.url + "/fs/write" + q, { method: "POST", body: JSON.stringify({ files: [{ path: "../escape.txt", b64: "eA==" }] }) });
+  assert.equal(esc.status, 400);
+  assert.ok(!fs.existsSync(path.join(tmp, "escape.txt")));
+  const list = await (await fetch(term.url + "/fs/list" + q)).json();
+  assert.deepEqual(list.files.map((f) => f.path).sort(), ["a/notes.md", "blob.bin"]);
+  await fetch(term.url + "/fs/write" + q, { method: "POST", body: JSON.stringify({ files: [], delete: ["blob.bin"] }) });
+  assert.ok(!fs.existsSync(path.join(root, "blob.bin")));
+});
+
+test("stop ends pfterm", async () => {
+  assert.deepEqual(await (await call(on, "/v1/terminal", { op: "stop" })).json(), { ok: true, stopped: true });
+  await new Promise((r) => setTimeout(r, 300));
+  await assert.rejects(fetch(term.url + "/health", { signal: AbortSignal.timeout(1500) }));
+});

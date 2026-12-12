@@ -13,9 +13,9 @@
   "private": true,
   "scripts": {
     "start": "electron .",
-    "bridge": "node bridge/swarm-bridge.mjs --allow-cli --serve-app app/renderer/swarm-os.html",
+    "bridge": "node bridge/swarm-bridge.mjs --allow-cli --allow-terminal --allow-browser --serve-app app/renderer/swarm-os.html",
     "sync-bridge": "node scripts/sync-bridge.mjs",
-    "test": "node scripts/sync-bridge.mjs --check && node --test test/bridge.test.mjs test/cloud.test.mjs",
+    "test": "node scripts/sync-bridge.mjs --check && node --test test/bridge.test.mjs test/cloud.test.mjs test/terminal.test.mjs test/browser.test.mjs",
     "test:e2e": "node --test test/app.e2e.mjs",
     "test:electron": "node test/electron.smoke.mjs",
     "icon": "node scripts/make-icon.mjs",
@@ -35,6 +35,8 @@
     "files": [
       "app/**/*",
       "bridge/swarm-bridge.mjs",
+      "bridge/agent-browser.mjs",
+      "bridge/pfterm.py",
       "package.json",
       "!**/*.map"
     ],

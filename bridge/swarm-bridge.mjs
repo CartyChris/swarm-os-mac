@@ -30,6 +30,8 @@
  *   - upstream hosts are allow-listed; anything else is refused
  *   - credential values are never returned to the browser, only their names
  *   - spawning a CLI is OFF until you pass --allow-cli
+ *   - the terminal (a real shell, through pfterm.py) is OFF until --allow-terminal
+ *   - the agent browser (Chrome driven over CDP) is OFF until --allow-browser
  *   - nothing is installed, updated or launched without you asking
  *
  * Flags:
@@ -37,6 +39,9 @@
  *   --token <s>       use a fixed token instead of a random one
  *   --allow-cli       permit spawning local coding CLIs as agents
  *   --allow-sandbox   permit disposable sandboxes that can run commands
+ *   --allow-terminal  permit a real shell in the app (needs python3; runs pfterm.py on 127.0.0.1)
+ *   --terminal-root <d> where the terminal starts and files sync (default ~/swarm-os-workspace)
+ *   --allow-browser   permit the agent browser (launches Chrome/Chromium/Edge/Brave with its own profile)
  *   --sandbox-root <d>  where sandboxes live (default ~/.swarm-os/sandboxes)
  *   --skills-dir <d>  where SWARM OS writes skills (default ~/.swarm-os/skills)
  *   --allow-host <h>  add one extra upstream host (repeatable)
@@ -54,7 +59,7 @@ import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
 import crypto from "node:crypto";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 export const VERSION = "1.1.0";
@@ -486,7 +491,82 @@ export const RUNTIME_BINS = {
  */
 export const CMD_DENY = /(^|[;&|\s])(rm\s+-rf\s+\/(?!\w)|mkfs|dd\s+if=|shutdown|reboot|halt|:\(\)\{|chmod\s+-R\s+777\s+\/|curl[^|]*\|\s*(ba)?sh|wget[^|]*\|\s*(ba)?sh)/i;
 
-const APP_ASSETS = { "/manifest.webmanifest": "application/manifest+json", "/sw.js": "text/javascript; charset=utf-8" };
+const APP_ASSETS = {
+  "/manifest.webmanifest": "application/manifest+json", "/sw.js": "text/javascript; charset=utf-8",
+  // the terminal's renderer, vendored (MIT) so it works offline
+  "/vendor/xterm/xterm.js": "text/javascript; charset=utf-8", "/vendor/xterm/xterm.css": "text/css; charset=utf-8",
+  "/vendor/xterm/addon-fit.js": "text/javascript; charset=utf-8", "/vendor/xterm/LICENSE": "text/plain; charset=utf-8"
+};
+
+/* =============================================================== TERMINAL
+ * A real shell in the app. pfterm.py (Python 3.8+, standard library only) owns
+ * the pty and speaks the Vercel Sandbox PTY protocol over a WebSocket, with an
+ * SSE fallback and a file bridge confined to one folder. The bridge starts it
+ * on 127.0.0.1 with a fresh random token passed through the environment, never
+ * argv, and hands the page the URL and token only over the paired API. */
+export const PFTERM_FILE = fileURLToPath(new URL("./pfterm.py", import.meta.url));
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+function freePort() {
+  return new Promise((resolve, reject) => {
+    const srv = http.createServer();
+    srv.once("error", reject);
+    srv.listen(0, "127.0.0.1", () => { const p = srv.address().port; srv.close(() => resolve(p)); });
+  });
+}
+
+/* ========================================================== AGENT BROWSER
+ * Chrome (or Chromium, Edge, Brave) with its own throwaway profile, driven
+ * over the DevTools protocol: visible on screen ("live") or headless, watched
+ * from the app either way through a screencast. Or any remote CDP endpoint. */
+export function findChrome(env = process.env, which = () => null) {
+  const fromEnv = env.SWARM_CHROME || env.CHROME_PATH;
+  if (fromEnv && fs.existsSync(fromEnv)) return fromEnv;
+  const home = env.HOME || os.homedir();
+  const mac = ["Google Chrome", "Chromium", "Microsoft Edge", "Brave Browser", "Google Chrome Canary"].flatMap((n) => {
+    const exe = n === "Brave Browser" ? "Brave Browser" : n;
+    return ["/Applications/" + n + ".app/Contents/MacOS/" + exe, path.join(home, "Applications", n + ".app", "Contents", "MacOS", exe)];
+  });
+  const win = ["C:/Program Files/Google/Chrome/Application/chrome.exe", "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe"];
+  const list = process.platform === "darwin" ? mac : process.platform === "win32" ? win : [];
+  for (const p of list) if (fs.existsSync(p)) return p;
+  for (const b of ["google-chrome", "google-chrome-stable", "chromium", "chromium-browser", "microsoft-edge", "brave-browser"]) { const p = which(b); if (p) return p; }
+  return null;
+}
+export async function launchChrome({ executable, headless = true, profileDir, width = 1280, height = 800, extraArgs = [] }) {
+  fs.mkdirSync(profileDir, { recursive: true });
+  const portFile = path.join(profileDir, "DevToolsActivePort");
+  try { fs.rmSync(portFile, { force: true }); } catch { /* none */ }
+  const args = ["--remote-debugging-port=0", "--user-data-dir=" + profileDir, "--no-first-run", "--no-default-browser-check",
+    "--disable-background-networking", "--disable-component-update", "--disable-sync", "--disable-features=Translate,MediaRouter,OptimizationHints",
+    "--window-size=" + width + "," + height, ...extraArgs, "about:blank"];
+  if (headless) args.unshift("--headless=new");
+  if (process.platform === "linux" && process.getuid && process.getuid() === 0) args.unshift("--no-sandbox");
+  const proc = spawn(executable, args, { stdio: ["ignore", "ignore", "pipe"] });
+  let err = "";
+  proc.stderr.on("data", (d) => { if (err.length < 4000) err += d.toString(); });
+  for (let i = 0; i < 200; i++) {
+    if (proc.exitCode !== null) throw new Error("The browser exited at start: " + err.trim().split("\n").slice(-2).join(" ").slice(0, 300));
+    try {
+      const [port, p] = fs.readFileSync(portFile, "utf8").trim().split("\n");
+      if (port && p) return { proc, wsUrl: "ws://127.0.0.1:" + port.trim() + p.trim() };
+    } catch { /* not yet */ }
+    await sleep(100);
+  }
+  try { proc.kill("SIGKILL"); } catch { /* gone */ }
+  throw new Error("The browser did not open its DevTools port within 20 s.");
+}
+/* A provider may hand out an http(s) URL; Chrome's own /json/version turns it
+   into the browser-level WebSocket. ws:// and wss:// are used as given. */
+export async function resolveCdpUrl(u) {
+  const url = new URL(String(u));
+  if (url.protocol === "ws:" || url.protocol === "wss:") return url.toString();
+  if (url.protocol !== "http:" && url.protocol !== "https:") throw new Error("A CDP endpoint is a ws://, wss://, http:// or https:// URL.");
+  const r = await fetch(new URL("/json/version", url), { signal: AbortSignal.timeout(8000) });
+  if (!r.ok) throw new Error("No /json/version at that address (" + r.status + ").");
+  const j = await r.json();
+  if (!j.webSocketDebuggerUrl) throw new Error("That endpoint did not report a webSocketDebuggerUrl.");
+  return j.webSocketDebuggerUrl;
+}
 
 /* ================================================================ BRIDGE */
 export async function startBridge(opts = {}) {
@@ -496,6 +576,9 @@ export async function startBridge(opts = {}) {
   const TOKEN = opts.token || crypto.randomBytes(18).toString("base64url");
   const ALLOW_CLI = !!opts.allowCli;
   const ALLOW_SANDBOX = !!opts.allowSandbox;
+  const ALLOW_TERMINAL = !!opts.allowTerminal;
+  const ALLOW_BROWSER = !!opts.allowBrowser;
+  const TERMINAL_ROOT = path.resolve(opts.terminalRoot || path.join(HOME, "swarm-os-workspace"));
   const SANDBOX_ROOT = path.resolve(opts.sandboxRoot || path.join(HOME, ".swarm-os", "sandboxes"));
   const SKILLS_DIR = path.resolve(opts.skillsDir || path.join(HOME, ".swarm-os", "skills"));
   const APP_FILE = opts.serveApp ? path.resolve(opts.serveApp) : null;
@@ -622,6 +705,93 @@ export async function startBridge(opts = {}) {
     return LOCALS;
   }
 
+  /* ---------------------------------------------------------- terminal */
+  let TERM = null;
+  function pythonFor() {
+    for (const b of ["python3", "python"]) {
+      const p = whichSync(b);
+      if (!p) continue;
+      const r = spawnSync(p, ["-c", "import sys, pty, termios, fcntl; sys.exit(0 if sys.version_info >= (3, 8) else 3)"], { env, timeout: 8000 });
+      if (r.status === 0) return p;
+    }
+    return null;
+  }
+  async function terminalStart() {
+    if (TERM && TERM.proc.exitCode === null) return TERM;
+    if (process.platform === "win32") throw new Error("The terminal needs a Unix pty (macOS or Linux). On Windows, use WSL or the in-browser Linux.");
+    const py = pythonFor();
+    if (!py) throw new Error("python3 (3.8 or newer) was not found. On a Mac run: xcode-select --install   (or: brew install python). Or use the in-browser Linux, which needs nothing installed.");
+    let src;
+    try { src = fs.readFileSync(opts.pftermFile || PFTERM_FILE, "utf8"); }
+    catch { throw new Error("pfterm.py is missing next to the bridge. Download it from the app (Bridge view) into the same folder."); }
+    const binDir = path.join(HOME, ".swarm-os", "bin");
+    fs.mkdirSync(binDir, { recursive: true });
+    const script = path.join(binDir, "pfterm.py");
+    fs.writeFileSync(script, src, { mode: 0o700 });
+    fs.mkdirSync(TERMINAL_ROOT, { recursive: true });
+    const port = await freePort();
+    const token = crypto.randomBytes(24).toString("base64url");
+    const proc = spawn(py, [script, "--host", "127.0.0.1", "--port", String(port), "--root", TERMINAL_ROOT],
+      { env: Object.assign({}, env, { PFTERM_TOKEN: token }), stdio: ["ignore", "ignore", "pipe"] });
+    let err = "";
+    proc.stderr.on("data", (d) => { if (err.length < 4000) err += d.toString(); });
+    const url = "http://127.0.0.1:" + port;
+    for (let i = 0; i < 80; i++) {
+      if (proc.exitCode !== null) throw new Error("pfterm exited: " + (err.trim().split("\n").pop() || "code " + proc.exitCode));
+      try { const r = await fetch(url + "/health", { signal: AbortSignal.timeout(800) }); if (r.ok) break; } catch { /* starting */ }
+      await sleep(100);
+      if (i === 79) { try { proc.kill("SIGKILL"); } catch { /* gone */ } throw new Error("pfterm did not answer on " + url + " within 8 s."); }
+    }
+    TERM = { proc, port, token, url, root: TERMINAL_ROOT, python: py, started: new Date().toISOString() };
+    proc.on("exit", () => { if (TERM && TERM.proc === proc) TERM = null; });
+    log("  Terminal      :  pfterm on " + url + " (root " + TERMINAL_ROOT + ")");
+    return TERM;
+  }
+  function terminalStop() {
+    if (!TERM) return false;
+    try { TERM.proc.kill("SIGTERM"); } catch { /* gone */ }
+    TERM = null;
+    return true;
+  }
+
+  /* ------------------------------------------------------ agent browser */
+  let BROWSER = null;       // { b, proc, mode, remote, started, waiters }
+  async function browserLoad() { return opts.agentBrowserModule || import("./agent-browser.mjs"); }
+  async function browserStart(p) {
+    if (BROWSER && !BROWSER.b.cdp.closed) {
+      if (!p.restart && (!p.mode || p.mode === BROWSER.mode) && !p.cdpUrl) { BROWSER.b.allowLocal = !!p.allowLocal; return BROWSER; }
+      await browserStop();
+    }
+    const AB = await browserLoad();
+    let wsUrl, proc = null, mode = p.mode === "live" ? "live" : "headless", remote = false;
+    if (p.cdpUrl) { wsUrl = await resolveCdpUrl(p.cdpUrl); remote = true; mode = "remote"; }
+    else {
+      const exe = findChrome(env, whichSync);
+      if (!exe) throw new Error("No Chrome, Chromium, Edge or Brave found. Install one, set SWARM_CHROME to its path, or connect a remote browser (CDP URL).");
+      const launched = await launchChrome({ executable: exe, headless: mode !== "live", profileDir: path.join(HOME, ".swarm-os", "agent-browser-profile"), extraArgs: opts.chromeArgs || [] });
+      wsUrl = launched.wsUrl; proc = launched.proc;
+    }
+    let b;
+    try { b = await AB.AgentBrowser.connect(wsUrl, { allowLocal: !!p.allowLocal }); }
+    catch (e) { if (proc) try { proc.kill("SIGKILL"); } catch { /* gone */ } throw e; }
+    BROWSER = { b, proc, mode, remote, started: new Date().toISOString(), waiters: new Set(), url: remote ? AB.redactUrl(wsUrl) : null };
+    const me = BROWSER;
+    await b.startScreencast((f) => { for (const w of me.waiters) w(f); me.waiters.clear(); }).catch(() => {});
+    if (proc) proc.on("exit", () => { if (BROWSER === me) BROWSER = null; });
+    return BROWSER;
+  }
+  async function browserStop() {
+    const cur = BROWSER; BROWSER = null;
+    if (!cur) return false;
+    try { await cur.b.close(); } catch { /* gone */ }
+    if (cur.proc) { try { cur.proc.kill("SIGTERM"); } catch { /* gone */ } }
+    return true;
+  }
+  function browserStatus() {
+    return BROWSER ? { running: true, mode: BROWSER.mode, remote: BROWSER.remote, started: BROWSER.started, allowLocal: BROWSER.b.allowLocal, endpoint: BROWSER.url, frameSeq: BROWSER.b.frameSeq }
+      : { running: false };
+  }
+
   function hello() {
     const cont = CREDS.continue;
     return {
@@ -629,6 +799,8 @@ export async function startBridge(opts = {}) {
       native: !!opts.native,
       allowCli: ALLOW_CLI, skillsDir: SKILLS_DIR,
       allowSandbox: ALLOW_SANDBOX, sandboxRoot: SANDBOX_ROOT,
+      allowTerminal: ALLOW_TERMINAL, terminalRoot: TERMINAL_ROOT, terminalRunning: !!(TERM && TERM.proc.exitCode === null),
+      allowBrowser: ALLOW_BROWSER, browser: browserStatus(), chrome: ALLOW_BROWSER ? findChrome(env, whichSync) : null,
       beacon: beaconStatus(),
       // provider ids this bridge can authenticate on the browser's behalf
       providers: Object.keys(CREDS.found),
@@ -901,6 +1073,43 @@ export async function startBridge(opts = {}) {
       return send(res, 400, { ok: false, error: "Unknown sandbox op." });
     }
 
+    if (url.pathname === "/v1/terminal" && req.method === "POST") {
+      if (!authed(req)) return send(res, 401, { ok: false, error: "Bad or missing pairing token." });
+      if (!ALLOW_TERMINAL) return send(res, 403, { ok: false, error: opts.native ? "The terminal is off. Turn it on from the menu bar: SWARM OS → Allow Terminal." : "The terminal is off. Restart the bridge with --allow-terminal to enable it." });
+      let p; try { p = JSON.parse(await body(req) || "{}"); } catch { return send(res, 400, { ok: false, error: "Body was not JSON." }); }
+      if (p.op === "start") {
+        try { const t = await terminalStart(); return send(res, 200, { ok: true, url: t.url, token: t.token, root: t.root, python: t.python, platform: process.platform, started: t.started }); }
+        catch (e) { return send(res, 500, { ok: false, error: String(e.message || e) }); }
+      }
+      if (p.op === "stop") return send(res, 200, { ok: true, stopped: terminalStop() });
+      if (p.op === "status") return send(res, 200, { ok: true, running: !!(TERM && TERM.proc.exitCode === null), root: TERMINAL_ROOT });
+      return send(res, 400, { ok: false, error: "Unknown terminal op." });
+    }
+
+    if (url.pathname === "/v1/browser" && req.method === "POST") {
+      if (!authed(req)) return send(res, 401, { ok: false, error: "Bad or missing pairing token." });
+      if (!ALLOW_BROWSER) return send(res, 403, { ok: false, error: opts.native ? "The agent browser is off. Turn it on from the menu bar: SWARM OS → Allow Agent Browser." : "The agent browser is off. Restart the bridge with --allow-browser to enable it." });
+      let p; try { p = JSON.parse(await body(req) || "{}"); } catch { return send(res, 400, { ok: false, error: "Body was not JSON." }); }
+      try {
+        if (p.op === "start") { await browserStart(p); return send(res, 200, { ok: true, ...browserStatus() }); }
+        if (p.op === "stop") return send(res, 200, { ok: true, stopped: await browserStop() });
+        if (p.op === "status") return send(res, 200, { ok: true, ...browserStatus() });
+        if (!BROWSER || BROWSER.b.cdp.closed) { BROWSER = null; return send(res, 409, { ok: false, error: "The agent browser is not running. Start it first." }); }
+        if (p.op === "frame") {
+          const since = Number(p.since) || 0;
+          const cur = BROWSER;
+          let f = cur.b.frame && cur.b.frame.seq > since ? cur.b.frame : null;
+          if (!f) f = await new Promise((resolve) => { const w = (x) => resolve(x); cur.waiters.add(w); setTimeout(() => { cur.waiters.delete(w); resolve(null); }, Math.min(5000, Number(p.waitMs) || 1500)); });
+          return send(res, 200, f ? { ok: true, seq: f.seq, data: f.data, meta: f.meta } : { ok: true, seq: since });
+        }
+        if (p.op === "act") {
+          const out = await BROWSER.b.act(String(p.action || ""), p.args || {});
+          return send(res, 200, { ok: true, result: out });
+        }
+        return send(res, 400, { ok: false, error: "Unknown browser op." });
+      } catch (e) { return send(res, 500, { ok: false, error: String(e.message || e) }); }
+    }
+
     send(res, 404, { ok: false, error: "No such route." });
   });
 
@@ -924,6 +1133,8 @@ export async function startBridge(opts = {}) {
   log("  CLIs on PATH  :  " + (clis.length ? clis.join(", ") : "none found"));
   log("  CLI spawning  :  " + (ALLOW_CLI ? "ENABLED" : "off (pass --allow-cli)"));
   log("  Sandboxes     :  " + (ALLOW_SANDBOX ? "ENABLED -> " + SANDBOX_ROOT : "off (pass --allow-sandbox)"));
+  log("  Terminal      :  " + (ALLOW_TERMINAL ? "ENABLED -> " + TERMINAL_ROOT : "off (pass --allow-terminal)"));
+  log("  Agent browser :  " + (ALLOW_BROWSER ? "ENABLED" : "off (pass --allow-browser)"));
   log("  Agent Beacon  :  " + (bs.present ? bs.logPath + " (" + (bs.bytes / 1024).toFixed(0) + " KB)" : bs.installed ? "installed, no log yet" : "not found"));
   log("  Skills dir    :  " + SKILLS_DIR);
   if (APP_FILE) log("  App           :  http://127.0.0.1:" + boundPort + "/");
@@ -934,7 +1145,11 @@ export async function startBridge(opts = {}) {
 
   return {
     port: boundPort, token: TOKEN, url: "http://127.0.0.1:" + boundPort, server,
-    close: () => new Promise((resolve) => { server.closeAllConnections?.(); server.close(() => resolve()); })
+    close: async () => {
+      terminalStop();
+      await browserStop().catch(() => {});
+      await new Promise((resolve) => { server.closeAllConnections?.(); server.close(() => resolve()); });
+    }
   };
 }
 
@@ -956,6 +1171,9 @@ if (isMain) {
     token: flag("--token", undefined),
     allowCli: has("--allow-cli"),
     allowSandbox: has("--allow-sandbox"),
+    allowTerminal: has("--allow-terminal"),
+    allowBrowser: has("--allow-browser"),
+    terminalRoot: flag("--terminal-root", undefined),
     sandboxRoot: flag("--sandbox-root", undefined),
     skillsDir: flag("--skills-dir", undefined),
     allowHosts: collect("--allow-host"),
