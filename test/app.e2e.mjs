@@ -31,6 +31,7 @@ const ollama = http.createServer((req, res) => {
     let b = ""; req.on("data", (c) => (b += c)); req.on("end", async () => {
       const body = JSON.parse(b);
       seen.push(body);
+      if (body.model === "quota-model") { res.writeHead(429, { "Content-Type": "application/json" }); return res.end(JSON.stringify({ error: { message: "Rate limit reached: daily usage limit exceeded" } })); }
       const last = [...body.messages].reverse().find((m) => m.role === "user");
       const lastText = String(typeof last?.content === "string" ? last.content : "");
       const toolDone = body.messages.some((m) => m.role === "tool");
@@ -153,7 +154,8 @@ before(async () => {
   catch { skip = "port 11434 is in use (a real Ollama?)"; return; }
   await new Promise((r) => mcp.listen(0, "127.0.0.1", r));
   bridge = await startBridge({
-    port: 0, token: "e2e-token", home, env: { PATH: process.env.PATH, HOME: home }, quiet: true, native: true,
+    port: 0, token: "e2e-token", home, env: { PATH: process.env.PATH, HOME: home, CHROME_PATH: CHROME || "" }, quiet: true, native: true,
+    allowTerminal: true, allowBrowser: true, terminalRoot: path.join(home, "work"),
     serveApp: path.join(root, "app", "renderer", "swarm-os.html")
   });
   browser = await chromium.launch({ executablePath: CHROME, args: ["--no-sandbox"] });
@@ -886,6 +888,141 @@ test("every view fits a phone: no sideways scrolling, menu becomes a drawer", as
   await page.click('.side [data-gnav="build"]');
   assert.equal(await page.evaluate(() => document.documentElement.dataset.side !== "drawer" && SWARM.GROUPS.find((g) => g.id === "build").views.includes(SWARM.state.view)), true, "picking a section closes the drawer and opens it");
   await page.setViewportSize({ width: 1440, height: 960 });
+});
+
+/* Serve the unkernel package from node_modules where the page expects the CDN. */
+async function routeUnkernel() {
+  const dir = path.join(root, "node_modules", "unkernel", "dist");
+  await page.route(/cdn\.jsdelivr\.net\/npm\/unkernel@[^/]+\/dist\/(.+)$/, (r) => {
+    const rel = decodeURIComponent(new URL(r.request().url()).pathname.split("/dist/")[1]);
+    const file = path.join(dir, rel);
+    if (!file.startsWith(dir) || !fs.existsSync(file)) return r.fulfill({ status: 404, body: "" });
+    const type = file.endsWith(".wasm") ? "application/wasm" : file.endsWith(".mjs") || file.endsWith(".js") ? "text/javascript" : "application/octet-stream";
+    return r.fulfill({ status: 200, contentType: type, headers: { "Access-Control-Allow-Origin": "*" }, body: fs.readFileSync(file) });
+  });
+}
+
+test("terminal: connect this computer, the shell renders in xterm and computes 6*7", async (t) => {
+  if (skip) return t.skip(skip);
+  await page.evaluate(() => { SWARM.state.layout = "advanced"; SWARM.state.view = "terminal"; SWARM.render(); });
+  await page.click('[data-action="compute-connect"][data-kind="local"]');
+  await page.waitForFunction(() => SWARM.COMPUTE.status === "ready" && SWARM.TERMUI.conn, null, { timeout: 20000 });
+  assert.equal(await page.evaluate(() => SWARM.TERMUI.conn.transport), "ws");
+  await page.waitForSelector("#termMount .xterm", { timeout: 10000 });
+  await page.waitForTimeout(800);
+  await page.evaluate(() => SWARM.TERMUI.conn.send("echo $((6*7))\r"));
+  await page.waitForFunction(() => { const b = SWARM.TERMUI.term.buffer.active; for (let i = 0; i < b.length; i++) if (/^42\s*$/.test(b.getLine(i).translateToString(true))) return true; return false; }, null, { timeout: 10000 });
+  // The terminal survives a full re-render of the app.
+  const before = await page.evaluate(() => SWARM.TERMUI.term);
+  await page.evaluate(() => SWARM.render());
+  assert.ok(await page.evaluate(() => document.querySelector("#termMount .xterm") && SWARM.TERMUI.conn), "the shell was lost on re-render");
+  await page.screenshot({ path: path.join(outDir, "terminal.png") });
+});
+
+test("agent tools: run_command, write_files and read_files on the connected Linux; save_progress leaves a trace", async (t) => {
+  if (skip) return t.skip(skip);
+  const r = await page.evaluate(async () => {
+    const w = await SWARM.computeTool("write_files", { files: [{ path: "proj/hello.py", content: "print(sum(range(10)))\n" }] });
+    const run = await SWARM.computeTool("run_command", { command: "cd proj && python3 hello.py && ls" });
+    const read = await SWARM.computeTool("read_files", { paths: ["proj/hello.py"] });
+    const esc = await SWARM.computeTool("write_files", { files: [{ path: "../escape.txt", content: "x" }] });
+    const prog = await SWARM.computeTool("save_progress", { done: "wrote hello.py", next: "add tests" });
+    return { w, run, read, esc, prog, progress: (SWARM.currentSwarm?.() || SWARM.state.swarms[0] || {}).progress };
+  });
+  assert.equal(r.w.written, 1);
+  assert.equal(r.run.exitCode, 0, JSON.stringify(r.run));
+  assert.match(r.run.output, /^45$/m);
+  assert.match(r.run.output, /hello\.py/);
+  assert.equal(r.read.files[0].content, "print(sum(range(10)))\n");
+  assert.equal(r.esc.ok, false);
+  assert.equal(r.prog.ok, true);
+  assert.ok(await page.evaluate(() => SWARM.state.events.some((e) => e.type === "progress" && /wrote hello\.py/.test(e.label))));
+  assert.ok(fs.existsSync(path.join(home, "work", "proj", "hello.py")));
+});
+
+test("computer use: a Linux desktop starts, takes screenshots, and agents click and type on it", async (t) => {
+  if (skip) return t.skip(skip);
+  const have = (b) => process.env.PATH.split(path.delimiter).some((d) => fs.existsSync(path.join(d, b)));
+  if (process.platform !== "linux" || !have("Xvfb") || !have("xdotool") || !have("import")) return t.skip("needs Linux with Xvfb, xdotool and ImageMagick");
+  const r = await page.evaluate(async () => {
+    const setup = await SWARM.computeTool("computer", { action: "setup" });
+    const shot1 = await SWARM.computeTool("computer", { action: "screenshot" });
+    const app = await SWARM.computeTool("computer", { action: "run_app", command: "xterm -geometry 80x20+40+40" });
+    const click = await SWARM.computeTool("computer", { action: "click", x: 200, y: 120 });
+    const typed = await SWARM.computeTool("computer", { action: "type", text: "echo desktop" });
+    const shot2 = await SWARM.computeTool("computer", { action: "screenshot" });
+    const sp = SWARM.splitToolImage(shot2);
+    return { setup, ok1: shot1.ok, len1: shot1.__image?.length, len2: shot2.__image?.length, same: shot1.__image === shot2.__image, app: app.ok, click: click.ok, typed: typed.ok, stripped: !("__image" in sp.out) && /^data:image\/jpeg;base64,/.test(sp.image) };
+  });
+  assert.equal(r.setup.ready, true, JSON.stringify(r.setup));
+  assert.ok(r.ok1 && r.len1 > 1000, "no screenshot");
+  assert.ok(r.app && r.click && r.typed);
+  assert.equal(r.same, false, "the screen did not change after opening an app");
+  assert.equal(r.stripped, true);
+  const note = await page.evaluate(() => SWARM.imageMessage(["data:image/jpeg;base64,AA"], "ollama:llama3.2:3b"));
+  assert.match(note.content, /cannot see images/);
+});
+
+test("agent browser through the tool: open, snapshot with numbered elements, screenshot as an image", async (t) => {
+  if (skip) return t.skip(skip);
+  const r = await page.evaluate(async (url) => {
+    SWARM.state.settings.browserAllowLocal = true;
+    const open = await SWARM.computeTool("browser", { action: "open", url });
+    const snap = await SWARM.computeTool("browser", { action: "snapshot" });
+    const shot = await SWARM.computeTool("browser", { action: "screenshot" });
+    return { open, snap: { title: snap.title, n: snap.elements?.length, wrapped: /UNTRUSTED/.test(snap.text) }, shot: shot.ok && /^data:image\/jpeg/.test(shot.__image) };
+  }, bridge.url + "/manifest.webmanifest");
+  assert.equal(r.open.ok, true, JSON.stringify(r.open));
+  assert.equal(r.snap.wrapped, true, "page text must be marked untrusted");
+  assert.equal(r.shot, true);
+  await page.evaluate(() => { SWARM.state.view = "browser"; SWARM.render(); });
+  await page.waitForFunction(() => document.getElementById("browserFrame")?.src.startsWith("data:image/jpeg"), null, { timeout: 10000 });
+  await page.evaluate(() => SWARM.abStop());
+});
+
+test("Linux in this browser (unkernel): boots, runs commands, exchanges files", async (t) => {
+  if (skip) return t.skip(skip);
+  if (!(await page.evaluate(() => "Suspending" in WebAssembly))) return t.skip("this Chromium has no JSPI");
+  await routeUnkernel();
+  const ok = await page.evaluate(() => SWARM.computeConnect("linux"));
+  const err = await page.evaluate(() => SWARM.COMPUTE.error);
+  assert.equal(ok, true, err);
+  const r = await page.evaluate(async () => {
+    const run = await SWARM.computeTool("run_command", { command: "echo $((6*7)); uname -s" });
+    await SWARM.computeTool("write_files", { files: [{ path: "in.txt", content: "from the host" }] });
+    const cat = await SWARM.computeTool("run_command", { command: "cat /mnt/swarm/in.txt && echo guest > /mnt/swarm/out.txt" });
+    const back = await SWARM.computeTool("read_files", { paths: ["out.txt"] });
+    return { run, cat, back };
+  });
+  assert.match(r.run.output, /^42$/m);
+  assert.match(r.run.output, /Linux/);
+  assert.match(r.cat.output, /from the host/);
+  assert.equal(r.back.files[0].content.trim(), "guest");
+  await page.evaluate(() => { SWARM.state.view = "terminal"; SWARM.render(); });
+  await page.screenshot({ path: path.join(outDir, "terminal-linux.png") });
+  await page.evaluate(() => SWARM.computeConnect("local"));
+});
+
+test("never lose work: an agent that hits a usage limit hands off and another model finishes it", async (t) => {
+  if (skip) return t.skip(skip);
+  await page.route("https://gen.pollinations.ai/v1/chat/completions", (r) => r.fulfill({ status: 200, contentType: "application/json", headers: { "Access-Control-Allow-Origin": "*" }, body: JSON.stringify({ choices: [{ index: 0, message: { role: "assistant", content: "Continuing from the partial work: DONE BY BACKUP" }, finish_reason: "stop" }] }) }));
+  const r = await page.evaluate(async () => {
+    const sw = SWARM.state.swarms[0] || null;
+    const keep = SWARM.state.settings.fallbackChain; SWARM.state.settings.fallbackChain = false;
+    try {
+      const a = await SWARM.runAgent({ role: "coder", task: "Write a haiku about queues.", model: "ollama:quota-model" }, sw);
+      return { status: a.status, output: a.output, resumedBy: a.resumedBy, handoffs: (sw?.handoffs || []).length };
+    } finally { SWARM.state.settings.fallbackChain = keep }
+  });
+  assert.equal(r.status, "done", JSON.stringify(r));
+  assert.match(r.output, /DONE BY BACKUP/);
+  assert.ok(r.resumedBy);
+  assert.ok(await page.evaluate(() => SWARM.state.events.some((e) => e.type === "handoff")));
+  // Work still running when the app closes is kept and marked, not lost.
+  const m = await page.evaluate(() => { const sw = SWARM.state.swarms[0]; sw.agents.push({ id: "agent_x", role: "coder", status: "running", output: "half done", task: "t" }); SWARM.markInterrupted(); const a = sw.agents.find((x) => x.id === "agent_x"); sw.agents = sw.agents.filter((x) => x.id !== "agent_x"); return a; });
+  assert.equal(m.status, "interrupted");
+  assert.equal(m.output, "half done");
+  await page.unroute("https://gen.pollinations.ai/v1/chat/completions");
 });
 
 test("Free AI view renders and screenshots cleanly", async (t) => {

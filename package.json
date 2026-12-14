@@ -15,7 +15,7 @@
     "start": "electron .",
     "bridge": "node bridge/swarm-bridge.mjs --allow-cli --allow-terminal --allow-browser --serve-app app/renderer/swarm-os.html",
     "sync-bridge": "node scripts/sync-bridge.mjs",
-    "test": "node scripts/sync-bridge.mjs --check && node --test test/bridge.test.mjs test/cloud.test.mjs test/terminal.test.mjs test/browser.test.mjs",
+    "test": "node scripts/sync-bridge.mjs --check && node scripts/vendor.mjs --check && node --test test/bridge.test.mjs test/cloud.test.mjs test/terminal.test.mjs test/browser.test.mjs",
     "test:e2e": "node --test test/app.e2e.mjs",
     "test:electron": "node test/electron.smoke.mjs",
     "icon": "node scripts/make-icon.mjs",
@@ -79,8 +79,11 @@
     }
   },
   "devDependencies": {
+    "@xterm/addon-fit": "0.11.0",
+    "@xterm/xterm": "6.0.0",
     "electron": "^44.4.5",
     "electron-builder": "^26.0.0",
-    "playwright-core": "^1.55.0"
+    "playwright-core": "^1.55.0",
+    "unkernel": "0.3.0-261211-8c60aa6"
   }
 }
