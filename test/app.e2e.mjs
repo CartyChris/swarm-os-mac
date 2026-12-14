@@ -158,7 +158,7 @@ before(async () => {
     allowTerminal: true, allowBrowser: true, terminalRoot: path.join(home, "work"),
     serveApp: path.join(root, "app", "renderer", "swarm-os.html")
   });
-  browser = await chromium.launch({ executablePath: CHROME, args: ["--no-sandbox"] });
+  browser = await chromium.launch({ executablePath: CHROME, args: ["--no-sandbox", "--disable-features=WebRtcHideLocalIpsWithMdns"] });
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 960 } });
   await ctx.addInitScript(({ url, token }) => { window.swarmNative = { bridgeUrl: url, token, platform: "test" }; }, { url: bridge.url, token: "e2e-token" });
   // Keep the test hermetic: nothing leaves loopback (the page lazily loads three.js from a CDN).
@@ -955,6 +955,7 @@ test("agent tools: run_command, write_files and read_files on the connected Linu
 
 test("computer use: a Linux desktop starts, takes screenshots, and agents click and type on it", async (t) => {
   if (skip) return t.skip(skip);
+  await page.evaluate(() => { SWARM.state.settings.computeApproval = "never"; SWARM.RUN.abort = null; });
   const have = (b) => process.env.PATH.split(path.delimiter).some((d) => fs.existsSync(path.join(d, b)));
   if (process.platform !== "linux" || !have("Xvfb") || !have("xdotool") || !have("import")) return t.skip("needs Linux with Xvfb, xdotool and ImageMagick");
   const r = await page.evaluate(async () => {
@@ -978,6 +979,7 @@ test("computer use: a Linux desktop starts, takes screenshots, and agents click 
 
 test("agent browser through the tool: open, snapshot with numbered elements, screenshot as an image", async (t) => {
   if (skip) return t.skip(skip);
+  await page.evaluate(() => { SWARM.state.settings.computeApproval = "never"; SWARM.RUN.abort = null; });
   const r = await page.evaluate(async (url) => {
     SWARM.state.settings.browserAllowLocal = true;
     const open = await SWARM.computeTool("browser", { action: "open", url });
@@ -988,8 +990,9 @@ test("agent browser through the tool: open, snapshot with numbered elements, scr
   assert.equal(r.open.ok, true, JSON.stringify(r.open));
   assert.equal(r.snap.wrapped, true, "page text must be marked untrusted");
   assert.equal(r.shot, true);
-  await page.evaluate(() => { SWARM.state.view = "browser"; SWARM.render(); });
-  await page.waitForFunction(() => document.getElementById("browserFrame")?.src.startsWith("data:image/jpeg"), null, { timeout: 10000 });
+  await page.evaluate(() => { SWARM.state.layout = "advanced"; SWARM.state.view = "browser"; SWARM.render(); });
+  await page.waitForFunction(() => document.getElementById("browserFrame")?.src.startsWith("data:image/jpeg"), null, { timeout: 10000 })
+    .catch(async (e) => { throw new Error(e.message + " " + JSON.stringify(await page.evaluate(() => ({ view: SWARM.state.view, running: SWARM.ABROWSER.running, mode: SWARM.ABROWSER.mode, frame: !!SWARM.ABROWSER.frame, img: !!document.getElementById("browserFrame"), stage: document.querySelector(".stage")?.innerText.slice(0, 300) })))); });
   await page.evaluate(() => SWARM.abStop());
 });
 
@@ -1025,7 +1028,7 @@ test("never lose work: an agent that hits a usage limit hands off and another mo
     const keep = SWARM.state.settings.fallbackChain; SWARM.state.settings.fallbackChain = false;
     try {
       const a = await SWARM.runAgent({ role: "coder", task: "Write a haiku about queues.", model: "ollama:quota-model" }, sw);
-      return { status: a.status, output: a.output, resumedBy: a.resumedBy, handoffs: (sw?.handoffs || []).length };
+      return { status: a.status, output: a.output, resumedBy: a.resumedBy, handoffs: (sw?.handoffs || []).length, error: a.error, events: SWARM.state.events.slice(0, 2).map((e) => JSON.stringify(e).slice(0, 900)) };
     } finally { SWARM.state.settings.fallbackChain = keep }
   });
   assert.equal(r.status, "done", JSON.stringify(r));
@@ -1033,10 +1036,86 @@ test("never lose work: an agent that hits a usage limit hands off and another mo
   assert.ok(r.resumedBy);
   assert.ok(await page.evaluate(() => SWARM.state.events.some((e) => e.type === "handoff")));
   // Work still running when the app closes is kept and marked, not lost.
-  const m = await page.evaluate(() => { const sw = SWARM.state.swarms[0]; sw.agents.push({ id: "agent_x", role: "coder", status: "running", output: "half done", task: "t" }); SWARM.markInterrupted(); const a = sw.agents.find((x) => x.id === "agent_x"); sw.agents = sw.agents.filter((x) => x.id !== "agent_x"); return a; });
+  const m = await page.evaluate(() => { const sw = SWARM.state.swarms[0] || (SWARM.state.swarms.unshift({ id: "swarm_e2e", agents: [], objective: "e2e", created: new Date().toISOString() }), SWARM.state.swarms[0]); sw.agents.push({ id: "agent_x", role: "coder", status: "running", output: "half done", task: "t" }); SWARM.markInterrupted(); const a = sw.agents.find((x) => x.id === "agent_x"); sw.agents = sw.agents.filter((x) => x.id !== "agent_x"); return a; });
   assert.equal(m.status, "interrupted");
   assert.equal(m.output, "half done");
   await page.unroute("https://gen.pollinations.ai/v1/chat/completions");
+});
+
+test("multiplayer: windows in a room lend each other models; WebRTC pairs another machine by two codes", async (t) => {
+  if (skip) return t.skip(skip);
+  await page.evaluate(() => { SWARM.RUN.abort = null; Object.assign(SWARM.state.settings, { mpName: "Host", mpShare: "free", mpAutoAllow: false, mpPerHour: 30, mpShareBoard: false, mpStun: "" }); SWARM.mpJoin("e2e-room"); });
+  const hostId = await page.evaluate(() => SWARM.MP.me);
+  // A second window of the same browser joins the room by name.
+  const tab = await page.context().newPage();
+  tab.on("pageerror", (e) => errors.push("tab: " + e));
+  await tab.goto(bridge.url + "/");
+  await tab.waitForFunction(() => window.SWARM && SWARM.state.ready, null, { timeout: 30000 });
+  await tab.evaluate(() => { SWARM.state.settings.mpName = "Tab two"; SWARM.mpJoin("e2e-room"); });
+  await tab.waitForFunction((id) => SWARM.MP.peers.get(id)?.models?.length > 0, hostId, { timeout: 10000 });
+  const offered = await tab.evaluate((id) => SWARM.MP.peers.get(id).models.map((m) => m.ref), hostId);
+  assert.ok(offered.includes("ollama:llama3.2:3b"), JSON.stringify(offered));
+  const ref = "peer:" + hostId + "/ollama:llama3.2:3b";
+  // The peer's models show up in every model picker.
+  assert.ok(await tab.evaluate((r) => SWARM.providerReady("peer") && SWARM.isFreeRef(r), ref));
+  await tab.evaluate(() => { SWARM.state.view = "orchestrator"; SWARM.render(); });
+  assert.equal(await tab.locator(`select[data-set="orchestratorModel"] option[value="${ref}"]`).count(), 1);
+  // Nothing is lent until the host says yes.
+  const refused = await tab.evaluate((r) => SWARM.callModel([{ role: "user", content: "hello host" }], { ref: r, stream: false, allowFallback: false }).then(() => "answered", (e) => e.message), ref);
+  assert.match(refused, /has not allowed you yet/);
+  await page.evaluate(() => { SWARM.state.layout = "advanced"; SWARM.state.view = "multiplayer"; SWARM.render(); });
+  await page.click('[data-action="mp-allow"][data-v="1"]');
+  const r = await tab.evaluate((r) => SWARM.callModel([{ role: "user", content: "hello host" }], { ref: r, stream: false, allowFallback: false }).then((o) => ({ content: o.content, provider: o.provider, peer: o.peer, cost: o.cost })), ref);
+  assert.match(r.content, /FAKE-OLLAMA says hi to: hello host/);
+  assert.deepEqual([r.provider, r.peer, r.cost], ["peer", "Host", 0]);
+  const served = await page.evaluate(() => SWARM.MP.served[0]);
+  assert.equal(served.ok, true); assert.equal(served.peer, "Tab two");
+  // Streaming deltas arrive as the host generates them.
+  const streamed = await tab.evaluate((r) => { const parts = []; return SWARM.callModel([{ role: "user", content: "stream please" }], { ref: r, stream: true, allowFallback: false, onDelta: (d) => parts.push(d) }).then((o) => ({ parts: parts.length, content: o.content })); }, ref);
+  assert.ok(streamed.parts >= 1 && /stream please/.test(streamed.content), JSON.stringify(streamed));
+  // Only what is shared can be borrowed, and the hourly cap holds.
+  const notShared = await tab.evaluate((id) => SWARM.callPeer(id + "/openai:gpt-5", [{ role: "user", content: "x" }], {}).then(() => "answered", (e) => e.message), hostId);
+  assert.match(notShared, /not shared/);
+  await page.evaluate(() => { SWARM.state.settings.mpPerHour = 2; /* two calls so far this hour */ });
+  const capped = await tab.evaluate((r) => SWARM.callModel([{ role: "user", content: "again" }], { ref: r, stream: false, allowFallback: false }).then(() => "answered", (e) => e.message), ref);
+  assert.match(capped, /Hourly limit/);
+  await page.evaluate(() => { SWARM.state.settings.mpPerHour = 30; });
+  // The host's swarm appears on the room board; chat reaches the room.
+  const hostAgents = await page.evaluate(() => { SWARM.state.settings.mpShareBoard = true; const sw = SWARM.state.swarms.find((x) => x.agents.length); if (sw) SWARM.state.currentSwarmId = sw.id; SWARM.mpHeartbeat(); return sw ? sw.agents.length : 0; });
+  await tab.waitForFunction((id) => SWARM.MP.peers.get(id)?.board, hostId, { timeout: 5000 });
+  assert.equal(await tab.evaluate((id) => SWARM.MP.peers.get(id).board.agents.length, hostId), Math.min(40, hostAgents));
+  if (hostAgents) {
+    await tab.evaluate(() => { SWARM.state.layout = "advanced"; SWARM.state.view = "board"; SWARM.state.boardSource = "room"; SWARM.render(); });
+    assert.match(await tab.locator(".stage").innerText(), /Host ·/);
+  }
+  await page.evaluate(() => SWARM.mpSay("hello room from host"));
+  await tab.waitForFunction(() => SWARM.MP.chat.some((c) => /hello room from host/.test(c.text)), null, { timeout: 5000 });
+  // Another machine: a separate browser profile with no bridge and no keys, paired by codes.
+  const ctx2 = await browser.newContext({ viewport: { width: 1280, height: 860 } });
+  await ctx2.route((u) => !/^http:\/\/(127\.0\.0\.1|localhost)[:/]/.test(u.toString()), (rt) => rt.abort());
+  const guest = await ctx2.newPage();
+  guest.on("pageerror", (e) => errors.push("guest: " + e));
+  await guest.goto(bridge.url + "/");
+  await guest.waitForFunction(() => window.SWARM && SWARM.state.ready, null, { timeout: 30000 });
+  assert.equal(await guest.evaluate(() => SWARM.state.bridge.connected), false);
+  await page.evaluate(() => { SWARM.state.settings.mpAutoAllow = true; });
+  const invite = await page.evaluate(() => SWARM.mpCreateInvite());
+  assert.match(invite, /^SWARM[1Z]\./);
+  const answer = await guest.evaluate((c) => { SWARM.state.settings.mpName = "Remote"; SWARM.state.settings.mpStun = ""; return SWARM.mpAnswerInvite(c); }, invite);
+  await page.evaluate((c) => SWARM.mpFinishInvite(c), answer);
+  await guest.waitForFunction((id) => SWARM.MP.peers.get(id)?.models?.length > 0, hostId, { timeout: 20000 });
+  const big = "x".repeat(120000);   // bigger than one data-channel message: chunked and reassembled
+  const g = await guest.evaluate(({ r, big }) => SWARM.callModel([{ role: "system", content: big }, { role: "user", content: "over webrtc" }], { ref: r, stream: false, allowFallback: false }).then((o) => o.content, (e) => "ERR " + e.message), { r: ref, big });
+  assert.match(g, /FAKE-OLLAMA says hi to: over webrtc/);
+  assert.ok(await page.evaluate(() => [...SWARM.MP.peers.values()].some((p) => p.name === "Remote" && p.via !== "bc")));
+  await page.evaluate(() => SWARM.render());
+  await page.screenshot({ path: path.join(outDir, "multiplayer.png") });
+  // Leaving tells the room at once.
+  const tabId = await tab.evaluate(() => SWARM.MP.me);
+  await tab.evaluate(() => SWARM.mpLeave());
+  await page.waitForFunction((id) => !SWARM.MP.peers.has(id), tabId, { timeout: 5000 });
+  await guest.close(); await ctx2.close(); await tab.close();
+  await page.evaluate(() => { SWARM.mpLeave(); Object.assign(SWARM.state.settings, { mpShare: "off", mpRoom: "", mpShareBoard: false, mpAutoAllow: false }); });
 });
 
 test("Free AI view renders and screenshots cleanly", async (t) => {

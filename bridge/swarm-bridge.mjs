@@ -34,6 +34,13 @@
  *   - the agent browser (Chrome driven over CDP) is OFF until --allow-browser
  *   - nothing is installed, updated or launched without you asking
  *
+ * MCP: POST /mcp is a Model Context Protocol server (streamable HTTP, JSON
+ * responses) for coding CLIs. Claude Code:
+ *   claude mcp add --transport http swarm-os http://127.0.0.1:8787/mcp --header "Authorization: Bearer <token>"
+ * Tools: swarm_status, swarm_save_progress, swarm_read_progress, and — only
+ * while their switches are on — swarm_run_command / swarm_*_file (workspace)
+ * and swarm_browser (agent browser).
+ *
  * Flags:
  *   --port <n>        default 8787
  *   --token <s>       use a fixed token instead of a random one
@@ -810,6 +817,157 @@ export async function startBridge(opts = {}) {
       : { running: false };
   }
 
+  /* ------------------------------------------------------------- MCP server
+     POST /mcp speaks the Model Context Protocol (streamable HTTP, stateless,
+     JSON responses), so Claude Code, Codex, Gemini CLI, Cursor or any other MCP
+     client can use the same workspace the swarm uses: its shell, its files, the
+     agent browser, and the shared progress log that lets one agent pick up
+     another's work. Same pairing token (Authorization: Bearer <token>), same
+     loopback-only listener, and each tool exists only while its switch is on. */
+  const MCP_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
+  const PROGRESS_FILE = path.join(HOME, ".swarm-os", "progress.jsonl");
+  function progressAppend(entry) {
+    const row = {
+      at: new Date().toISOString(),
+      agent: String(entry.agent || "agent").slice(0, 80), task: String(entry.task || "").slice(0, 2000),
+      done: String(entry.done || "").slice(0, 8000), next: String(entry.next || "").slice(0, 4000),
+      files: Array.isArray(entry.files) ? entry.files.slice(0, 50).map((f) => String(f).slice(0, 300)) : [],
+      source: String(entry.source || "mcp").slice(0, 40)
+    };
+    fs.mkdirSync(path.dirname(PROGRESS_FILE), { recursive: true });
+    fs.appendFileSync(PROGRESS_FILE, JSON.stringify(row) + "\n", { mode: 0o600 });
+    return row;
+  }
+  function progressRead(limit = 20, filter = "") {
+    let lines = [];
+    try { lines = fs.readFileSync(PROGRESS_FILE, "utf8").trim().split("\n").filter(Boolean); } catch { return []; }
+    const rows = [];
+    for (const l of lines.reverse()) {
+      try { const r = JSON.parse(l); if (!filter || (r.task + " " + r.agent).toLowerCase().includes(filter.toLowerCase())) rows.push(r); } catch { /* torn line */ }
+      if (rows.length >= Math.min(200, Math.max(1, limit))) break;
+    }
+    return rows;
+  }
+  /* Resolve a path inside the workspace; refuses .. and symlinks that leave it. */
+  function wsPath(rel) {
+    const p = path.resolve(TERMINAL_ROOT, String(rel || ".").replace(/^\/+/, ""));
+    const inside = (x) => { const r = path.relative(TERMINAL_ROOT, x); return r === "" || (!r.startsWith("..") && !path.isAbsolute(r)); };
+    if (!inside(p)) throw new Error("Path leaves the workspace: " + rel);
+    let probe = p;
+    while (!fs.existsSync(probe) && probe !== TERMINAL_ROOT) probe = path.dirname(probe);
+    if (fs.existsSync(probe) && fs.existsSync(TERMINAL_ROOT)) {
+      const rr = path.relative(fs.realpathSync(TERMINAL_ROOT), fs.realpathSync(probe));
+      if (rr.startsWith("..") || path.isAbsolute(rr)) throw new Error("Path leaves the workspace through a link: " + rel);
+    }
+    return p;
+  }
+  function runShell(command, cwd, timeoutSec) {
+    return new Promise((resolve) => {
+      const sh = fs.existsSync("/bin/bash") ? ["/bin/bash", ["-lc", command]] : ["/bin/sh", ["-c", command]];
+      const proc = spawn(sh[0], sh[1], { cwd, env: Object.assign({}, env, { TERM: "dumb" }), stdio: ["ignore", "pipe", "pipe"], detached: process.platform !== "win32" });
+      let out = "", err = "", killed = false;
+      const cap = 200000;
+      proc.stdout.on("data", (d) => { if (out.length < cap) out += d.toString(); });
+      proc.stderr.on("data", (d) => { if (err.length < cap) err += d.toString(); });
+      const t = setTimeout(() => { killed = true; try { process.kill(-proc.pid, "SIGKILL"); } catch { try { proc.kill("SIGKILL"); } catch { /* gone */ } } }, timeoutSec * 1000);
+      proc.on("close", (code) => { clearTimeout(t); resolve({ exitCode: killed ? 124 : code, stdout: out.slice(0, cap), stderr: err.slice(0, cap), timedOut: killed }); });
+      proc.on("error", (e) => { clearTimeout(t); resolve({ exitCode: 127, stdout: "", stderr: String(e.message || e), timedOut: false }); });
+    });
+  }
+  function mcpTools() {
+    const tools = [
+      { name: "swarm_status", title: "SWARM OS status", description: "What this SWARM OS bridge offers right now: workspace folder, whether the shell and agent browser are on, local model servers and installed coding CLIs. Call first.", inputSchema: { type: "object", properties: {}, additionalProperties: false }, annotations: { readOnlyHint: true, openWorldHint: false } },
+      { name: "swarm_save_progress", title: "Leave a progress note", description: "Record what you did and what is left, so any other agent (in SWARM OS or another CLI) can pick the work up if you stop or run out of usage. Call it at milestones and before you stop.", inputSchema: { type: "object", properties: { agent: { type: "string", description: "Who you are, e.g. 'claude-code' or 'codex'" }, task: { type: "string", description: "The task in one line" }, done: { type: "string", description: "What is finished, with file paths" }, next: { type: "string", description: "Exact next steps for whoever continues" }, files: { type: "array", items: { type: "string" }, description: "Workspace files that matter" } }, required: ["task", "done", "next"], additionalProperties: false }, annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false } },
+      { name: "swarm_read_progress", title: "Read progress notes", description: "The most recent progress notes left by agents, newest first. Read these before starting so you continue work instead of redoing it.", inputSchema: { type: "object", properties: { limit: { type: "integer", minimum: 1, maximum: 200, default: 20 }, filter: { type: "string", description: "Only notes whose task or agent contains this text" } }, additionalProperties: false }, annotations: { readOnlyHint: true, openWorldHint: false } }
+    ];
+    if (ALLOW_TERMINAL) tools.push(
+      { name: "swarm_run_command", title: "Run a shell command", description: "Run a shell command in the shared SWARM OS workspace (" + TERMINAL_ROOT + ") and return exit code, stdout and stderr (each capped at 200 KB).", inputSchema: { type: "object", properties: { command: { type: "string" }, cwd: { type: "string", description: "Folder inside the workspace (default: its root)" }, timeout_sec: { type: "integer", minimum: 1, maximum: 600, default: 120 } }, required: ["command"], additionalProperties: false }, annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true } },
+      { name: "swarm_write_file", title: "Write a workspace file", description: "Create or overwrite a text file in the shared workspace. Paths are relative to the workspace; parent folders are created.", inputSchema: { type: "object", properties: { path: { type: "string" }, content: { type: "string" } }, required: ["path", "content"], additionalProperties: false }, annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false } },
+      { name: "swarm_read_file", title: "Read a workspace file", description: "Read a text file from the shared workspace (first 400 KB).", inputSchema: { type: "object", properties: { path: { type: "string" } }, required: ["path"], additionalProperties: false }, annotations: { readOnlyHint: true, openWorldHint: false } },
+      { name: "swarm_list_files", title: "List workspace files", description: "List a folder of the shared workspace (name, kind, bytes).", inputSchema: { type: "object", properties: { path: { type: "string", default: "." } }, additionalProperties: false }, annotations: { readOnlyHint: true, openWorldHint: false } }
+    );
+    if (ALLOW_BROWSER) tools.push(
+      { name: "swarm_browser", title: "Use the agent browser", description: "Drive SWARM OS's agent browser (its own Chrome profile; local and private addresses are blocked). Actions: open {url}, snapshot (numbered elements + text), click {index}, type {index,text,submit}, press {key}, scroll {dy}, back, text, screenshot. Starts the browser headless if it is not running.", inputSchema: { type: "object", properties: { action: { type: "string", enum: ["open", "snapshot", "click", "type", "press", "scroll", "back", "text", "screenshot", "info"] }, url: { type: "string" }, index: { type: "integer" }, text: { type: "string" }, submit: { type: "boolean" }, key: { type: "string" }, dy: { type: "integer" } }, required: ["action"], additionalProperties: false }, annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true } }
+    );
+    return tools;
+  }
+  const mcpText = (obj, isError) => ({ content: [{ type: "text", text: typeof obj === "string" ? obj : JSON.stringify(obj, null, 2) }], ...(isError ? { isError: true } : {}) });
+  async function mcpCall(name, a = {}) {
+    const known = mcpTools().some((t) => t.name === name);
+    if (!known) {
+      const why = /^swarm_(run_command|write_file|read_file|list_files)$/.test(name) ? "The shell and files are off. Turn on Allow Terminal (or start the bridge with --allow-terminal)."
+        : name === "swarm_browser" ? "The agent browser is off. Turn on Allow Agent Browser (or start the bridge with --allow-browser)." : "Unknown tool: " + name;
+      return mcpText(why, true);
+    }
+    try {
+      switch (name) {
+        case "swarm_status": {
+          const h = hello();
+          return mcpText({ version: h.version, platform: h.platform, workspace: ALLOW_TERMINAL ? TERMINAL_ROOT : null, shell: ALLOW_TERMINAL, browser: ALLOW_BROWSER ? browserStatus() : "off", localModelServers: (await refreshLocals()).map((l) => ({ provider: l.provider, models: (l.models || []).slice(0, 12) })), clis: CLIS.filter((c) => c.installed).map((c) => c.label), recentProgress: progressRead(3) });
+        }
+        case "swarm_save_progress": return mcpText({ saved: progressAppend({ ...a, source: "mcp" }) });
+        case "swarm_read_progress": return mcpText(progressRead(Number(a.limit) || 20, String(a.filter || "")));
+        case "swarm_run_command": {
+          if (!String(a.command || "").trim()) return mcpText("command is empty", true);
+          fs.mkdirSync(TERMINAL_ROOT, { recursive: true });
+          const cwd = wsPath(a.cwd || ".");
+          const r = await runShell(String(a.command), cwd, Math.min(600, Math.max(1, Number(a.timeout_sec) || 120)));
+          return { ...mcpText(r), ...(r.exitCode === 0 ? {} : { isError: true }) };
+        }
+        case "swarm_write_file": {
+          const p = wsPath(a.path);
+          fs.mkdirSync(path.dirname(p), { recursive: true });
+          fs.writeFileSync(p, String(a.content ?? ""));
+          return mcpText({ written: path.relative(TERMINAL_ROOT, p), bytes: Buffer.byteLength(String(a.content ?? "")) });
+        }
+        case "swarm_read_file": {
+          const p = wsPath(a.path);
+          const buf = fs.readFileSync(p);
+          return mcpText({ path: path.relative(TERMINAL_ROOT, p), bytes: buf.length, truncated: buf.length > 400000, content: buf.subarray(0, 400000).toString("utf8") });
+        }
+        case "swarm_list_files": {
+          const p = wsPath(a.path || ".");
+          fs.mkdirSync(TERMINAL_ROOT, { recursive: true });
+          const items = fs.readdirSync(p, { withFileTypes: true }).slice(0, 1000).map((d) => {
+            let bytes = 0; try { bytes = d.isFile() ? fs.statSync(path.join(p, d.name)).size : 0; } catch { /* raced */ }
+            return { name: d.name, kind: d.isDirectory() ? "dir" : d.isSymbolicLink() ? "link" : "file", bytes };
+          });
+          return mcpText({ path: path.relative(TERMINAL_ROOT, p) || ".", items });
+        }
+        case "swarm_browser": {
+          if (!BROWSER || BROWSER.b.cdp.closed) { BROWSER = null; await browserStart({ mode: "headless" }); }
+          const out = await BROWSER.b.act(String(a.action), a);
+          if (a.action === "screenshot") return { content: [{ type: "image", data: out.image, mimeType: "image/jpeg" }] };
+          return mcpText(out);
+        }
+      }
+    } catch (e) { return mcpText(String(e.message || e), true); }
+    return mcpText("Unhandled tool", true);
+  }
+  async function mcpHandle(msg) {
+    const ok = (result) => ({ jsonrpc: "2.0", id: msg.id, result });
+    const fail = (code, message) => ({ jsonrpc: "2.0", id: msg.id ?? null, error: { code, message } });
+    if (!msg || msg.jsonrpc !== "2.0" || typeof msg.method !== "string") return fail(-32600, "Invalid request");
+    if (msg.id === undefined) return null;          // a notification: nothing to answer
+    switch (msg.method) {
+      case "initialize": {
+        const want = msg.params?.protocolVersion;
+        return ok({
+          protocolVersion: MCP_VERSIONS.includes(want) ? want : MCP_VERSIONS[1],
+          capabilities: { tools: { listChanged: false } },
+          serverInfo: { name: "swarm-os", title: "SWARM OS", version: VERSION },
+          instructions: "SWARM OS's shared workspace. Read swarm_read_progress before starting, and call swarm_save_progress at milestones and before you stop, so no work is lost if you run out of usage." + (ALLOW_TERMINAL ? " Shell and files work in " + TERMINAL_ROOT + "." : " The shell is off.")
+        });
+      }
+      case "ping": return ok({});
+      case "tools/list": return ok({ tools: mcpTools() });
+      case "tools/call": return ok(await mcpCall(String(msg.params?.name || ""), msg.params?.arguments || {}));
+      case "resources/list": return ok({ resources: [] });
+      case "prompts/list": return ok({ prompts: [] });
+      default: return fail(-32601, "Method not found: " + msg.method);
+    }
+  }
+
   function hello() {
     const cont = CREDS.continue;
     return {
@@ -818,7 +976,7 @@ export async function startBridge(opts = {}) {
       allowCli: ALLOW_CLI, skillsDir: SKILLS_DIR,
       allowSandbox: ALLOW_SANDBOX, sandboxRoot: SANDBOX_ROOT,
       allowTerminal: ALLOW_TERMINAL, terminalRoot: TERMINAL_ROOT, terminalRunning: !!(TERM && TERM.proc.exitCode === null),
-      allowBrowser: ALLOW_BROWSER, browser: browserStatus(), chrome: ALLOW_BROWSER ? findChrome(env, whichSync) : null,
+      allowBrowser: ALLOW_BROWSER, browser: browserStatus(), mcp: "/mcp", chrome: ALLOW_BROWSER ? findChrome(env, whichSync) : null,
       beacon: beaconStatus(),
       // provider ids this bridge can authenticate on the browser's behalf
       providers: Object.keys(CREDS.found),
@@ -1128,6 +1286,31 @@ export async function startBridge(opts = {}) {
       } catch (e) { return send(res, 500, { ok: false, error: String(e.message || e) }); }
     }
 
+    /* MCP for coding CLIs (Claude Code, Codex, Gemini CLI, Cursor…). */
+    if (url.pathname === "/mcp") {
+      const bearer = String(req.headers.authorization || "").replace(/^Bearer\s+/i, "");
+      const tokOk = authed(req) || (bearer.length === tokenBuf.length && crypto.timingSafeEqual(Buffer.from(bearer), tokenBuf));
+      if (!tokOk) { res.writeHead(401, { "Content-Type": "application/json", "WWW-Authenticate": 'Bearer realm="swarm-os"' }); return res.end(JSON.stringify({ jsonrpc: "2.0", id: null, error: { code: -32001, message: "Bad or missing pairing token (Authorization: Bearer <token>)." } })); }
+      if (req.method === "GET") { res.writeHead(405, { Allow: "POST", "Content-Type": "text/plain" }); return res.end("This MCP server answers POST requests with JSON; it has no event stream."); }
+      if (req.method === "DELETE") { res.writeHead(405, { Allow: "POST" }); return res.end(); }
+      if (req.method !== "POST") { res.writeHead(405, { Allow: "POST" }); return res.end(); }
+      const origin = req.headers.origin;
+      if (origin && !/^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(origin)) { res.writeHead(403, { "Content-Type": "text/plain" }); return res.end("Cross-origin MCP requests are refused."); }
+      let msg; try { msg = JSON.parse(await body(req) || "null"); } catch { return send(res, 400, { jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } }); }
+      if (Array.isArray(msg)) return send(res, 400, { jsonrpc: "2.0", id: null, error: { code: -32600, message: "Batches are not supported" } });
+      const out = await mcpHandle(msg);
+      if (!out) { res.writeHead(202); return res.end(); }
+      res.writeHead(200, { "Content-Type": "application/json" });
+      return res.end(JSON.stringify(out));
+    }
+
+    /* The shared progress log: in-app agents and CLI agents leave notes here. */
+    if (url.pathname === "/v1/progress") {
+      if (!authed(req)) return send(res, 401, { ok: false, error: "Bad or missing pairing token." });
+      if (req.method === "GET") return send(res, 200, { ok: true, notes: progressRead(Number(url.searchParams.get("limit")) || 30, url.searchParams.get("filter") || "") });
+      if (req.method === "POST") { let p; try { p = JSON.parse(await body(req) || "{}"); } catch { return send(res, 400, { ok: false, error: "Body was not JSON." }); } return send(res, 200, { ok: true, saved: progressAppend({ ...p, source: p.source || "app" }) }); }
+    }
+
     send(res, 404, { ok: false, error: "No such route." });
   });
 
@@ -1154,6 +1337,7 @@ export async function startBridge(opts = {}) {
   log("  Terminal      :  " + (ALLOW_TERMINAL ? "ENABLED -> " + TERMINAL_ROOT : "off (pass --allow-terminal)"));
   log("  Agent browser :  " + (ALLOW_BROWSER ? "ENABLED" : "off (pass --allow-browser)"));
   log("  Agent Beacon  :  " + (bs.present ? bs.logPath + " (" + (bs.bytes / 1024).toFixed(0) + " KB)" : bs.installed ? "installed, no log yet" : "not found"));
+  log("  MCP           :  http://127.0.0.1:" + boundPort + "/mcp  (Authorization: Bearer <pairing token>)");
   log("  Skills dir    :  " + SKILLS_DIR);
   if (APP_FILE) log("  App           :  http://127.0.0.1:" + boundPort + "/");
   log("");

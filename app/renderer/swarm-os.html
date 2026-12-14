@@ -633,6 +633,9 @@ html[data-glass=on] .subtabs button.active{background:color-mix(in srgb,var(--ac
 html[data-glass=on] :is(input,select,textarea){background:color-mix(in srgb,var(--panel) 55%,transparent)}
 @media (prefers-reduced-transparency:reduce){html[data-glass=on] *{-webkit-backdrop-filter:none!important;backdrop-filter:none!important}}
 
+.mp-chat{max-height:260px;overflow:auto;display:grid;gap:8px;margin-bottom:8px;font-size:13px}
+.mp-chat>div{padding:8px 10px;border-radius:12px;background:var(--panel-2,rgba(127,127,127,.08))}
+.mp-chat>div.me{background:color-mix(in srgb,var(--accent) 14%,transparent)}
 .kanban{display:grid;grid-template-columns:repeat(5,minmax(200px,1fr));gap:10px;overflow-x:auto;padding-bottom:6px}
 .board-col{border:1px solid var(--line);border-radius:var(--r2);background:var(--panel3);padding:8px;min-height:220px}
 .board-col.over{outline:2px dashed var(--accent)}
@@ -745,6 +748,13 @@ html[data-glass=on] :is(input,select,textarea){background:color-mix(in srgb,var(
  *   - the terminal (a real shell, through pfterm.py) is OFF until --allow-terminal
  *   - the agent browser (Chrome driven over CDP) is OFF until --allow-browser
  *   - nothing is installed, updated or launched without you asking
+ *
+ * MCP: POST /mcp is a Model Context Protocol server (streamable HTTP, JSON
+ * responses) for coding CLIs. Claude Code:
+ *   claude mcp add --transport http swarm-os http://127.0.0.1:8787/mcp --header "Authorization: Bearer <token>"
+ * Tools: swarm_status, swarm_save_progress, swarm_read_progress, and — only
+ * while their switches are on — swarm_run_command / swarm_*_file (workspace)
+ * and swarm_browser (agent browser).
  *
  * Flags:
  *   --port <n>        default 8787
@@ -1522,6 +1532,157 @@ export async function startBridge(opts = {}) {
       : { running: false };
   }
 
+  /* ------------------------------------------------------------- MCP server
+     POST /mcp speaks the Model Context Protocol (streamable HTTP, stateless,
+     JSON responses), so Claude Code, Codex, Gemini CLI, Cursor or any other MCP
+     client can use the same workspace the swarm uses: its shell, its files, the
+     agent browser, and the shared progress log that lets one agent pick up
+     another's work. Same pairing token (Authorization: Bearer <token>), same
+     loopback-only listener, and each tool exists only while its switch is on. */
+  const MCP_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
+  const PROGRESS_FILE = path.join(HOME, ".swarm-os", "progress.jsonl");
+  function progressAppend(entry) {
+    const row = {
+      at: new Date().toISOString(),
+      agent: String(entry.agent || "agent").slice(0, 80), task: String(entry.task || "").slice(0, 2000),
+      done: String(entry.done || "").slice(0, 8000), next: String(entry.next || "").slice(0, 4000),
+      files: Array.isArray(entry.files) ? entry.files.slice(0, 50).map((f) => String(f).slice(0, 300)) : [],
+      source: String(entry.source || "mcp").slice(0, 40)
+    };
+    fs.mkdirSync(path.dirname(PROGRESS_FILE), { recursive: true });
+    fs.appendFileSync(PROGRESS_FILE, JSON.stringify(row) + "\n", { mode: 0o600 });
+    return row;
+  }
+  function progressRead(limit = 20, filter = "") {
+    let lines = [];
+    try { lines = fs.readFileSync(PROGRESS_FILE, "utf8").trim().split("\n").filter(Boolean); } catch { return []; }
+    const rows = [];
+    for (const l of lines.reverse()) {
+      try { const r = JSON.parse(l); if (!filter || (r.task + " " + r.agent).toLowerCase().includes(filter.toLowerCase())) rows.push(r); } catch { /* torn line */ }
+      if (rows.length >= Math.min(200, Math.max(1, limit))) break;
+    }
+    return rows;
+  }
+  /* Resolve a path inside the workspace; refuses .. and symlinks that leave it. */
+  function wsPath(rel) {
+    const p = path.resolve(TERMINAL_ROOT, String(rel || ".").replace(/^\/+/, ""));
+    const inside = (x) => { const r = path.relative(TERMINAL_ROOT, x); return r === "" || (!r.startsWith("..") && !path.isAbsolute(r)); };
+    if (!inside(p)) throw new Error("Path leaves the workspace: " + rel);
+    let probe = p;
+    while (!fs.existsSync(probe) && probe !== TERMINAL_ROOT) probe = path.dirname(probe);
+    if (fs.existsSync(probe) && fs.existsSync(TERMINAL_ROOT)) {
+      const rr = path.relative(fs.realpathSync(TERMINAL_ROOT), fs.realpathSync(probe));
+      if (rr.startsWith("..") || path.isAbsolute(rr)) throw new Error("Path leaves the workspace through a link: " + rel);
+    }
+    return p;
+  }
+  function runShell(command, cwd, timeoutSec) {
+    return new Promise((resolve) => {
+      const sh = fs.existsSync("/bin/bash") ? ["/bin/bash", ["-lc", command]] : ["/bin/sh", ["-c", command]];
+      const proc = spawn(sh[0], sh[1], { cwd, env: Object.assign({}, env, { TERM: "dumb" }), stdio: ["ignore", "pipe", "pipe"], detached: process.platform !== "win32" });
+      let out = "", err = "", killed = false;
+      const cap = 200000;
+      proc.stdout.on("data", (d) => { if (out.length < cap) out += d.toString(); });
+      proc.stderr.on("data", (d) => { if (err.length < cap) err += d.toString(); });
+      const t = setTimeout(() => { killed = true; try { process.kill(-proc.pid, "SIGKILL"); } catch { try { proc.kill("SIGKILL"); } catch { /* gone */ } } }, timeoutSec * 1000);
+      proc.on("close", (code) => { clearTimeout(t); resolve({ exitCode: killed ? 124 : code, stdout: out.slice(0, cap), stderr: err.slice(0, cap), timedOut: killed }); });
+      proc.on("error", (e) => { clearTimeout(t); resolve({ exitCode: 127, stdout: "", stderr: String(e.message || e), timedOut: false }); });
+    });
+  }
+  function mcpTools() {
+    const tools = [
+      { name: "swarm_status", title: "SWARM OS status", description: "What this SWARM OS bridge offers right now: workspace folder, whether the shell and agent browser are on, local model servers and installed coding CLIs. Call first.", inputSchema: { type: "object", properties: {}, additionalProperties: false }, annotations: { readOnlyHint: true, openWorldHint: false } },
+      { name: "swarm_save_progress", title: "Leave a progress note", description: "Record what you did and what is left, so any other agent (in SWARM OS or another CLI) can pick the work up if you stop or run out of usage. Call it at milestones and before you stop.", inputSchema: { type: "object", properties: { agent: { type: "string", description: "Who you are, e.g. 'claude-code' or 'codex'" }, task: { type: "string", description: "The task in one line" }, done: { type: "string", description: "What is finished, with file paths" }, next: { type: "string", description: "Exact next steps for whoever continues" }, files: { type: "array", items: { type: "string" }, description: "Workspace files that matter" } }, required: ["task", "done", "next"], additionalProperties: false }, annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false } },
+      { name: "swarm_read_progress", title: "Read progress notes", description: "The most recent progress notes left by agents, newest first. Read these before starting so you continue work instead of redoing it.", inputSchema: { type: "object", properties: { limit: { type: "integer", minimum: 1, maximum: 200, default: 20 }, filter: { type: "string", description: "Only notes whose task or agent contains this text" } }, additionalProperties: false }, annotations: { readOnlyHint: true, openWorldHint: false } }
+    ];
+    if (ALLOW_TERMINAL) tools.push(
+      { name: "swarm_run_command", title: "Run a shell command", description: "Run a shell command in the shared SWARM OS workspace (" + TERMINAL_ROOT + ") and return exit code, stdout and stderr (each capped at 200 KB).", inputSchema: { type: "object", properties: { command: { type: "string" }, cwd: { type: "string", description: "Folder inside the workspace (default: its root)" }, timeout_sec: { type: "integer", minimum: 1, maximum: 600, default: 120 } }, required: ["command"], additionalProperties: false }, annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true } },
+      { name: "swarm_write_file", title: "Write a workspace file", description: "Create or overwrite a text file in the shared workspace. Paths are relative to the workspace; parent folders are created.", inputSchema: { type: "object", properties: { path: { type: "string" }, content: { type: "string" } }, required: ["path", "content"], additionalProperties: false }, annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false } },
+      { name: "swarm_read_file", title: "Read a workspace file", description: "Read a text file from the shared workspace (first 400 KB).", inputSchema: { type: "object", properties: { path: { type: "string" } }, required: ["path"], additionalProperties: false }, annotations: { readOnlyHint: true, openWorldHint: false } },
+      { name: "swarm_list_files", title: "List workspace files", description: "List a folder of the shared workspace (name, kind, bytes).", inputSchema: { type: "object", properties: { path: { type: "string", default: "." } }, additionalProperties: false }, annotations: { readOnlyHint: true, openWorldHint: false } }
+    );
+    if (ALLOW_BROWSER) tools.push(
+      { name: "swarm_browser", title: "Use the agent browser", description: "Drive SWARM OS's agent browser (its own Chrome profile; local and private addresses are blocked). Actions: open {url}, snapshot (numbered elements + text), click {index}, type {index,text,submit}, press {key}, scroll {dy}, back, text, screenshot. Starts the browser headless if it is not running.", inputSchema: { type: "object", properties: { action: { type: "string", enum: ["open", "snapshot", "click", "type", "press", "scroll", "back", "text", "screenshot", "info"] }, url: { type: "string" }, index: { type: "integer" }, text: { type: "string" }, submit: { type: "boolean" }, key: { type: "string" }, dy: { type: "integer" } }, required: ["action"], additionalProperties: false }, annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true } }
+    );
+    return tools;
+  }
+  const mcpText = (obj, isError) => ({ content: [{ type: "text", text: typeof obj === "string" ? obj : JSON.stringify(obj, null, 2) }], ...(isError ? { isError: true } : {}) });
+  async function mcpCall(name, a = {}) {
+    const known = mcpTools().some((t) => t.name === name);
+    if (!known) {
+      const why = /^swarm_(run_command|write_file|read_file|list_files)$/.test(name) ? "The shell and files are off. Turn on Allow Terminal (or start the bridge with --allow-terminal)."
+        : name === "swarm_browser" ? "The agent browser is off. Turn on Allow Agent Browser (or start the bridge with --allow-browser)." : "Unknown tool: " + name;
+      return mcpText(why, true);
+    }
+    try {
+      switch (name) {
+        case "swarm_status": {
+          const h = hello();
+          return mcpText({ version: h.version, platform: h.platform, workspace: ALLOW_TERMINAL ? TERMINAL_ROOT : null, shell: ALLOW_TERMINAL, browser: ALLOW_BROWSER ? browserStatus() : "off", localModelServers: (await refreshLocals()).map((l) => ({ provider: l.provider, models: (l.models || []).slice(0, 12) })), clis: CLIS.filter((c) => c.installed).map((c) => c.label), recentProgress: progressRead(3) });
+        }
+        case "swarm_save_progress": return mcpText({ saved: progressAppend({ ...a, source: "mcp" }) });
+        case "swarm_read_progress": return mcpText(progressRead(Number(a.limit) || 20, String(a.filter || "")));
+        case "swarm_run_command": {
+          if (!String(a.command || "").trim()) return mcpText("command is empty", true);
+          fs.mkdirSync(TERMINAL_ROOT, { recursive: true });
+          const cwd = wsPath(a.cwd || ".");
+          const r = await runShell(String(a.command), cwd, Math.min(600, Math.max(1, Number(a.timeout_sec) || 120)));
+          return { ...mcpText(r), ...(r.exitCode === 0 ? {} : { isError: true }) };
+        }
+        case "swarm_write_file": {
+          const p = wsPath(a.path);
+          fs.mkdirSync(path.dirname(p), { recursive: true });
+          fs.writeFileSync(p, String(a.content ?? ""));
+          return mcpText({ written: path.relative(TERMINAL_ROOT, p), bytes: Buffer.byteLength(String(a.content ?? "")) });
+        }
+        case "swarm_read_file": {
+          const p = wsPath(a.path);
+          const buf = fs.readFileSync(p);
+          return mcpText({ path: path.relative(TERMINAL_ROOT, p), bytes: buf.length, truncated: buf.length > 400000, content: buf.subarray(0, 400000).toString("utf8") });
+        }
+        case "swarm_list_files": {
+          const p = wsPath(a.path || ".");
+          fs.mkdirSync(TERMINAL_ROOT, { recursive: true });
+          const items = fs.readdirSync(p, { withFileTypes: true }).slice(0, 1000).map((d) => {
+            let bytes = 0; try { bytes = d.isFile() ? fs.statSync(path.join(p, d.name)).size : 0; } catch { /* raced */ }
+            return { name: d.name, kind: d.isDirectory() ? "dir" : d.isSymbolicLink() ? "link" : "file", bytes };
+          });
+          return mcpText({ path: path.relative(TERMINAL_ROOT, p) || ".", items });
+        }
+        case "swarm_browser": {
+          if (!BROWSER || BROWSER.b.cdp.closed) { BROWSER = null; await browserStart({ mode: "headless" }); }
+          const out = await BROWSER.b.act(String(a.action), a);
+          if (a.action === "screenshot") return { content: [{ type: "image", data: out.image, mimeType: "image/jpeg" }] };
+          return mcpText(out);
+        }
+      }
+    } catch (e) { return mcpText(String(e.message || e), true); }
+    return mcpText("Unhandled tool", true);
+  }
+  async function mcpHandle(msg) {
+    const ok = (result) => ({ jsonrpc: "2.0", id: msg.id, result });
+    const fail = (code, message) => ({ jsonrpc: "2.0", id: msg.id ?? null, error: { code, message } });
+    if (!msg || msg.jsonrpc !== "2.0" || typeof msg.method !== "string") return fail(-32600, "Invalid request");
+    if (msg.id === undefined) return null;          // a notification: nothing to answer
+    switch (msg.method) {
+      case "initialize": {
+        const want = msg.params?.protocolVersion;
+        return ok({
+          protocolVersion: MCP_VERSIONS.includes(want) ? want : MCP_VERSIONS[1],
+          capabilities: { tools: { listChanged: false } },
+          serverInfo: { name: "swarm-os", title: "SWARM OS", version: VERSION },
+          instructions: "SWARM OS's shared workspace. Read swarm_read_progress before starting, and call swarm_save_progress at milestones and before you stop, so no work is lost if you run out of usage." + (ALLOW_TERMINAL ? " Shell and files work in " + TERMINAL_ROOT + "." : " The shell is off.")
+        });
+      }
+      case "ping": return ok({});
+      case "tools/list": return ok({ tools: mcpTools() });
+      case "tools/call": return ok(await mcpCall(String(msg.params?.name || ""), msg.params?.arguments || {}));
+      case "resources/list": return ok({ resources: [] });
+      case "prompts/list": return ok({ prompts: [] });
+      default: return fail(-32601, "Method not found: " + msg.method);
+    }
+  }
+
   function hello() {
     const cont = CREDS.continue;
     return {
@@ -1530,7 +1691,7 @@ export async function startBridge(opts = {}) {
       allowCli: ALLOW_CLI, skillsDir: SKILLS_DIR,
       allowSandbox: ALLOW_SANDBOX, sandboxRoot: SANDBOX_ROOT,
       allowTerminal: ALLOW_TERMINAL, terminalRoot: TERMINAL_ROOT, terminalRunning: !!(TERM && TERM.proc.exitCode === null),
-      allowBrowser: ALLOW_BROWSER, browser: browserStatus(), chrome: ALLOW_BROWSER ? findChrome(env, whichSync) : null,
+      allowBrowser: ALLOW_BROWSER, browser: browserStatus(), mcp: "/mcp", chrome: ALLOW_BROWSER ? findChrome(env, whichSync) : null,
       beacon: beaconStatus(),
       // provider ids this bridge can authenticate on the browser's behalf
       providers: Object.keys(CREDS.found),
@@ -1840,6 +2001,31 @@ export async function startBridge(opts = {}) {
       } catch (e) { return send(res, 500, { ok: false, error: String(e.message || e) }); }
     }
 
+    /* MCP for coding CLIs (Claude Code, Codex, Gemini CLI, Cursor…). */
+    if (url.pathname === "/mcp") {
+      const bearer = String(req.headers.authorization || "").replace(/^Bearer\s+/i, "");
+      const tokOk = authed(req) || (bearer.length === tokenBuf.length && crypto.timingSafeEqual(Buffer.from(bearer), tokenBuf));
+      if (!tokOk) { res.writeHead(401, { "Content-Type": "application/json", "WWW-Authenticate": 'Bearer realm="swarm-os"' }); return res.end(JSON.stringify({ jsonrpc: "2.0", id: null, error: { code: -32001, message: "Bad or missing pairing token (Authorization: Bearer <token>)." } })); }
+      if (req.method === "GET") { res.writeHead(405, { Allow: "POST", "Content-Type": "text/plain" }); return res.end("This MCP server answers POST requests with JSON; it has no event stream."); }
+      if (req.method === "DELETE") { res.writeHead(405, { Allow: "POST" }); return res.end(); }
+      if (req.method !== "POST") { res.writeHead(405, { Allow: "POST" }); return res.end(); }
+      const origin = req.headers.origin;
+      if (origin && !/^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(origin)) { res.writeHead(403, { "Content-Type": "text/plain" }); return res.end("Cross-origin MCP requests are refused."); }
+      let msg; try { msg = JSON.parse(await body(req) || "null"); } catch { return send(res, 400, { jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } }); }
+      if (Array.isArray(msg)) return send(res, 400, { jsonrpc: "2.0", id: null, error: { code: -32600, message: "Batches are not supported" } });
+      const out = await mcpHandle(msg);
+      if (!out) { res.writeHead(202); return res.end(); }
+      res.writeHead(200, { "Content-Type": "application/json" });
+      return res.end(JSON.stringify(out));
+    }
+
+    /* The shared progress log: in-app agents and CLI agents leave notes here. */
+    if (url.pathname === "/v1/progress") {
+      if (!authed(req)) return send(res, 401, { ok: false, error: "Bad or missing pairing token." });
+      if (req.method === "GET") return send(res, 200, { ok: true, notes: progressRead(Number(url.searchParams.get("limit")) || 30, url.searchParams.get("filter") || "") });
+      if (req.method === "POST") { let p; try { p = JSON.parse(await body(req) || "{}"); } catch { return send(res, 400, { ok: false, error: "Body was not JSON." }); } return send(res, 200, { ok: true, saved: progressAppend({ ...p, source: p.source || "app" }) }); }
+    }
+
     send(res, 404, { ok: false, error: "No such route." });
   });
 
@@ -1866,6 +2052,7 @@ export async function startBridge(opts = {}) {
   log("  Terminal      :  " + (ALLOW_TERMINAL ? "ENABLED -> " + TERMINAL_ROOT : "off (pass --allow-terminal)"));
   log("  Agent browser :  " + (ALLOW_BROWSER ? "ENABLED" : "off (pass --allow-browser)"));
   log("  Agent Beacon  :  " + (bs.present ? bs.logPath + " (" + (bs.bytes / 1024).toFixed(0) + " KB)" : bs.installed ? "installed, no log yet" : "not found"));
+  log("  MCP           :  http://127.0.0.1:" + boundPort + "/mcp  (Authorization: Bearer <pairing token>)");
   log("  Skills dir    :  " + SKILLS_DIR);
   if (APP_FILE) log("  App           :  http://127.0.0.1:" + boundPort + "/");
   log("");
@@ -3022,6 +3209,7 @@ const DEFAULT_SETTINGS = {
   traceEnabled: true,
   autoMinimizeMenu: true,
   countFreeTiers: true, useKeyless: true,
+  mpShare: "off", mpShareCli: false, mpShareBoard: false, mpAutoAllow: false, mpPerHour: 30, mpRoom: "", mpName: "", mpUseInFree: true,
   computeApproval: "local", autoCompute: true, computeTools: true, sandboxMinutes: 30, autoResume: true,
   browserMode: "headless", browserAllowLocal: false, cdpUrl: "", remoteTermUrl: "", remoteTermToken: "", linuxWisp: "", linuxMemory: "",
   coreMemory: {}, memoryExtract: true, memoryRecallK: 8, memoryPaidOk: false,
@@ -3424,6 +3612,12 @@ const PROVIDERS = {
     freeTier: true, freeModels: ["glm-4.7-flash", "glm-4.5-flash", "glm-4-flash"], fallbackModels: ["glm-4.7-flash", "glm-4.5-flash"],
     freeNote: "The Flash models are free with no published token cap."
   },
+  /* Models other people in your multiplayer room lend you. The call runs on
+     their machine; see MULTIPLAYER. Refs look like "peer:<id>/<their ref>". */
+  peer: {
+    label: "Room peers", short: "ROOM", wire: "peer", cors: "none", auth: "none",
+    note: "Models lent by other SWARM OS users in your room. Their keys stay on their machine."
+  },
   custom: {
     label: "Custom OpenAI-compatible", short: "CST", wire: "openai", cors: "direct",
     base: "", chat: "/chat/completions", models: "/models", auth: "bearer",
@@ -3467,6 +3661,7 @@ function bridgeHasCredential(pid) {
 }
 function providerReady(pid) {
   const p = providerCfg(pid);
+  if (p.wire === "peer") return mpPeerModels().length > 0;
   if (p.wire === "cli") return state.bridge.connected && !!state.bridge.allowCli && (state.bridge.clis || []).some(c => c.id === p.cli && c.installed);
   if (p.wire === "preset") return (state.settings.presets || []).some(x => providerReady(parseRef(x.base).provider));
   // A local runtime is ready only when the bridge actually found it running,
@@ -3487,6 +3682,7 @@ function localServer(pid) { return (state.bridge.localServers || []).find(l => l
 function isFreeRef(ref) {
   const r = typeof ref === "string" ? parseRef(ref) : ref;
   if (r.provider === "preset") { const pr = presetById(r.model); return pr ? isFreeRef(pr.base) : false }
+  if (r.provider === "peer") return !!mpPeerEntry(r.model).entry?.free;
   const p = providerCfg(r.provider);
   if (p.local || p.free) return true;
   if (p.freeTier && state.settings.countFreeTiers !== false) return p.freeModels === "*" || (p.freeModels || []).includes(r.model);
@@ -3518,6 +3714,8 @@ function freeCandidates() {
     CURATED_MODELS.filter(m => /:free$/.test(m.id)).forEach(m => add(makeRef("openrouter", m.id)));
     (state.modelsByProvider.openrouter || []).filter(m => isFreeRef(makeRef("openrouter", m.id))).forEach(m => add(makeRef("openrouter", m.id)));
   }
+  // Free models people in your multiplayer room lend you.
+  if (state.settings.mpUseInFree !== false) mpPeerModels().filter(m => m.free).forEach(m => add(m.pref));
   // No account at all: last resort, rate-limited, shared with the world.
   if (state.settings.useKeyless !== false) for (const pid of ["pollinations", "ovhcloud", "llm7"]) (providerCfg(pid).fallbackModels || []).slice(0, 2).forEach(id => add(makeRef(pid, id)));
   return out;
@@ -4016,6 +4214,7 @@ async function callModel(messages, opt = {}) {
 async function callOne(pid, model, messages, opt) {
   const s = state.settings, p = providerCfg(pid);
   if (p.wire === "cli") return callCliAgent(pid, model, messages, opt);
+  if (p.wire === "peer") return callPeer(model, messages, opt);
   const wantStream = !!opt.stream && s.stream;
   const body = p.wire === "anthropic"
     ? buildAnthropicBody(pid, model, messages, { ...opt, stream: wantStream })
@@ -4052,7 +4251,8 @@ async function callOne(pid, model, messages, opt) {
         throw lastErr;
       }
       let out;
-      if (wantStream && res.body) {
+      // Some providers ignore "stream": true and answer with one JSON body.
+      if (wantStream && res.body && !/json/i.test(res.headers.get("content-type") || "")) {
         out = p.wire === "anthropic"
           ? await consumeAnthropicStream(res, opt.onDelta, RUN.abort && RUN.abort.signal, opt.onToolDelta)
           : await consumeOpenAIStream(res, opt.onDelta, RUN.abort && RUN.abort.signal, opt.onToolDelta);
@@ -5921,6 +6121,7 @@ function modelOptions(selected, purpose) {
     const p = providerCfg(pid);
     if (p.wire === "jev") continue;        // Jev answers questions, it does not converse
     if (p.wire === "preset") { (state.settings.presets || []).forEach(x => add(makeRef(pid, x.id), x.name, p.label)); continue }
+    if (p.wire === "peer") { mpPeerModels().forEach(m => add(m.pref, m.label + (m.free ? " · free" : ""), "Room · " + m.peer.name)); continue }
     const list = (state.modelsByProvider[pid] || []).slice(0, 220);
     const ids = list.length ? list.map(m => m.id) : (p.fallbackModels || []);
     ids.forEach(id => add(makeRef(pid, id), modelLabel(id) || id, p.label));
@@ -7440,9 +7641,13 @@ if [ -n "$need" ]; then SUDO=""; [ "$(id -u)" != 0 ] && command -v sudo >/dev/nu
   elif command -v apk >/dev/null 2>&1; then $SUDO apk add -q xvfb xdotool imagemagick xterm >/dev/null 2>&1; fi
 fi
 DETACH="nohup"; command -v setsid >/dev/null 2>&1 && DETACH="setsid nohup"
-if ! pgrep -f "Xvfb :99" >/dev/null 2>&1; then ($DETACH Xvfb :99 -screen 0 1280x800x24 -nolisten tcp >/dev/null 2>&1 &); sleep 2; fi
+# The X socket is the truth: "pgrep -f Xvfb" would also match this very script.
+xup() { [ -S /tmp/.X11-unix/X99 ] && pgrep -x Xvfb >/dev/null 2>&1; }
+if ! xup; then rm -f /tmp/.X99-lock /tmp/.X11-unix/X99 2>/dev/null
+  ($DETACH Xvfb :99 -screen 0 1280x800x24 -nolisten tcp >/dev/null 2>&1 &)
+  for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do xup && break; sleep 0.25; done; fi
 for b in Xvfb xdotool import; do command -v $b >/dev/null 2>&1 || echo "MISSING $b"; done
-pgrep -f "Xvfb :99" >/dev/null 2>&1 && echo DESKTOP_READY`;
+xup && echo DESKTOP_READY`;
 async function desktopSetup() {
   const r = await computeExec(DESKTOP_SETUP, { timeoutSec: 420 });
   DESKTOP.ready = /DESKTOP_READY/.test(r.output) && !/MISSING/.test(r.output);
@@ -7472,7 +7677,9 @@ async function desktopAct(a = {}) {
     case "type": cmd = "xdotool type --delay 12 -- " + shq(String(a.text || "").slice(0, 4000)); break;
     case "key": { const k = String(a.keys || a.key || ""); if (!/^[A-Za-z0-9_+ \-]{1,80}$/.test(k)) throw new Error("Keys look like ctrl+l, Return, alt+F4 or Page_Down."); cmd = "xdotool key -- " + k; break }
     case "scroll": { const n = clamp(Number(a.amount) || 3, 1, 20); cmd = `xdotool mousemove ${xy("x")} ${xy("y")} click --repeat ${n} ${/up/.test(a.direction || "down") ? 4 : 5}`; break }
-    case "run_app": cmd = "(command -v setsid >/dev/null && setsid nohup sh -c " + shq(String(a.command || "xterm")) + " >/dev/null 2>&1 || nohup sh -c " + shq(String(a.command || "xterm")) + " >/dev/null 2>&1) &"; break;
+    // Detach before this shell exits: the terminal session's process group is
+    // cleaned up when it ends, and a still-attached app would go with it.
+    case "run_app": { const c = shq(String(a.command || "xterm")); cmd = "setsid -f sh -c " + c + " </dev/null >/dev/null 2>&1 || (nohup sh -c " + c + " </dev/null >/dev/null 2>&1 &); sleep 0.5"; break }
     default: throw new Error("Unknown computer action " + a.action);
   }
   const r = await computeExec("export DISPLAY=:99; " + cmd, { timeoutSec: 30 });
@@ -7531,6 +7738,8 @@ async function abPoll() {
     try {
       const j = await bridgePost("/v1/browser", { op: "frame", since: ABROWSER.seq, waitMs: 1500 });
       if (j.data) { ABROWSER.frame = { data: j.data, meta: j.meta, seq: j.seq }; ABROWSER.seq = j.seq; abPaint() }
+      // A page that is not repainting sends no screencast frames: take one picture so the view is never blank.
+      else if (!ABROWSER.frame && ABROWSER.running) { const sh = await bridgePost("/v1/browser", { op: "act", action: "screenshot", args: {} }).catch(() => null); if (sh?.result?.image && !ABROWSER.frame) { ABROWSER.frame = { data: sh.result.image, seq: ABROWSER.seq || 0 }; abPaint(); scheduleRender(0) } }
     } catch { await sleep(1500) }
     if (state.view !== "browser" && !RUN.active) await sleep(1200);
   }
@@ -7546,6 +7755,7 @@ async function abAct(action, args = {}) {
   const out = ABROWSER.mode === "bridge" ? (await bridgePost("/v1/browser", { op: "act", action, args })).result : await ABROWSER.ab.act(action, args);
   if (out && out.url) ABROWSER.info = { url: out.url, title: out.title };
   if (action === "snapshot") ABROWSER.lastSnap = out;
+  if (action === "screenshot" && out?.image) { ABROWSER.frame = { data: out.image, seq: ABROWSER.seq || 0 }; abPaint() }
   if (usedVault && out) { out.vault = true; args = { ...args, text: "[vault secret]" } }
   logEvent("browser", "Browser " + action + (args.url ? " " + args.url : args.index != null ? " #" + args.index : "") + (usedVault ? " (vault secret typed)" : ""), { level: "info", ms: Math.round(performance.now() - t0), url: out?.url, refs: { url: out?.url } });
   return out;
@@ -7630,6 +7840,7 @@ function checkpointSwarm(sw) {
   if (Date.now() - last < 4000) return;
   _ckpt.set(sw.id, Date.now());
   saveSwarm(sw).catch(() => { });
+  mpBoardSoon();
 }
 function saveProgress(a, ctx = {}) {
   const sw = ctx.swarm || currentSwarm();
@@ -7873,9 +8084,9 @@ function renderBoardView() {
   return `<div class="grid">
     ${hero("Swarm board", "Watch and audit the swarm live — as a Kanban whose cards move themselves, or as an n8n-style node graph of who spawned whom, every handoff and every artifact.",
       `<div class="seg"><button class="${mode === "kanban" ? "active" : ""}" data-action="board-mode" data-m="kanban">Kanban</button><button class="${mode === "nodes" ? "active" : ""}" data-action="board-mode" data-m="nodes">Nodes</button></div>
-       <div class="seg"><button class="${src === "swarm" ? "active" : ""}" data-action="board-src" data-s="swarm">Swarm</button><button class="${src === "workflow" ? "active" : ""}" data-action="board-src" data-s="workflow" ${run ? "" : "disabled"}>Workflow</button></div>
+       <div class="seg"><button class="${src === "swarm" ? "active" : ""}" data-action="board-src" data-s="swarm">Swarm</button><button class="${src === "workflow" ? "active" : ""}" data-action="board-src" data-s="workflow" ${run ? "" : "disabled"}>Workflow</button><button class="${src === "room" ? "active" : ""}" data-action="board-src" data-s="room" title="Swarms other people in your room are sharing">Room${MP.peers.size ? " · " + MP.peers.size : ""}</button></div>
        ${state.swarms.length > 1 && src === "swarm" ? `<select data-action-change="board-swarm" style="width:auto;max-width:240px">${state.swarms.slice(0, 30).map((x) => `<option value="${x.id}" ${x.id === sw?.id ? "selected" : ""}>${esc((x.objective || "run").slice(0, 40))} · ${x.agents.length}</option>`).join("")}</select>` : ""}`)}
-    ${!sw && src === "swarm" ? `<div class="empty">No swarm yet. Ask the orchestrator for something that needs several agents and they appear here live.</div>`
+    ${src === "room" ? renderRoomBoard() : !sw && src === "swarm" ? `<div class="empty">No swarm yet. Ask the orchestrator for something that needs several agents and they appear here live.</div>`
       : mode === "kanban" && src === "swarm" ? renderKanban(sw)
       : `<div class="nb-layout">${renderNodeBoard(scene)}${sel ? `<aside class="panel nb-inspect"><div class="spread"><b>${esc(sel.label)}</b><button class="btn tiny" data-action="nb-select" data-id="">✕</button></div>
           <p class="subtle">${esc(sel.kind)} · ${esc(sel.status || "")} · ${esc(sel.sub || "")}</p>
@@ -8229,6 +8440,339 @@ function renderLinuxOS() {
     ${COMPUTE.error ? `<div class="banner bad"><span>✗</span><div>${esc(COMPUTE.error)}</div></div>` : ""}
     <div id="osMount" class="os-mount"></div>
   </div>`;
+}
+
+/* ============================================================================
+   MULTIPLAYER — a room is a few SWARM OS instances lending each other models.
+   Each peer advertises what it is willing to run; anyone in the room can pick
+   one as their orchestrator or as an agent's model ("peer:<id>/<ref>"). The
+   call runs on the lender's machine, with the lender's keys, local models and
+   (only if they opt in) CLI agents. Keys never cross the wire — only the
+   messages and the answer do — and tool calls come back to the borrower to
+   execute, so a lender never runs a borrower's tools.
+   Two transports, no server: BroadcastChannel between windows of one browser,
+   and WebRTC data channels between machines, paired by swapping two codes.
+   ========================================================================== */
+const MP = { me: "", peers: new Map(), pending: new Map(), serving: new Map(), served: [], chat: [], bc: null, room: "", rtc: new Map(), invite: null, chunks: new Map(), hb: 0, boardAt: 0 };
+const MP_PROTO = 1, MP_CHUNK = 32000;
+function mpMe() { return MP.me || (MP.me = "p" + Math.random().toString(36).slice(2, 8)) }
+function mpName() { return (state.settings.mpName || "").trim().slice(0, 32) || "Guest " + mpMe().slice(1, 5) }
+function mpConnected() { return [...MP.peers.values()].length > 0 }
+function mpSharedModels() {
+  const s = state.settings, mode = s.mpShare || "off";
+  if (mode === "off") return [];
+  const out = [], seen = new Set();
+  const add = (ref) => {
+    const r = parseRef(ref), p = providerCfg(r.provider);
+    if (seen.has(ref) || r.provider === "peer" || p.wire === "jev" || !providerReady(r.provider)) return;
+    if (p.wire === "cli" && !s.mpShareCli) return;
+    seen.add(ref); out.push({ ref, label: refLabel(ref), free: isFreeRef(ref), cli: p.wire === "cli", local: !!p.local });
+  };
+  freeCandidates().slice(0, 24).forEach(add);
+  if (mode === "all") for (const pid of PROVIDER_IDS) {
+    const p = providerCfg(pid);
+    if (pid === "peer" || p.wire === "preset" || !providerReady(pid)) continue;
+    const ids = (state.modelsByProvider[pid] || []).map((m) => m.id);
+    (ids.length ? ids : p.fallbackModels || []).slice(0, p.wire === "cli" ? 3 : 10).forEach((id) => add(makeRef(pid, id)));
+  }
+  (s.mpShareRefs || []).forEach(add);
+  return out.slice(0, 80);
+}
+function mpPeerModels() { const out = []; for (const p of MP.peers.values()) for (const m of p.models || []) out.push({ ...m, peer: p, pref: "peer:" + p.id + "/" + m.ref }); return out }
+function mpPeerEntry(model) { const i = model.indexOf("/"), p = MP.peers.get(model.slice(0, i)); return { peer: p, ref: model.slice(i + 1), entry: p?.models?.find((m) => m.ref === model.slice(i + 1)) } }
+
+/* ---------------------------------------------------------------- wire */
+function mpHello(reply) {
+  return { t: "hello", v: MP_PROTO, name: mpName(), models: mpSharedModels().map(({ ref, label, free, cli, local }) => ({ ref, label, free, cli, local })), lending: (state.settings.mpShare || "off") !== "off", perHour: Number(state.settings.mpPerHour) || 30, reply: !!reply };
+}
+function mpPost(slot, msg) {
+  const s = JSON.stringify(msg);
+  if (!slot.dc || slot.dc.readyState !== "open") return false;
+  if (s.length <= MP_CHUNK) { slot.dc.send(s); return true }
+  const cid = uid("ck"), n = Math.ceil(s.length / MP_CHUNK);
+  for (let i = 0; i < n; i++) slot.dc.send(JSON.stringify({ t: "chunk", cid, i, n, d: s.slice(i * MP_CHUNK, (i + 1) * MP_CHUNK) }));
+  return true;
+}
+function mpSendTo(peer, msg) {
+  const m = { ...msg, from: mpMe(), to: peer.id };
+  if (peer.via === "bc") { MP.bc && MP.bc.postMessage(m); return }
+  const slot = MP.rtc.get(peer.via);
+  if (slot) mpPost(slot, m);
+}
+function mpBroadcast(msg) {
+  const m = { ...msg, from: mpMe() };
+  if (MP.bc) MP.bc.postMessage(m);
+  for (const slot of MP.rtc.values()) if (slot.dc?.readyState === "open") mpPost(slot, m);
+}
+function mpReceive(m, via) {
+  if (!m || typeof m !== "object" || m.from === mpMe() || (m.to && m.to !== mpMe())) return;
+  if (m.t === "chunk") {
+    const c = MP.chunks.get(m.cid) || { parts: [], got: 0 };
+    if (!c.parts[m.i]) { c.parts[m.i] = m.d; c.got++ }
+    MP.chunks.set(m.cid, c);
+    if (c.got === m.n) { MP.chunks.delete(m.cid); try { mpReceive(JSON.parse(c.parts.join("")), via) } catch { } }
+    return;
+  }
+  const id = String(m.from || "").slice(0, 24);
+  if (!id) return;
+  let peer = MP.peers.get(id);
+  if (m.t === "hello") {
+    const fresh = !peer;
+    peer = peer || { id, allowed: !!state.settings.mpAutoAllow, usage: [], board: null, joined: ts() };
+    Object.assign(peer, { name: String(m.name || id).slice(0, 32), models: Array.isArray(m.models) ? m.models.slice(0, 80) : [], lending: !!m.lending, perHour: m.perHour, via, seen: Date.now() });
+    if (via !== "bc") { const slot = MP.rtc.get(via); if (slot) slot.peerId = id }
+    MP.peers.set(id, peer);
+    if (fresh) { logEvent("multiplayer", peer.name + " joined the room" + (peer.models.length ? " lending " + peer.models.length + " models" : ""), { level: "info", peer: peer.name }); if (!m.reply) mpSendTo(peer, mpHello(true)); if (state.settings.mpShareBoard) mpSendTo(peer, { t: "board", board: mpBoardSnapshot() }) }
+    return scheduleRender(0);
+  }
+  if (!peer) { if (m.t !== "bye") mpSendTo({ id, via }, mpHello(false)); return }
+  peer.seen = Date.now();
+  switch (m.t) {
+    case "bye": return mpDrop(id, "left the room");
+    case "ping": return;
+    case "req": return mpServe(peer, m);
+    case "cancel": { const c = MP.serving.get(id + ":" + m.rid); if (c) c.abort(); return }
+    case "delta": { const p = MP.pending.get(m.rid); if (p && p.peer === id && p.onDelta) { p.full[m.k || "content"] = (p.full[m.k || "content"] || "") + String(m.d || ""); p.onDelta(String(m.d || ""), p.full[m.k || "content"], m.k || "content") } return }
+    case "res": { const p = MP.pending.get(m.rid); if (p && p.peer === id) p.resolve(m.out || {}); return }
+    case "err": { const p = MP.pending.get(m.rid); if (p && p.peer === id) p.reject(new Error(peer.name + ": " + String(m.error || "failed").slice(0, 400))); return }
+    case "board": { peer.board = m.board && typeof m.board === "object" ? m.board : null; if (state.view === "board" || state.view === "multiplayer") scheduleRender(0); return }
+    case "chat": { MP.chat.push({ at: ts(), from: peer.name, text: String(m.text || "").slice(0, 2000) }); MP.chat = MP.chat.slice(-200); if (state.view === "multiplayer") scheduleRender(0); return }
+  }
+}
+function mpDrop(id, why) {
+  const peer = MP.peers.get(id);
+  if (!peer) return;
+  MP.peers.delete(id);
+  for (const [rid, p] of MP.pending) if (p.peer === id) p.reject(new Error(peer.name + " " + (why || "left") + " before answering."));
+  for (const [k, c] of MP.serving) if (k.startsWith(id + ":")) c.abort();
+  logEvent("multiplayer", peer.name + " " + (why || "left"), { level: "info", peer: peer.name });
+  scheduleRender(0);
+}
+
+/* ------------------------------------------------------- lending (host) */
+async function mpServe(peer, m) {
+  const s = state.settings, reply = (o) => mpSendTo(peer, { ...o, rid: m.rid });
+  if ((s.mpShare || "off") === "off") return reply({ t: "err", error: mpName() + " is not lending models right now." });
+  if (!peer.allowed) { peer.asked = true; scheduleRender(0); return reply({ t: "err", error: mpName() + " has not allowed you yet — ask them to press Allow in Multiplayer." }) }
+  if (!mpSharedModels().some((x) => x.ref === m.ref)) return reply({ t: "err", error: "That model is not shared: " + String(m.ref).slice(0, 120) });
+  const now = Date.now(), limit = Number(s.mpPerHour) || 30;
+  peer.usage = (peer.usage || []).filter((t) => now - t < 3600e3);
+  if (peer.usage.length >= limit) return reply({ t: "err", error: "Hourly limit reached on " + mpName() + " (" + limit + " calls an hour)." });
+  peer.usage.push(now);
+  const ctl = new AbortController(), key = peer.id + ":" + m.rid;
+  MP.serving.set(key, ctl);
+  const row = { at: ts(), peer: peer.name, ref: m.ref, ok: null, ms: 0, tokens: 0 };
+  MP.served.unshift(row); MP.served.length = Math.min(MP.served.length, 100);
+  logEvent("multiplayer", peer.name + " borrowed " + refLabel(m.ref), { level: "info", peer: peer.name, ref: m.ref });
+  const o = m.opt || {}, pass = {};
+  for (const k of ["temperature", "top_p", "maxTokens", "tools", "tool_choice", "response_format", "reasoning_effort"]) if (o[k] !== undefined) pass[k] = o[k];
+  try {
+    const messages = (Array.isArray(m.messages) ? m.messages : []).slice(-200);
+    const out = await callModel(messages, { ...pass, ref: m.ref, allowFallback: false, stream: !!o.stream, signal: ctl.signal, who: "room · " + peer.name, onDelta: o.stream ? (d, _full, k) => reply({ t: "delta", d, k }) : undefined });
+    if (out.local) throw new Error("that model is not reachable on " + mpName() + " right now");
+    Object.assign(row, { ok: true, ms: out.ms, tokens: out.usage?.total_tokens || 0, model: out.model });
+    reply({ t: "res", out: { content: out.content || "", reasoning: out.reasoning || "", toolCalls: out.toolCalls || [], usage: out.usage || null, model: out.model, provider: out.provider, ms: out.ms } });
+  } catch (e) {
+    row.ok = false; row.error = String(e.message || e).slice(0, 200);
+    reply({ t: "err", error: row.error });
+  } finally { MP.serving.delete(key); if (state.view === "multiplayer") scheduleRender(0) }
+}
+
+/* --------------------------------------------------- borrowing (guest) */
+async function callPeer(model, messages, opt = {}) {
+  const { peer, ref } = mpPeerEntry(model);
+  if (!peer) throw new Error("That room peer is gone (" + model.split("/")[0] + "). Pick another model, or rejoin the room.");
+  const rid = uid("rq"), started = performance.now(), stream = !!opt.stream && state.settings.stream !== false;
+  const span = startSpan("model", "room · " + peer.name + " · " + ref, { provider: "peer", model: ref, peer: peer.name, who: opt.who, messages: messages.length });
+  const sig = anySignal([RUN.abort && RUN.abort.signal, opt.signal]);
+  const pass = {};
+  for (const k of ["temperature", "top_p", "maxTokens", "tools", "tool_choice", "response_format", "reasoning_effort"]) if (opt[k] !== undefined) pass[k] = opt[k];
+  return new Promise((resolve, reject) => {
+    const p = { peer: peer.id, full: {}, onDelta: stream ? opt.onDelta : null };
+    const finish = () => { clearTimeout(p.timer); MP.pending.delete(rid); sig.removeEventListener("abort", onAbort) };
+    const onAbort = () => { mpSendTo(peer, { t: "cancel", rid }); finish(); endSpan(span, { ok: false, error: "aborted" }); reject(new Error("Stopped by user")) };
+    p.resolve = (out) => {
+      finish();
+      const r = { content: String(out.content || ""), reasoning: String(out.reasoning || ""), toolCalls: Array.isArray(out.toolCalls) ? out.toolCalls : [], usage: out.usage || null, model: out.model || ref, provider: "peer", ref: "peer:" + model, peer: peer.name, ms: Math.round(performance.now() - started), cost: 0 };
+      endSpan(span, { ok: true, tokens: r.usage?.total_tokens || 0, cost: 0 });
+      resolve(r);
+    };
+    p.reject = (e) => { finish(); endSpan(span, { ok: false, error: e.message }); reject(e) };
+    p.timer = setTimeout(() => { mpSendTo(peer, { t: "cancel", rid }); p.reject(new Error(peer.name + " did not answer within " + (Number(state.settings.timeoutSec) || 240) + "s")) }, Math.max(15, Number(state.settings.timeoutSec) || 240) * 1000);
+    MP.pending.set(rid, p);
+    if (sig.aborted) return onAbort();
+    sig.addEventListener("abort", onAbort, { once: true });
+    mpSendTo(peer, { t: "req", rid, ref, messages, opt: { ...pass, stream } });
+  });
+}
+
+/* ------------------------------------------------------------ transports */
+function mpJoin(room) {
+  room = String(room || "").trim().toLowerCase().replace(/[^a-z0-9_-]/g, "-").slice(0, 40) || "lobby";
+  mpLeave(true);
+  MP.room = room;
+  if (typeof BroadcastChannel === "function") {
+    MP.bc = new BroadcastChannel("swarmos-room:" + room);
+    MP.bc.onmessage = (e) => mpReceive(e.data, "bc");
+  }
+  mpBroadcast(mpHello(false));
+  clearInterval(MP.hb);
+  MP.hb = setInterval(mpHeartbeat, 15000);
+  logEvent("multiplayer", "Joined room " + room + " as " + mpName(), { level: "info" });
+  scheduleRender(0);
+  return room;
+}
+function mpLeave(quiet) {
+  if (MP.bc || MP.rtc.size) mpBroadcast({ t: "bye" });
+  if (MP.bc) { MP.bc.close(); MP.bc = null }
+  for (const slot of MP.rtc.values()) { try { slot.dc?.close(); slot.pc?.close() } catch { } }
+  MP.rtc.clear(); MP.invite = null;
+  for (const id of [...MP.peers.keys()]) mpDrop(id, "disconnected");
+  clearInterval(MP.hb); MP.hb = 0;
+  if (MP.room && !quiet) logEvent("multiplayer", "Left room " + MP.room, { level: "info" });
+  MP.room = "";
+  if (!quiet) scheduleRender(0);
+}
+function mpHeartbeat() {
+  mpBroadcast(mpHello(true));
+  if (state.settings.mpShareBoard) mpBroadcast({ t: "board", board: mpBoardSnapshot() });
+  const stale = Date.now() - 50000;
+  for (const p of [...MP.peers.values()]) if (p.seen < stale) mpDrop(p.id, "timed out");
+}
+/* Throttled board push, called when a swarm checkpoints. */
+function mpBoardSoon() {
+  if (!state.settings.mpShareBoard || !MP.peers.size || Date.now() - MP.boardAt < 2000) return;
+  MP.boardAt = Date.now();
+  mpBroadcast({ t: "board", board: mpBoardSnapshot() });
+}
+function mpBoardSnapshot() {
+  const sw = currentSwarm();
+  if (!sw) return { goal: "", agents: [] };
+  return {
+    goal: String(sw.objective || "").slice(0, 200), status: sw.status || "", at: Date.now(),
+    agents: (sw.agents || []).slice(0, 40).map((a) => ({ id: a.id, role: a.role, label: ROLES[a.role]?.label || a.role, icon: ROLES[a.role]?.icon || "◆", status: a.status, lane: agentLane(a, sw), task: String(a.task || "").slice(0, 140), model: a.ref || a.model || "", ms: a.ms || 0, tail: String(a.output || a.error || "").slice(-240) }))
+  };
+}
+function mpSay(text) { text = String(text || "").trim().slice(0, 2000); if (!text) return; MP.chat.push({ at: ts(), from: mpName() + " (you)", text, me: true }); mpBroadcast({ t: "chat", text }) }
+
+/* WebRTC pairing with two copy-paste codes. Codes are the SDP, gzipped and
+   base64url'd, so they survive chat apps; no signalling server is involved. */
+function mpIce() { return String(state.settings.mpStun ?? "stun:stun.l.google.com:19302").split(/[\s,]+/).filter(Boolean).map((u) => ({ urls: u })) }
+async function mpGathered(pc) {
+  if (pc.iceGatheringState === "complete") return;
+  await new Promise((r) => { const t = setTimeout(r, 4000); pc.addEventListener("icegatheringstatechange", () => { if (pc.iceGatheringState === "complete") { clearTimeout(t); r() } }) });
+}
+const b64u = (bytes) => { let s = ""; for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000)); return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "") };
+const unb64u = (s) => { s = s.replace(/-/g, "+").replace(/_/g, "/"); s += "=".repeat((4 - s.length % 4) % 4); return Uint8Array.from(atob(s), (c) => c.charCodeAt(0)) };
+async function mpEncode(obj) {
+  const raw = new TextEncoder().encode(JSON.stringify(obj));
+  if (typeof CompressionStream !== "function") return "SWARM1." + b64u(raw);
+  const z = new Uint8Array(await new Response(new Blob([raw]).stream().pipeThrough(new CompressionStream("gzip"))).arrayBuffer());
+  return "SWARMZ." + b64u(z);
+}
+async function mpDecode(code) {
+  const m = /^(SWARM[1Z])\.([A-Za-z0-9_-]+)$/.exec(String(code || "").replace(/\s+/g, ""));
+  if (!m) throw new Error("That is not a SWARM OS room code.");
+  let bytes = unb64u(m[2]);
+  if (m[1] === "SWARMZ") bytes = new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer());
+  const o = JSON.parse(new TextDecoder().decode(bytes));
+  if (!o || o.v !== MP_PROTO || typeof o.sdp !== "string") throw new Error("That room code is from an incompatible version.");
+  return o;
+}
+function mpWire(slot, sid) {
+  const dc = slot.dc;
+  dc.onopen = () => { slot.state = "open"; mpPost(slot, { ...mpHello(false), from: mpMe() }); if (!MP.hb) MP.hb = setInterval(mpHeartbeat, 15000); scheduleRender(0) };
+  dc.onclose = () => { slot.state = "closed"; MP.rtc.delete(sid); if (slot.peerId) mpDrop(slot.peerId, "disconnected") };
+  dc.onmessage = (e) => { let m; try { m = JSON.parse(e.data) } catch { return } mpReceive(m, sid) };
+}
+async function mpCreateInvite() {
+  if (typeof RTCPeerConnection !== "function") throw new Error("This browser has no WebRTC.");
+  const sid = uid("rtc"), pc = new RTCPeerConnection({ iceServers: mpIce() });
+  const slot = { pc, dc: pc.createDataChannel("swarm-os", { ordered: true }), role: "host", state: "inviting" };
+  MP.rtc.set(sid, slot); mpWire(slot, sid);
+  await pc.setLocalDescription(await pc.createOffer());
+  await mpGathered(pc);
+  MP.invite = { sid, code: await mpEncode({ v: MP_PROTO, k: "offer", name: mpName(), sdp: pc.localDescription.sdp }) };
+  return MP.invite.code;
+}
+async function mpAnswerInvite(code) {
+  const o = await mpDecode(code);
+  if (o.k !== "offer") throw new Error("That is an answer code — paste it on the machine that made the invite.");
+  const sid = uid("rtc"), pc = new RTCPeerConnection({ iceServers: mpIce() });
+  const slot = { pc, dc: null, role: "guest", state: "answering" };
+  MP.rtc.set(sid, slot);
+  pc.ondatachannel = (e) => { slot.dc = e.channel; mpWire(slot, sid) };
+  await pc.setRemoteDescription({ type: "offer", sdp: o.sdp });
+  await pc.setLocalDescription(await pc.createAnswer());
+  await mpGathered(pc);
+  return mpEncode({ v: MP_PROTO, k: "answer", name: mpName(), sdp: pc.localDescription.sdp });
+}
+async function mpFinishInvite(code) {
+  const o = await mpDecode(code);
+  if (o.k !== "answer") throw new Error("That is an invite code — paste the answer code your friend sent back.");
+  const slot = MP.invite && MP.rtc.get(MP.invite.sid);
+  if (!slot) throw new Error("Create an invite first, then paste the answer to it.");
+  await slot.pc.setRemoteDescription({ type: "answer", sdp: o.sdp });
+  slot.state = "connecting"; MP.invite = null;
+}
+
+/* ----------------------------------------------------------------- view */
+function renderMultiplayer() {
+  const s = state.settings, peers = [...MP.peers.values()], mine = mpSharedModels();
+  return `<div class="grid">
+    ${hero("Multiplayer", "Lend and borrow models with other SWARM OS users — their API keys, local models and CLIs stay on their machine. Pick a peer's model as your orchestrator or for any agent; their machine runs it and only the answer comes back. Tool calls always come back to the borrower, so a lender never runs your tools.",
+      MP.room ? `<span class="pill ok">room ${esc(MP.room)}</span><button class="btn" data-action="mp-leave">Leave</button>` : "")}
+    <div class="grid two">
+      <section class="panel">
+        <h3>Room</h3>
+        <label class="field"><span>Your name in rooms</span><input data-set="mpName" value="${esc(s.mpName || "")}" placeholder="${esc(mpName())}"></label>
+        <div class="row"><input id="mpRoom" placeholder="room name (windows of this browser)" value="${esc(MP.room || s.mpRoom || "")}" style="max-width:240px"><button class="btn primary" data-action="mp-join">${MP.room ? "Switch" : "Join"}</button></div>
+        <p class="subtle">Windows of this browser meet by room name. To bring in another machine, swap two codes:</p>
+        <div class="row"><button class="btn" data-action="mp-invite">1 · Create invite</button><button class="btn" data-action="mp-answer">2 · Answer an invite</button><button class="btn" data-action="mp-finish" ${MP.invite ? "" : "disabled"}>3 · Paste their answer</button></div>
+        <textarea id="mpCode" rows="3" class="mono" placeholder="Invite or answer code appears here — or paste one">${esc(MP.lastCode || "")}</textarea>
+        <label class="field"><span>STUN servers (blank = local network only)</span><input data-set="mpStun" value="${esc(s.mpStun ?? "stun:stun.l.google.com:19302")}"></label>
+      </section>
+      <section class="panel">
+        <h3>Lending</h3>
+        <label class="field"><span>Share with the room</span><select data-set="mpShare">${[["off", "Nothing"], ["free", "My free and local models"], ["all", "Everything I have ready"]].map(([v, l]) => `<option value="${v}" ${(s.mpShare || "off") === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>
+        <label class="check"><input type="checkbox" data-set="mpShareCli" ${s.mpShareCli ? "checked" : ""}> Also lend CLI agents (Claude Code, Codex, Gemini…) — they act on this machine, so only for people you trust</label>
+        <label class="check"><input type="checkbox" data-set="mpShareBoard" ${s.mpShareBoard ? "checked" : ""}> Show my swarm on the room's board</label>
+        <label class="check"><input type="checkbox" data-set="mpAutoAllow" ${s.mpAutoAllow ? "checked" : ""}> Allow new peers without asking</label>
+        <label class="field"><span>Calls per peer per hour</span><input type="number" min="1" max="1000" data-set="mpPerHour" value="${esc(String(s.mpPerHour || 30))}"></label>
+        <p class="subtle">${mine.length ? mine.length + " models on offer: " + mine.slice(0, 8).map((m) => esc(m.label)).join(", ") + (mine.length > 8 ? "…" : "") : "Not lending anything."}</p>
+      </section>
+    </div>
+    <section class="panel">
+      <div class="spread"><h3>People in the room</h3><span class="pill">${peers.length}</span></div>
+      ${peers.length ? `<table class="data"><thead><tr><th>Peer</th><th>Lends</th><th>Their swarm</th><th>Access</th></tr></thead><tbody>${peers.map((p) => `<tr>
+        <td><b>${esc(p.name)}</b><div class="subtle mono">${esc(p.id)} · ${p.via === "bc" ? "this browser" : "WebRTC"}</div></td>
+        <td>${(p.models || []).length ? (p.models || []).slice(0, 6).map((m) => `<span class="pill ${m.free ? "ok" : ""}" title="${esc(m.ref)}">${esc(m.label)}</span>`).join(" ") + ((p.models || []).length > 6 ? ` +${p.models.length - 6}` : "") + `<div class="row" style="margin-top:4px"><button class="btn tiny" data-action="mp-use" data-ref="peer:${esc(p.id)}/${esc(p.models[0].ref)}">Use as orchestrator</button></div>` : `<span class="subtle">nothing</span>`}</td>
+        <td>${p.board?.agents?.length ? esc(p.board.goal.slice(0, 60)) + " · " + p.board.agents.length + " agents <a class=\"xref\" data-action=\"mp-board\">board</a>" : `<span class="subtle">—</span>`}</td>
+        <td>${p.allowed ? `<span class="pill ok">allowed</span> <button class="btn tiny" data-action="mp-allow" data-id="${esc(p.id)}" data-v="0">Revoke</button>` : `<button class="btn tiny ${p.asked ? "primary" : ""}" data-action="mp-allow" data-id="${esc(p.id)}" data-v="1">${p.asked ? "Allow (asking)" : "Allow"}</button>`}</td>
+      </tr>`).join("")}</tbody></table>` : `<div class="empty">Nobody here yet. Open SWARM OS in another window and join the same room, or send someone an invite code.</div>`}
+    </section>
+    <div class="grid two">
+      <section class="panel"><h3>Room chat</h3>
+        <div class="mp-chat">${MP.chat.slice(-40).map((c) => `<div class="${c.me ? "me" : ""}"><b>${esc(c.from)}</b> <span class="subtle">${esc(fmtTime(c.at))}</span><br>${esc(c.text)}</div>`).join("") || `<p class="subtle">No messages.</p>`}</div>
+        <div class="row"><input id="mpSay" placeholder="Say something to the room"><button class="btn" data-action="mp-say">Send</button></div>
+      </section>
+      <section class="panel"><h3>Lent to the room</h3>
+        ${MP.served.length ? `<table class="data"><tbody>${MP.served.slice(0, 20).map((r) => `<tr><td>${esc(r.peer)}</td><td class="mono">${esc(refLabel(r.ref))}</td><td>${r.ok == null ? "…" : r.ok ? `<span class="pill ok">${fmtMs(r.ms)}</span>` : `<span class="pill bad" title="${esc(r.error || "")}">failed</span>`}</td></tr>`).join("")}</tbody></table>` : `<p class="subtle">Nobody has borrowed anything yet.</p>`}
+      </section>
+    </div>
+  </div>`;
+}
+/* The room's swarms, for the Board view's "Room" source. */
+function renderRoomBoard() {
+  const peers = [...MP.peers.values()].filter((p) => p.board?.agents?.length);
+  if (!peers.length) return `<div class="empty">No one in the room is sharing a swarm. Peers turn on "Show my swarm on the room's board" in Multiplayer.</div>`;
+  return peers.map((p) => {
+    const lanes = Object.fromEntries(KANBAN_LANES.map((l) => [l.id, []]));
+    for (const a of p.board.agents) (lanes[a.lane] || lanes.done).push(a);
+    return `<section class="panel"><div class="spread"><b>${esc(p.name)} · ${esc(p.board.goal || "swarm")}</b><span class="pill">${p.board.agents.length} agents</span></div>
+      <div class="kanban">${KANBAN_LANES.map((l) => `<div class="board-col"><div class="board-h"><span>${esc(l.label)}</span><span class="pill">${lanes[l.id].length}</span></div>
+        ${lanes[l.id].map((a) => `<div class="kb-card st-${STATUS_CLASS(a.status)}"><div class="spread"><b class="nowrap">${esc(a.icon)} ${esc(a.label)}</b><span class="pill">${esc(a.status)}</span></div><p class="subtle nowrap">${esc(a.task)}</p><p class="subtle mono nowrap">${esc(a.model)} · ${fmtMs(a.ms)}</p>${a.tail ? `<p class="subtle" style="white-space:pre-wrap;max-height:60px;overflow:hidden">${esc(a.tail)}</p>` : ""}</div>`).join("") || `<div class="kb-empty">—</div>`}</div>`).join("")}</div></section>`;
+  }).join("");
 }
 
 /* ============================================================== AUDIT VIEW */
@@ -11197,6 +11741,7 @@ const VIEWS = [
   { id: "jev", glyph: "⚡", label: "Jev", count: () => (state.decisions || []).length || null },
   { id: "arena", glyph: "⚔", label: "Arena", count: () => state.arena?.entries.length || null },
   { id: "artifacts", glyph: "◇", label: "Artifacts", count: () => state.artifacts.length || null },
+  { id: "multiplayer", glyph: "👥", label: "Multiplayer", count: () => MP.peers.size || null },
   { id: "board", glyph: "▥", label: "Board", count: () => (currentSwarm()?.agents || []).filter((a) => a.status === "running").length || null },
   { id: "automations", glyph: "⚙", label: "Automations", count: () => automations().filter((a) => a.enabled).length || null },
   { id: "linuxos", glyph: "🐧", label: "Linux OS", count: () => OSUI.wins.size || null },
@@ -11226,7 +11771,7 @@ const VIEWS = [
    the top bar, so everything is one click away and nothing is below the fold. */
 const GROUPS = [
   { id: "chat", glyph: "💬", label: "Chat", views: ["orchestrator", "chat"], hint: "Talk to the orchestrator" },
-  { id: "swarm", glyph: "⛬", label: "Swarm", views: ["board", "swarm", "tasks", "dod", "jev", "arena"], hint: "Agents, tasks, done criteria" },
+  { id: "swarm", glyph: "⛬", label: "Swarm", views: ["board", "swarm", "multiplayer", "tasks", "dod", "jev", "arena"], hint: "Agents, tasks, done criteria" },
   { id: "build", glyph: "◇", label: "Build", views: ["artifacts", "linuxos", "terminal", "desktop", "automations", "workflows", "workspace", "ops", "sandbox"], hint: "Artifacts, terminal, desktop, workflows" },
   { id: "memory", glyph: "🧠", label: "Memory", views: ["memory", "dreams"], hint: "Long-term memory and Dreaming" },
   { id: "activity", glyph: "≡", label: "Activity", views: ["activity", "monitor", "trace", "evals", "runs"], hint: "Audit log, telemetry, evals" },
@@ -11245,7 +11790,7 @@ const KIND_VIEW = {
   artifact: "artifacts", workflow: "workflows", workspace: "workspace", sandbox: "sandbox",
   memory: "memory", dream: "dreams", web: "activity", search: "activity", fetch: "activity", error: "activity",
   tool: "tools", mcp: "tools", skills: "skills", cli: "bridge", bridge: "bridge", eval: "evals", run: "runs",
-  approval: "tasks", theme: "studio", compute: "terminal", browser: "browser", handoff: "swarm", progress: "swarm", free: "free", api: "providers", models: "providers", fallback: "providers"
+  approval: "tasks", theme: "studio", compute: "terminal", browser: "browser", handoff: "swarm", progress: "swarm", multiplayer: "multiplayer", free: "free", api: "providers", models: "providers", fallback: "providers"
 };
 function pulse(view) {
   if (!view || !VIEWS.some(v => v.id === view)) return;
@@ -11453,6 +11998,7 @@ function renderView() {
     case "activity": return renderActivity();
     case "terminal": return renderTerminal();
     case "board": return renderBoardView();
+    case "multiplayer": return renderMultiplayer();
     case "linuxos": return renderLinuxOS();
     case "automations": return renderAutomations();
     case "browser": return renderBrowserView();
@@ -12737,6 +13283,15 @@ async function doAction(action, el) {
     case "board-mode": { state.boardMode = el?.dataset.m; return render() }
     case "board-src": { state.boardSource = el?.dataset.s; state.nbSel = null; return render() }
     case "board-swarm": { state.boardSwarmId = el?.value; return render() }
+    case "mp-join": { const r = mpJoin($("#mpRoom")?.value || state.settings.mpRoom || "lobby"); state.settings.mpRoom = r; await saveSettings(); toast("In room " + r); return render() }
+    case "mp-leave": { mpLeave(); state.settings.mpRoom = ""; await saveSettings(); return render() }
+    case "mp-invite": { try { MP.lastCode = await mpCreateInvite(); toast("Invite ready — send the code, then paste their answer.") } catch (e) { toast(e.message) } return render() }
+    case "mp-answer": { try { MP.lastCode = await mpAnswerInvite($("#mpCode")?.value); toast("Send this answer code back to whoever invited you.") } catch (e) { toast(e.message) } return render() }
+    case "mp-finish": { try { await mpFinishInvite($("#mpCode")?.value); MP.lastCode = ""; toast("Connecting…") } catch (e) { toast(e.message) } return render() }
+    case "mp-allow": { const p = MP.peers.get(el?.dataset.id); if (p) { p.allowed = el.dataset.v === "1"; p.asked = false; logEvent("multiplayer", (p.allowed ? "Allowed " : "Revoked ") + p.name, { level: "info", peer: p.name }) } return render() }
+    case "mp-use": { state.settings.orchestratorModel = el?.dataset.ref; await saveSettings(); toast("Orchestrator now runs on " + refLabel(el.dataset.ref)); return render() }
+    case "mp-say": { const i = $("#mpSay"); mpSay(i?.value); if (i) i.value = ""; return render() }
+    case "mp-board": { state.boardSource = "room"; state.view = "board"; return render() }
     case "nb-zoom": { const z = Number(el?.dataset.z); state.nbZoom = z ? clamp((state.nbZoom || 1) * z, 0.3, 2.5) : 1; if (!z) state.nbPan = { x: 0, y: 0 }; return render() }
     case "nb-select": { state.nbSel = el?.dataset.id || null; return render() }
     case "nb-pan": return;
@@ -13617,6 +14172,8 @@ async function boot() {
 
   startDreamLoop();
   startAutomations();
+  if (state.settings.mpRoom) mpJoin(state.settings.mpRoom);
+  addEventListener("pagehide", () => { if (MP.room || MP.rtc.size) mpBroadcast({ t: "bye" }) });
   await logEvent("boot", APP + " " + APP_VERSION + " ready", { level: "info", storage: DB.fallback ? "localStorage" : "IndexedDB" });
   console.log(`%c${APP} ${APP_VERSION}`, "font-weight:700", "— orchestrator + swarm harness ready.");
 }
@@ -13626,6 +14183,7 @@ else boot();
 
 /* Exposed for debugging from the console and for the self-test harness. */
 window.SWARM = {
+  MP, mpJoin, mpLeave, mpSay, mpHeartbeat, mpBoardSnapshot, mpBroadcast, callPeer, mpCreateInvite, mpAnswerInvite, mpFinishInvite, mpSharedModels, mpPeerModels, mpEncode, mpDecode,
   state, RUN, render, DB, selfTest, THEME_PALETTES, themeSkin, OSUI, osOpen, createTermSession, kanbanDrop, boardScene, pipelineScene, runAutomation, automations, autoTemplate, vaultResolve, fillTemplate, COMPUTE, TERMUI, DESKTOP, ABROWSER, computeConnect, computeExec, computeWriteFiles, computeReadFiles, computeListFiles, computeTool, desktopSetup, desktopShot, desktopAct, abStart, abAct, abStop, handOff, saveProgress, markInterrupted, splitToolImage, imageMessage, isFreeRef, freeCandidates, VIEWS, GROUPS, pulse, auditRows, auditCsv, logEvent, saveMemory, recallMemories, memoryPromptFor, extractMemories, coreMemoryBlock, dreamOnce, runWorkflow, WORKFLOWS, WF, runEvals, parseEvalCases, SKILL_PACKS, browsePack, importFromPack, gotoRef, md, doAction, currentSession, applySkin, compressHistory, boardFromText, localWorkspaceScan, computeRisk, modelCapabilitiesText, auditAndRevise, importRunFile, MCP, mcpConnect, mcpCallTool, mcpToolSchemas, orchestratorTools, domainAllowed, judgePanel, requestPreview, diagnostics, artifactTool, recordSources, msgView, ratingBoard, promptLib, extractMath,
   callModel, callOR, runAgent, runOrchestrator, dispatchTool,
   TOOL_SCHEMAS, AGENT_TOOLS, ROLES, BLUEPRINTS, OPS,
