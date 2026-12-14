@@ -921,7 +921,20 @@ test("terminal: connect this computer, the shell renders in xterm and computes 6
 
 test("agent tools: run_command, write_files and read_files on the connected Linux; save_progress leaves a trace", async (t) => {
   if (skip) return t.skip(skip);
+  // On your own computer a command waits for your yes (the default).
+  const asked = await page.evaluate(async () => {
+    SWARM.state.settings.computeApproval = "local";
+    const p = SWARM.computeTool("run_command", { command: "echo approved-ok" });
+    for (let i = 0; i < 50 && !SWARM.state.approvalQueue.length; i++) await new Promise((r) => setTimeout(r, 50));
+    const q = SWARM.state.approvalQueue.shift();
+    if (!q) return { error: "no approval was asked for" };
+    q.resolve({ approved: true });
+    return { tool: q.tool, out: await p };
+  });
+  assert.equal(asked.tool, "run_command", JSON.stringify(asked));
+  assert.match(asked.out.output, /approved-ok/);
   const r = await page.evaluate(async () => {
+    SWARM.state.settings.computeApproval = "never";
     const w = await SWARM.computeTool("write_files", { files: [{ path: "proj/hello.py", content: "print(sum(range(10)))\n" }] });
     const run = await SWARM.computeTool("run_command", { command: "cd proj && python3 hello.py && ls" });
     const read = await SWARM.computeTool("read_files", { paths: ["proj/hello.py"] });
@@ -952,10 +965,10 @@ test("computer use: a Linux desktop starts, takes screenshots, and agents click 
     const typed = await SWARM.computeTool("computer", { action: "type", text: "echo desktop" });
     const shot2 = await SWARM.computeTool("computer", { action: "screenshot" });
     const sp = SWARM.splitToolImage(shot2);
-    return { setup, ok1: shot1.ok, len1: shot1.__image?.length, len2: shot2.__image?.length, same: shot1.__image === shot2.__image, app: app.ok, click: click.ok, typed: typed.ok, stripped: !("__image" in sp.out) && /^data:image\/jpeg;base64,/.test(sp.image) };
+    return { setup, err1: shot1.error, ok1: shot1.ok, len1: shot1.__image?.length, len2: shot2.__image?.length, same: shot1.__image === shot2.__image, app: app.ok, click: click.ok, typed: typed.ok, stripped: !("__image" in sp.out) && /^data:image\/jpeg;base64,/.test(sp.image) };
   });
   assert.equal(r.setup.ready, true, JSON.stringify(r.setup));
-  assert.ok(r.ok1 && r.len1 > 1000, "no screenshot");
+  assert.ok(r.ok1 && r.len1 > 1000, "no screenshot: " + JSON.stringify(r).slice(0, 400));
   assert.ok(r.app && r.click && r.typed);
   assert.equal(r.same, false, "the screen did not change after opening an app");
   assert.equal(r.stripped, true);
@@ -1008,6 +1021,7 @@ test("never lose work: an agent that hits a usage limit hands off and another mo
   await page.route("https://gen.pollinations.ai/v1/chat/completions", (r) => r.fulfill({ status: 200, contentType: "application/json", headers: { "Access-Control-Allow-Origin": "*" }, body: JSON.stringify({ choices: [{ index: 0, message: { role: "assistant", content: "Continuing from the partial work: DONE BY BACKUP" }, finish_reason: "stop" }] }) }));
   const r = await page.evaluate(async () => {
     const sw = SWARM.state.swarms[0] || null;
+    SWARM.RUN.abort = null;   // not inside a run: no stale stop signal
     const keep = SWARM.state.settings.fallbackChain; SWARM.state.settings.fallbackChain = false;
     try {
       const a = await SWARM.runAgent({ role: "coder", task: "Write a haiku about queues.", model: "ollama:quota-model" }, sw);

@@ -46,7 +46,7 @@ html[data-theme=forest]{--bg:#04110b;--bg2:#0b1c14;--red:#fb7185;--blue:#7dd3fc;
 html[data-theme=royal]{--bg:#09051c;--bg2:#161033;--red:#f43f5e;--blue:#7dd3fc;--accent:#c084fc;--accent2:#e9d5ff}
 html[data-theme=voltage]{--bg:#060b10;--bg2:#0c1724;--red:#ff2367;--blue:#00e5ff;--accent:#ffe45e;--accent2:#fff3a0;--green:#00ff9d}
 html[data-theme=cosmic]{--bg:#05060b;--bg2:#0b1020;--accent:#f7bd56;--accent2:#ffdc87;--blue:#73ddff;--violet:#c7a3ff;--green:#62eaa7}
-html[data-theme=paper],html[data-theme=light],html[data-theme=desert],html[data-theme=porcelain]{
+html[data-theme=paper],html[data-theme=light],html[data-theme=desert],html[data-theme=porcelain],html[data-theme=frost],html[data-theme=sunrise]{
   color-scheme:light;--bg:#f7f9fd;--bg2:#eef3fb;--bg3:#e8eef9;
   --panel:rgba(255,255,255,.9);--panel2:#fff;--panel3:rgba(15,23,42,.045);
   --line:rgba(15,23,42,.13);--line2:rgba(15,23,42,.26);
@@ -612,6 +612,91 @@ html[data-mobilenav=compact] #mobileNav button span:last-child{display:none}
 .board-lane{background:var(--panel3);border:1px solid var(--line);border-radius:var(--r2);padding:8px;min-height:80px}
 .board-h{display:flex;justify-content:space-between;font:700 11px var(--font);text-transform:uppercase;letter-spacing:.08em;color:var(--muted);padding:2px 4px 8px}
 .board-card{background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:8px 10px;margin-bottom:6px;font-size:13px}
+
+/* ---- Liquid Glass (after OpenAgent's Liquid Glass preview): translucent,
+   blurred panels over a glowing dot-grid backdrop. On by default; Themes → off. */
+html[data-glass=on]{--r:23px;--r2:17px;--r3:12px}
+html[data-glass=on] body{background:
+  radial-gradient(60% 50% at 10% -5%,color-mix(in srgb,var(--accent) 24%,transparent),transparent 70%),
+  radial-gradient(50% 45% at 95% 5%,color-mix(in srgb,var(--blue) 17%,transparent),transparent 70%),
+  radial-gradient(circle,color-mix(in srgb,var(--text) 9%,transparent) 1px,transparent 1.5px) 0 0/22px 22px,
+  linear-gradient(160deg,var(--bg),var(--bg2));background-attachment:fixed}
+html[data-glass=on] :is(.panel,.metric,.fcard,.mini-card,.compute-card,.chat-shell,.wf-stage,.browser-live,.eval-model,.board-col,.nb-node,.os-window,.page-head,.ticker){
+  background:color-mix(in srgb,var(--panel) 70%,transparent);border-color:color-mix(in srgb,var(--text) 12%,transparent);
+  -webkit-backdrop-filter:blur(24px) saturate(125%);backdrop-filter:blur(24px) saturate(125%);
+  box-shadow:0 17px 48px rgba(2,2,16,.13),inset 0 1px rgba(255,255,255,.06)}
+html[data-glass=on] .page-head{padding:12px 16px;border:1px solid color-mix(in srgb,var(--text) 12%,transparent);border-radius:var(--r)}
+html[data-glass=on] :is(.side,.topbar,.mobile-nav){background:color-mix(in srgb,var(--bg) 58%,transparent);-webkit-backdrop-filter:blur(40px) saturate(155%);backdrop-filter:blur(40px) saturate(155%);border-color:color-mix(in srgb,var(--text) 10%,transparent)}
+html[data-glass=on] .btn.primary{background:linear-gradient(135deg,var(--accent),var(--accent2));box-shadow:0 10px 28px color-mix(in srgb,var(--accent) 32%,transparent),inset 0 1px rgba(255,255,255,.35);color:#120e1f}
+html[data-glass=on] .gnav button.active{background:color-mix(in srgb,var(--accent) 18%,transparent);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--accent) 45%,transparent),0 8px 24px color-mix(in srgb,var(--accent) 15%,transparent)}
+html[data-glass=on] .subtabs button.active{background:color-mix(in srgb,var(--accent) 16%,transparent);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--accent) 40%,transparent)}
+html[data-glass=on] :is(input,select,textarea){background:color-mix(in srgb,var(--panel) 55%,transparent)}
+@media (prefers-reduced-transparency:reduce){html[data-glass=on] *{-webkit-backdrop-filter:none!important;backdrop-filter:none!important}}
+
+.kanban{display:grid;grid-template-columns:repeat(5,minmax(200px,1fr));gap:10px;overflow-x:auto;padding-bottom:6px}
+.board-col{border:1px solid var(--line);border-radius:var(--r2);background:var(--panel3);padding:8px;min-height:220px}
+.board-col.over{outline:2px dashed var(--accent)}
+.kb-card{border:1px solid var(--line);border-radius:12px;background:var(--panel2);padding:9px 10px;margin-bottom:7px;font-size:12.5px;cursor:grab}
+.kb-card p{margin:3px 0}
+.kb-card.st-run{border-color:color-mix(in srgb,var(--blue) 60%,transparent);box-shadow:0 0 0 1px color-mix(in srgb,var(--blue) 30%,transparent)}
+.kb-card.st-bad{border-color:color-mix(in srgb,var(--danger) 55%,transparent)}
+.kb-card.st-wait{border-color:color-mix(in srgb,var(--amber) 60%,transparent)}
+.kb-empty{color:var(--muted);text-align:center;padding:10px}
+.nb-layout{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px}
+.nb-inspect{width:min(340px,92vw);max-height:70dvh;overflow:auto}
+.nb-out{white-space:pre-wrap;font:11.5px/1.5 var(--mono);max-height:300px;overflow:auto;color:var(--soft);margin:6px 0}
+.nb-wrap{position:relative;height:min(64dvh,620px);overflow:hidden;border:1px solid var(--line);border-radius:var(--r2);cursor:grab;touch-action:none;
+  background:radial-gradient(circle,color-mix(in srgb,var(--text) 13%,transparent) 1px,transparent 1.5px) 0 0/20px 20px,var(--panel2)}
+.auto-canvas{height:min(52dvh,480px);overflow:auto;cursor:default}
+.nb-tools{position:absolute;top:8px;left:8px;z-index:3;display:flex;gap:4px;align-items:center}
+.nb-canvas{position:absolute;left:0;top:0;transform-origin:0 0}
+.auto-canvas .nb-canvas{position:relative}
+.nb-edges{position:absolute;inset:0;overflow:visible;pointer-events:none}
+.nb-edge{fill:none;stroke:color-mix(in srgb,var(--muted) 70%,transparent);stroke-width:2}
+.nb-edge.handoff{stroke:var(--amber);stroke-dasharray:6 5}
+.nb-edge.output{stroke:color-mix(in srgb,var(--green) 70%,transparent)}
+.nb-edge.flow,.nb-edge.spawn{stroke:color-mix(in srgb,var(--accent) 70%,transparent)}
+.nb-node{position:absolute;display:grid;align-content:center;gap:2px;text-align:left;padding:8px 12px;border-radius:14px;border:1px solid var(--line2);background:var(--panel);color:var(--text);font-size:12px;cursor:pointer;box-shadow:0 8px 22px rgba(0,0,0,.18)}
+.nb-node.sel{box-shadow:0 0 0 2px var(--accent)}
+.nb-node.st-run{border-color:var(--blue);animation:nbPulse 1.6s ease-in-out infinite}
+.nb-node.st-ok{border-color:color-mix(in srgb,var(--green) 60%,transparent)}
+.nb-node.st-bad{border-color:color-mix(in srgb,var(--danger) 65%,transparent)}
+.nb-node.st-wait{border-color:var(--amber)}
+.nb-node.orchestrator{background:color-mix(in srgb,var(--accent) 16%,var(--panel))}
+@keyframes nbPulse{50%{box-shadow:0 0 0 4px color-mix(in srgb,var(--blue) 25%,transparent),0 8px 22px rgba(0,0,0,.18)}}
+.nb-meta{font-size:10.5px;color:var(--muted)}
+.nb-port{position:absolute;top:50%;width:10px;height:10px;margin-top:-5px;border-radius:50%;background:var(--panel2);border:2px solid var(--line2)}
+.nb-port.in{left:-6px}.nb-port.out{right:-6px}
+.auto-node{cursor:move}
+.auto-port{position:absolute;right:-12px;top:50%;margin-top:-11px;width:22px;height:22px;border-radius:50%;background:var(--accent);color:#120e1f;font-size:10px;font-weight:800;display:grid;place-items:center;border:2px solid var(--bg)}
+.auto-port.t{top:30%;background:var(--green)}.auto-port.f{top:72%;background:var(--danger);color:#fff}
+@media(max-width:940px){.kanban{grid-template-columns:repeat(5,minmax(78vw,1fr))}.nb-layout{grid-template-columns:1fr}}
+
+.os-mount{min-height:min(74dvh,760px)}
+.os-desk{position:relative;height:min(74dvh,760px);min-height:460px;border-radius:var(--r);overflow:hidden;border:1px solid var(--line2);
+  background:radial-gradient(70% 60% at 20% 10%,color-mix(in srgb,var(--accent) 38%,transparent),transparent 70%),radial-gradient(60% 60% at 85% 80%,color-mix(in srgb,var(--blue) 32%,transparent),transparent 70%),linear-gradient(150deg,var(--bg2),var(--bg));display:flex;flex-direction:column}
+.os-top{display:flex;align-items:center;gap:10px;padding:6px 14px;font-size:12px;background:color-mix(in srgb,var(--bg) 55%,transparent);backdrop-filter:blur(20px);border-bottom:1px solid var(--line)}
+.os-status{color:var(--muted)}
+.os-area{position:relative;flex:1;overflow:hidden}
+.os-hint{position:absolute;inset:0;display:grid;place-items:center;color:var(--muted);font-size:13px;text-align:center;padding:20px}
+.os-dock{align-self:center;display:flex;gap:6px;margin:8px;padding:6px 8px;border-radius:18px;background:color-mix(in srgb,var(--panel) 60%,transparent);border:1px solid var(--line2);backdrop-filter:blur(24px) saturate(140%);max-width:calc(100% - 16px);overflow-x:auto}
+.os-dock-btn{display:grid;justify-items:center;gap:1px;padding:6px 8px;border-radius:12px;color:var(--text);min-width:58px}
+.os-dock-btn span{font-size:22px;transition:transform .15s}
+.os-dock-btn:hover span{transform:translateY(-3px) scale(1.12)}
+.os-dock-btn small{font-size:9.5px;color:var(--muted);white-space:nowrap}
+.os-window{position:absolute;display:flex;flex-direction:column;border:1px solid var(--line2);border-radius:14px;background:var(--panel2);box-shadow:0 24px 60px rgba(0,0,0,.4);overflow:hidden;resize:both;min-width:260px;min-height:160px}
+.os-title{display:flex;align-items:center;gap:8px;padding:7px 10px;font-size:12px;font-weight:700;background:color-mix(in srgb,var(--panel3) 80%,transparent);border-bottom:1px solid var(--line);cursor:move;user-select:none}
+.os-x{width:22px;height:22px;border-radius:50%;color:var(--muted)}.os-x:hover{background:var(--danger);color:#fff}
+.os-body{flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column}
+.os-term-box{flex:1;min-height:0;padding:4px;background:var(--bg2)}
+.os-files-bar{display:flex;gap:6px;align-items:center;padding:6px 8px;border-bottom:1px solid var(--line);font-size:12px}
+.os-files{display:grid;gap:2px;padding:6px;overflow:auto}
+.os-file{text-align:left;padding:5px 8px;border-radius:8px;font-size:12.5px;color:var(--text)}.os-file:hover{background:var(--panel3)}
+.os-editor{flex:1;min-height:0;border:0;border-radius:0;resize:none;font-size:12px}
+.os-pre{margin:0;padding:10px;font:11.5px/1.5 var(--mono);white-space:pre-wrap;color:var(--soft)}
+.os-feed{padding:8px;display:grid;gap:4px;font-size:12px}
+.os-shot{max-width:100%;cursor:crosshair;display:block;margin:6px auto;background:#000}
+.os-frame{flex:1;border:0;width:100%;background:#000}
 </style>
 </head>
 <body>
@@ -2740,12 +2825,18 @@ const TASK_MODEL_PREF = {
   "default":["~openai/gpt-sol-latest","anthropic/claude-sonnet-4.6","openrouter/auto"]
 };
 
-const THEMES = ["forge", "cosmic", "redblue", "terminal", "aurora", "slate", "mono", "ocean", "ember", "neon", "forest", "royal", "voltage", "paper", "light", "desert", "porcelain"];
+const THEMES = ["nebula", "frost", "graphite", "tide", "orchid", "sunrise", "forge", "cosmic", "redblue", "terminal", "aurora", "slate", "mono", "ocean", "ember", "neon", "forest", "royal", "voltage", "paper", "light", "desert", "porcelain"];
 
 /* A theme is a full palette. The Studio writes the palette onto <html> as
    inline custom properties (they beat the html[data-theme] rules), so picking
    a theme has to replace those values, or nothing on screen changes. */
 const THEME_PALETTES = {
+  nebula: { bg: "#100e1b", bg2: "#211e30", panel: "#211e30", text: "#f7f3ff", muted: "#aaa2bd", accent: "#b9a1ff", accent2: "#de90eb", blue: "#6fc6e8", violet: "#de90eb", green: "#66e5bd" },
+  frost: { bg: "#f2f5fc", bg2: "#f3f3fc", panel: "#ffffff", text: "#1d2440", muted: "#657089", accent: "#6358ba", accent2: "#9275c9", blue: "#3a8fc4", violet: "#9275c9", green: "#13987d" },
+  graphite: { bg: "#0d1014", bg2: "#242932", panel: "#1a1d23", text: "#eff2f7", muted: "#9da5b1", accent: "#b3bfcf", accent2: "#aab5c7", blue: "#74b9d6", violet: "#a99cd8", green: "#71dac4" },
+  tide: { bg: "#071923", bg2: "#1b3a46", panel: "#12303a", text: "#e7fbff", muted: "#9ac0c9", accent: "#74dfe1", accent2: "#6aafef", blue: "#6aafef", violet: "#9fb2ff", green: "#76ecac" },
+  orchid: { bg: "#1a101c", bg2: "#3b2540", panel: "#301d33", text: "#fff0f8", muted: "#c7a7be", accent: "#f2a8e2", accent2: "#bd9cff", blue: "#8ec5ff", violet: "#bd9cff", green: "#8be4bb" },
+  sunrise: { bg: "#f9f4f0", bg2: "#f7ede9", panel: "#fffdfb", text: "#47323f", muted: "#886f7d", accent: "#aa568b", accent2: "#c07965", blue: "#3f7fae", violet: "#8c5bb5", green: "#318974" },
   forge: { bg: "#05060b", bg2: "#0b1020", panel: "#111827", text: "#fff7e8", muted: "#b7c1d0", accent: "#f7bd56", accent2: "#ffdc87", blue: "#73ddff", violet: "#c7a3ff", green: "#62eaa7" },
   cosmic: { bg: "#070512", bg2: "#140d2a", panel: "#151030", text: "#f6f2ff", muted: "#aba3c9", accent: "#a78bfa", accent2: "#c4b5fd", blue: "#73ddff", violet: "#f0abfc", green: "#62eaa7" },
   redblue: { bg: "#080812", bg2: "#141327", panel: "#111625", text: "#eef5ff", muted: "#8ea0b8", accent: "#7c3aed", accent2: "#a78bfa", blue: "#33d7ff", violet: "#c084fc", green: "#2ee59d" },
@@ -2857,10 +2948,10 @@ const ORCH_PRESETS = {
    which override the stylesheet theme, so the two systems compose. */
 function defaultSkin() {
   return {
-    name: "Forge", base: "forge", density: "comfortable", motion: "full",
-    accent: "#f7bd56", accent2: "#ffdc87", blue: "#73ddff", violet: "#c7a3ff", green: "#62eaa7",
-    bg: "#05060b", bg2: "#0b1020", panel: "#111827", text: "#fff7e8", muted: "#b7c1d0",
-    radius: 20, blur: 18, fontScale: 100, lineStrength: 14, maxw: 2100, font: "system", autosave: true,
+    name: "Nebula", base: "nebula", glass: true, density: "comfortable", motion: "full",
+    accent: "#b9a1ff", accent2: "#de90eb", blue: "#6fc6e8", violet: "#de90eb", green: "#66e5bd",
+    bg: "#100e1b", bg2: "#211e30", panel: "#211e30", text: "#f7f3ff", muted: "#aaa2bd",
+    radius: 22, blur: 18, fontScale: 100, lineStrength: 14, maxw: 2100, font: "system", autosave: true,
     buttonStyle: "glass", buttonShape: "soft", wallpaper: "none", texture: "none", textureOpacity: 30, mobileNav: "bar", largeTaps: true
   };
 }
@@ -3531,6 +3622,7 @@ async function bridgeHello(quiet = true) {
       providers: j.providers || [], searchProviders: j.searchProviders || [],
       cli: j.cli || [], searchCli: j.searchCli || [],
       clis: j.clis || [], localServers: j.localServers || [], runtimes: j.runtimes || [],
+      allowTerminal: !!j.allowTerminal, terminalRoot: j.terminalRoot || "", allowBrowser: !!j.allowBrowser, browserState: j.browser || null, chrome: j.chrome || null,
       allowCli: !!j.allowCli, skillsDir: j.skillsDir || "",
       allowSandbox: !!j.allowSandbox, native: !!j.native, cloud: !!j.cloud,
       continue: j.continue || null,
@@ -7347,7 +7439,8 @@ if [ -n "$need" ]; then SUDO=""; [ "$(id -u)" != 0 ] && command -v sudo >/dev/nu
   elif command -v dnf >/dev/null 2>&1; then $SUDO dnf install -y -q xorg-x11-server-Xvfb xdotool ImageMagick xterm >/dev/null 2>&1
   elif command -v apk >/dev/null 2>&1; then $SUDO apk add -q xvfb xdotool imagemagick xterm >/dev/null 2>&1; fi
 fi
-if ! pgrep -f "Xvfb :99" >/dev/null 2>&1; then (nohup Xvfb :99 -screen 0 1280x800x24 -nolisten tcp >/dev/null 2>&1 &); sleep 1.5; fi
+DETACH="nohup"; command -v setsid >/dev/null 2>&1 && DETACH="setsid nohup"
+if ! pgrep -f "Xvfb :99" >/dev/null 2>&1; then ($DETACH Xvfb :99 -screen 0 1280x800x24 -nolisten tcp >/dev/null 2>&1 &); sleep 2; fi
 for b in Xvfb xdotool import; do command -v $b >/dev/null 2>&1 || echo "MISSING $b"; done
 pgrep -f "Xvfb :99" >/dev/null 2>&1 && echo DESKTOP_READY`;
 async function desktopSetup() {
@@ -7379,7 +7472,7 @@ async function desktopAct(a = {}) {
     case "type": cmd = "xdotool type --delay 12 -- " + shq(String(a.text || "").slice(0, 4000)); break;
     case "key": { const k = String(a.keys || a.key || ""); if (!/^[A-Za-z0-9_+ \-]{1,80}$/.test(k)) throw new Error("Keys look like ctrl+l, Return, alt+F4 or Page_Down."); cmd = "xdotool key -- " + k; break }
     case "scroll": { const n = clamp(Number(a.amount) || 3, 1, 20); cmd = `xdotool mousemove ${xy("x")} ${xy("y")} click --repeat ${n} ${/up/.test(a.direction || "down") ? 4 : 5}`; break }
-    case "run_app": cmd = "nohup sh -c " + shq(String(a.command || "xterm")) + " >/dev/null 2>&1 &"; break;
+    case "run_app": cmd = "(command -v setsid >/dev/null && setsid nohup sh -c " + shq(String(a.command || "xterm")) + " >/dev/null 2>&1 || nohup sh -c " + shq(String(a.command || "xterm")) + " >/dev/null 2>&1) &"; break;
     default: throw new Error("Unknown computer action " + a.action);
   }
   const r = await computeExec("export DISPLAY=:99; " + cmd, { timeoutSec: 30 });
@@ -7447,11 +7540,14 @@ function abPaint() { const img = document.getElementById("browserFrame"); if (im
 async function abAct(action, args = {}) {
   if (!ABROWSER.running) { if (!(await abStart())) throw new Error(ABROWSER.error) }
   if (action === "open" && args.url && !domainAllowed(args.url)) throw new Error("Blocked by the web source policy: " + args.url);
+  let usedVault = false;
+  if (action === "type" && /\{\{\s*vault:/i.test(args.text || "")) { const v = vaultResolve(args.text); args = { ...args, text: v.text }; usedVault = v.used }
   const t0 = performance.now();
   const out = ABROWSER.mode === "bridge" ? (await bridgePost("/v1/browser", { op: "act", action, args })).result : await ABROWSER.ab.act(action, args);
   if (out && out.url) ABROWSER.info = { url: out.url, title: out.title };
   if (action === "snapshot") ABROWSER.lastSnap = out;
-  logEvent("browser", "Browser " + action + (args.url ? " " + args.url : args.index != null ? " #" + args.index : ""), { level: "info", ms: Math.round(performance.now() - t0), url: out?.url, refs: { url: out?.url } });
+  if (usedVault && out) { out.vault = true; args = { ...args, text: "[vault secret]" } }
+  logEvent("browser", "Browser " + action + (args.url ? " " + args.url : args.index != null ? " #" + args.index : "") + (usedVault ? " (vault secret typed)" : ""), { level: "info", ms: Math.round(performance.now() - t0), url: out?.url, refs: { url: out?.url } });
   return out;
 }
 
@@ -7658,6 +7754,480 @@ function renderDesktop() {
     ${!computeReady() ? `<div class="banner warn"><span>⚠</span><div>No Linux connected yet. Start desktop connects the best available one (this computer needs Linux; on a Mac use the cloud sandbox).</div></div>` : ""}
     <div class="browser-live">${DESKTOP.shot ? `<img id="desktopFrame" alt="The agent desktop" src="${DESKTOP.shot}" data-action="desk-click">` : `<div class="empty">No screenshot yet.</div>`}
       <div class="row" style="gap:6px;margin-top:8px"><input id="deskText" placeholder="Type into the desktop…" style="flex:1;min-width:180px"><button class="btn small" data-action="desk-type">Type</button>${["Return", "Tab", "Escape", "ctrl+l", "alt+Tab"].map((k) => `<button class="btn tiny" data-action="desk-key" data-k="${k}">${k}</button>`).join("")}<button class="btn tiny" data-action="desk-shot">📸</button></div></div>
+  </div>`;
+}
+
+/* ============================================================================
+   SWARM BOARDS — two live views of the same scene graph, to watch and audit
+   what the swarm is doing: a Kanban whose cards move themselves as agents
+   start, wait, finish, fail or hand off, and an n8n-style node canvas
+   (orchestrator → agents → handoffs → artifacts, or a workflow's stages).
+   ========================================================================== */
+const KANBAN_LANES = [
+  { id: "working", label: "Working", hint: "running now" },
+  { id: "waiting", label: "Needs you", hint: "approvals waiting" },
+  { id: "review", label: "Review", hint: "done, judge unsure or rejected" },
+  { id: "done", label: "Done", hint: "finished and admitted" },
+  { id: "stopped", label: "Stopped", hint: "failed or interrupted — drag to Working to resume" }
+];
+function agentLane(a, sw) {
+  if (a.status === "running") return "working";
+  if (a.status === "failed" || a.status === "interrupted") return "stopped";
+  if (a.manualLane) return a.manualLane;
+  if (a.verdict && !a.verdict.accepted) return "review";
+  return "done";
+}
+function boardSwarm() { return state.swarms.find((x) => x.id === state.boardSwarmId) || currentSwarm() || state.swarms[0] || null }
+function boardScene(sw) {
+  // One graph, two renderings. Nodes carry what both views need.
+  const nodes = [], edges = [];
+  if (!sw) return { nodes, edges };
+  nodes.push({ id: "orch", kind: "orchestrator", label: "Orchestrator", sub: refLabel(state.settings.orchestratorModel), status: RUN.active && state.currentSwarmId === sw.id ? "running" : sw.status || "done", col: 0 });
+  const agents = sw.agents || [];
+  agents.forEach((a, i) => {
+    nodes.push({ id: a.id, kind: "agent", agent: a, label: ROLES[a.role]?.label || a.role, icon: ROLES[a.role]?.icon || "◆", sub: a.ref || a.model, status: a.status, col: a.resumeOf ? 2 : 1, i, cost: a.cost, ms: a.ms, tools: (a.toolCalls || []).length });
+    edges.push({ from: a.resumeOf || "orch", to: a.id, kind: a.resumeOf ? "handoff" : "spawn" });
+  });
+  for (const art of state.artifacts.filter((x) => x.swarmId === sw.id).slice(0, 24)) {
+    nodes.push({ id: art.id, kind: "artifact", label: art.name, sub: art.language + " · v" + art.version, status: "done", col: 3, artifact: art });
+    edges.push({ from: art.agentId && agents.some((a) => a.id === art.agentId) ? art.agentId : "orch", to: art.id, kind: "output" });
+  }
+  for (const q of state.approvalQueue) nodes.push({ id: q.id, kind: "approval", label: "Approve: " + q.tool, sub: q.agent, status: "waiting", col: 1 });
+  return { nodes, edges };
+}
+function pipelineScene(run) {
+  const nodes = [], edges = [];
+  if (!run) return { nodes, edges };
+  let prev = null;
+  run.stages.forEach((st, i) => {
+    const id = "st_" + st.id;
+    nodes.push({ id, kind: "stage", label: st.label, sub: st.kind + (st.fresh ? " · fresh" : ""), status: st.status === "pending" ? "idle" : st.status, col: i });
+    if (prev) edges.push({ from: prev, to: id, kind: "flow" });
+    if (st.outputs.length > 1) st.outputs.forEach((o, k) => { const oid = id + "_" + k; nodes.push({ id: oid, kind: "reviewer", label: o.who, sub: o.ref ? refLabel(o.ref) : "", status: o.failed ? "failed" : "done", col: i, sub2: k + 1 }); edges.push({ from: id, to: oid, kind: "fan" }) });
+    prev = id;
+  });
+  return { nodes, edges };
+}
+function layoutScene(scene) {
+  // Columns left to right; within a column, stacked by insertion order.
+  const colCount = {}, pos = {};
+  const W = 220, H = 84, GX = 80, GY = 26;
+  for (const n of scene.nodes) {
+    const c = n.col || 0, r = (colCount[c] = (colCount[c] || 0) + 1) - 1;
+    pos[n.id] = { x: 40 + c * (W + GX) + (n.kind === "reviewer" ? 20 : 0), y: 40 + r * (H + GY) + (n.kind === "reviewer" ? 110 : 0) };
+  }
+  // Reviewers stack under their stage, not in the stage row.
+  const rev = {};
+  for (const n of scene.nodes) if (n.kind === "reviewer") { const k = n.col; rev[k] = (rev[k] || 0) + 1; pos[n.id].y = 40 + H + GY + (rev[k] - 1) * (64 + 12) }
+  const maxX = Math.max(600, ...Object.values(pos).map((p) => p.x + W + 40)), maxY = Math.max(360, ...Object.values(pos).map((p) => p.y + H + 40));
+  return { pos, W, H, width: maxX, height: maxY };
+}
+const STATUS_CLASS = (s) => ({ running: "run", working: "run", waiting: "wait", done: "ok", complete: "ok", failed: "bad", interrupted: "bad", stopped: "bad", skipped: "idle", idle: "idle" }[s] || "idle");
+function renderNodeBoard(scene) {
+  const L = layoutScene(scene), z = state.nbZoom || 1, px = state.nbPan?.x || 0, py = state.nbPan?.y || 0;
+  const path = (a, b) => { const x1 = a.x + L.W, y1 = a.y + L.H / 2, x2 = b.x, y2 = b.y + L.H / 2; if (x2 <= x1) { return `M${a.x + L.W / 2} ${a.y + L.H} C ${a.x + L.W / 2} ${b.y - 30}, ${b.x + 20} ${b.y - 30}, ${b.x + 20} ${b.y}` } const dx = Math.max(40, (x2 - x1) / 2); return `M${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}` };
+  return `<div class="nb-wrap" id="nbWrap" data-action="nb-pan">
+    <div class="nb-tools"><button class="btn tiny" data-action="nb-zoom" data-z="1.2">＋</button><button class="btn tiny" data-action="nb-zoom" data-z="0.83">－</button><button class="btn tiny" data-action="nb-zoom" data-z="0">fit</button><span class="subtle">${scene.nodes.length} nodes · drag the canvas to pan</span></div>
+    <div class="nb-canvas" style="width:${L.width}px;height:${L.height}px;transform:translate(${px}px,${py}px) scale(${z})">
+      <svg class="nb-edges" width="${L.width}" height="${L.height}" aria-hidden="true">${scene.edges.filter((e) => L.pos[e.from] && L.pos[e.to]).map((e) => `<path class="nb-edge ${e.kind}" d="${path(L.pos[e.from], L.pos[e.to])}"/>`).join("")}</svg>
+      ${scene.nodes.map((n) => { const p = L.pos[n.id]; return `<button class="nb-node ${n.kind} st-${STATUS_CLASS(n.status)} ${state.nbSel === n.id ? "sel" : ""}" style="left:${p.x}px;top:${p.y}px;width:${L.W}px;${n.kind === "reviewer" ? "height:64px" : `height:${L.H}px`}" data-action="nb-select" data-id="${esc(n.id)}">
+        <span class="nb-port in"></span><span class="nb-port out"></span>
+        <b class="nowrap">${n.icon ? n.icon + " " : n.kind === "orchestrator" ? "◈ " : n.kind === "artifact" ? "◇ " : n.kind === "approval" ? "⏸ " : ""}${esc(n.label)}</b>
+        <span class="nowrap subtle">${esc(n.sub || "")}</span>
+        ${n.kind === "agent" ? `<span class="nb-meta">${esc(n.status)} · ${fmtMs(n.ms)} · ${fmtMoney(n.cost)}${n.tools ? " · " + n.tools + " tools" : ""}</span>` : n.kind !== "reviewer" ? `<span class="nb-meta">${esc(n.status || "")}</span>` : ""}
+      </button>` }).join("")}
+    </div>
+  </div>`;
+}
+function renderKanban(sw) {
+  const agents = sw?.agents || [];
+  const lanes = Object.fromEntries(KANBAN_LANES.map((l) => [l.id, []]));
+  for (const a of agents) lanes[agentLane(a, sw)].push(a);
+  const waiting = state.approvalQueue;
+  return `<div class="kanban">${KANBAN_LANES.map((l) => `<div class="board-col" data-lane="${l.id}" ondragover="event.preventDefault();this.classList.add('over')" ondragleave="this.classList.remove('over')" ondrop="this.classList.remove('over');SWARM.kanbanDrop(event,'${l.id}')">
+      <div class="board-h"><span>${esc(l.label)}</span><span class="pill">${l.id === "waiting" ? waiting.length : lanes[l.id].length}</span></div>
+      <p class="subtle" style="margin:-4px 4px 8px">${esc(l.hint)}</p>
+      ${l.id === "waiting" ? waiting.map((q) => `<div class="kb-card st-wait"><b>⏸ ${esc(q.tool)}</b><p class="subtle">${esc(q.agent)}</p><div class="row" style="gap:4px"><button class="btn tiny primary" data-approve="${q.id}">Approve</button><button class="btn tiny" data-deny="${q.id}">Deny</button></div></div>`).join("")
+        : lanes[l.id].map((a) => `<div class="kb-card st-${STATUS_CLASS(a.status)}" draggable="true" ondragstart="event.dataTransfer.setData('text/plain','${a.id}')">
+            <div class="spread"><b class="nowrap">${ROLES[a.role]?.icon || "◆"} ${esc(ROLES[a.role]?.label || a.role)}</b><span class="pill ${a.status === "done" ? "ok" : a.status === "running" ? "info" : a.status === "failed" || a.status === "interrupted" ? "bad" : ""}">${esc(a.status)}</span></div>
+            <p class="subtle nowrap" title="${esc(a.task)}">${esc((a.task || "").slice(0, 90))}</p>
+            <p class="subtle mono nowrap">${esc(a.ref || a.model)} · ${fmtMs(a.ms)} · ${fmtMoney(a.cost)}${(a.toolCalls || []).length ? " · " + a.toolCalls.length + " tools" : ""}${a.resumeOf ? " · resumed" : ""}</p>
+            ${a.status === "running" ? `<div class="progress"><i style="width:${clamp((a.output || "").length / 40, 4, 96)}%"></i></div>` : ""}
+            <div class="row" style="gap:4px;margin-top:6px"><a class="xref" data-goto="agent:${sw.id}:${a.id}">open</a><a class="xref" data-goto="audit:agent:${a.id}">activity</a>${a.status === "failed" || a.status === "interrupted" ? `<button class="btn tiny" data-action="agent-resume" data-id="${a.id}">Resume</button>` : ""}</div>
+          </div>`).join("") || `<div class="kb-empty">—</div>`}
+    </div>`).join("")}</div>`;
+}
+async function kanbanDrop(ev, lane) {
+  ev.preventDefault();
+  const id = ev.dataTransfer.getData("text/plain"), sw = boardSwarm(), a = sw?.agents.find((x) => x.id === id);
+  if (!a) return;
+  if (lane === "working" && (a.status === "failed" || a.status === "interrupted")) return doAction("agent-resume", { dataset: { id } });
+  if (lane === "review" || lane === "done") { a.manualLane = lane; logEvent("agent", (ROLES[a.role]?.label || a.role) + " moved to " + lane + " by you", { level: "info", refs: { agent: a.id, swarm: sw.id } }); await saveSwarm(sw); return render() }
+  toast("Cards move themselves as agents work. Drag a stopped card to Working to resume it.");
+}
+function renderBoardView() {
+  const mode = state.boardMode || "kanban", src = state.boardSource || "swarm";
+  const sw = boardSwarm(), run = (state.pipelines || []).find((p) => p.id === state.selectedPipeline) || (state.pipelines || [])[0];
+  const scene = src === "workflow" ? pipelineScene(run) : boardScene(sw);
+  const sel = scene.nodes.find((n) => n.id === state.nbSel);
+  return `<div class="grid">
+    ${hero("Swarm board", "Watch and audit the swarm live — as a Kanban whose cards move themselves, or as an n8n-style node graph of who spawned whom, every handoff and every artifact.",
+      `<div class="seg"><button class="${mode === "kanban" ? "active" : ""}" data-action="board-mode" data-m="kanban">Kanban</button><button class="${mode === "nodes" ? "active" : ""}" data-action="board-mode" data-m="nodes">Nodes</button></div>
+       <div class="seg"><button class="${src === "swarm" ? "active" : ""}" data-action="board-src" data-s="swarm">Swarm</button><button class="${src === "workflow" ? "active" : ""}" data-action="board-src" data-s="workflow" ${run ? "" : "disabled"}>Workflow</button></div>
+       ${state.swarms.length > 1 && src === "swarm" ? `<select data-action-change="board-swarm" style="width:auto;max-width:240px">${state.swarms.slice(0, 30).map((x) => `<option value="${x.id}" ${x.id === sw?.id ? "selected" : ""}>${esc((x.objective || "run").slice(0, 40))} · ${x.agents.length}</option>`).join("")}</select>` : ""}`)}
+    ${!sw && src === "swarm" ? `<div class="empty">No swarm yet. Ask the orchestrator for something that needs several agents and they appear here live.</div>`
+      : mode === "kanban" && src === "swarm" ? renderKanban(sw)
+      : `<div class="nb-layout">${renderNodeBoard(scene)}${sel ? `<aside class="panel nb-inspect"><div class="spread"><b>${esc(sel.label)}</b><button class="btn tiny" data-action="nb-select" data-id="">✕</button></div>
+          <p class="subtle">${esc(sel.kind)} · ${esc(sel.status || "")} · ${esc(sel.sub || "")}</p>
+          ${sel.agent ? `<pre class="nb-out">${esc((sel.agent.output || sel.agent.error || "…").slice(-3000))}</pre><div class="row"><a class="xref" data-goto="agent:${sw.id}:${sel.id}">open agent</a><a class="xref" data-goto="audit:agent:${sel.id}">activity</a></div>` : ""}
+          ${sel.artifact ? `<div class="row"><a class="xref" data-goto="artifact:${sel.id}">open artifact</a></div>` : ""}
+        </aside>` : ""}</div>`}
+  </div>`;
+}
+function nbPanStart(ev) {
+  if (ev.target.closest(".nb-node,.nb-tools")) return;
+  const start = { x: ev.clientX, y: ev.clientY, px: state.nbPan?.x || 0, py: state.nbPan?.y || 0 };
+  const canvas = document.querySelector(".nb-canvas");
+  const move = (e) => { state.nbPan = { x: start.px + e.clientX - start.x, y: start.py + e.clientY - start.y }; if (canvas) canvas.style.transform = `translate(${state.nbPan.x}px,${state.nbPan.y}px) scale(${state.nbZoom || 1})` };
+  const up = () => { removeEventListener("pointermove", move); removeEventListener("pointerup", up) };
+  addEventListener("pointermove", move); addEventListener("pointerup", up);
+}
+if (typeof document !== "undefined") document.addEventListener("pointerdown", (e) => { if (e.target.closest && e.target.closest("#nbWrap")) nbPanStart(e) });
+
+/* ============================================================================
+   AUTOMATIONS — n8n-style node workflows the swarm runs for you, on demand or
+   on a schedule (as Nod does: "a scheduled price check reports a change").
+   Nodes: Trigger → Agent / Command / Web / Condition → Output. Each node's
+   output is the next one's {{input}}; {{nodes.ID}} reaches any earlier node.
+   Schedules run while SWARM OS is open (the Mac app, or a tab left open).
+   ========================================================================== */
+const AUTO_NODE_TYPES = {
+  trigger: { icon: "⚡", label: "Trigger", color: "var(--amber)", cfg: { mode: "manual", everyMin: 60 } },
+  agent: { icon: "🤖", label: "Agent", color: "var(--accent)", cfg: { role: "researcher", prompt: "{{input}}", model: "" } },
+  command: { icon: "⌨", label: "Command", color: "var(--green)", cfg: { command: "echo hello", timeoutSec: 120 } },
+  web: { icon: "🌐", label: "Web page", color: "var(--blue)", cfg: { url: "https://example.com", via: "reader" } },
+  condition: { icon: "⑂", label: "Condition", color: "var(--violet)", cfg: { test: "changed", value: "" } },
+  output: { icon: "📤", label: "Output", color: "var(--red)", cfg: { kind: "artifact", name: "result.md" } }
+};
+const AUTO = { running: new Set(), timer: 0 };
+function automations() { return state.settings.automations || (state.settings.automations = []) }
+function autoTemplate(kind) {
+  const n = (id, type, x, y, cfg) => ({ id, type, x, y, cfg: { ...AUTO_NODE_TYPES[type].cfg, ...cfg } });
+  const base = { id: uid("auto"), enabled: false, runs: [], memo: {} };
+  if (kind === "price") return { ...base, name: "Price watch", nodes: [n("t", "trigger", 40, 120, { mode: "schedule", everyMin: 60 }), n("w", "web", 300, 120, { url: "https://example.com/product" }), n("a", "agent", 560, 120, { role: "analyst", prompt: "From this page, reply with ONLY the current price as a number, or NONE.\n\n{{input}}" }), n("c", "condition", 820, 120, { test: "changed" }), n("o", "output", 1080, 60, { kind: "notify", name: "Price changed: {{input}}" }), n("m", "output", 1080, 190, { kind: "memory", name: "Last checked price: {{input}}" })], edges: [{ from: "t", to: "w" }, { from: "w", to: "a" }, { from: "a", to: "c" }, { from: "c", to: "o", branch: "true" }, { from: "c", to: "m", branch: "true" }] };
+  if (kind === "brief") return { ...base, name: "Daily research brief", nodes: [n("t", "trigger", 40, 120, { mode: "schedule", everyMin: 1440 }), n("a", "agent", 300, 120, { role: "researcher", prompt: "Research what changed in the last 24 hours in AI agent tooling. Five bullets, each with a source URL." }), n("o", "output", 560, 120, { kind: "artifact", name: "brief-{{date}}.md" })], edges: [{ from: "t", to: "a" }, { from: "a", to: "o" }] };
+  if (kind === "tests") return { ...base, name: "Run tests and summarise", nodes: [n("t", "trigger", 40, 120, {}), n("c", "command", 300, 120, { command: "npm test 2>&1 | tail -60", timeoutSec: 600 }), n("a", "agent", 560, 120, { role: "qa", prompt: "Summarise these test results: what failed and the likely cause.\n\n{{input}}" }), n("o", "output", 820, 120, { kind: "artifact", name: "test-report.md" })], edges: [{ from: "t", to: "c" }, { from: "c", to: "a" }, { from: "a", to: "o" }] };
+  return { ...base, name: "New automation", nodes: [n("t", "trigger", 40, 120, {})], edges: [] };
+}
+function fillTemplate(text, ctx) {
+  return String(text || "").replace(/\{\{\s*(input|date|time|nodes\.([a-z0-9_]+))\s*\}\}/gi, (m, k, id) => k === "input" ? ctx.input : k === "date" ? ts().slice(0, 10) : k === "time" ? ts().slice(11, 16) : (ctx.out[id] ?? ""));
+}
+async function runAutomation(au, why = "manual") {
+  if (AUTO.running.has(au.id)) return null;
+  AUTO.running.add(au.id); scheduleRender(0);
+  const run = { id: uid("arun"), at: ts(), why, steps: [], status: "running" };
+  au.runs = [run, ...(au.runs || [])].slice(0, 20);
+  const ctx = { input: "", out: {} };
+  const t0 = performance.now();
+  logEvent("workflow", "Automation started: " + au.name + " (" + why + ")", { level: "info" });
+  try {
+    const trig = au.nodes.find((x) => x.type === "trigger");
+    if (!trig) throw new Error("An automation needs a Trigger node.");
+    const queue = [{ id: trig.id, input: "" }];
+    let guard = 0;
+    while (queue.length && guard++ < 60) {
+      const { id, input } = queue.shift();
+      const node = au.nodes.find((x) => x.id === id); if (!node) continue;
+      ctx.input = input;
+      const step = { node: id, type: node.type, at: ts(), status: "running" }; run.steps.push(step); scheduleRender(0);
+      const c = node.cfg || {};
+      let out = input, branch = null;
+      switch (node.type) {
+        case "trigger": out = "Triggered (" + why + ") at " + ts(); break;
+        case "agent": {
+          const a = await runAgent({ role: c.role || "researcher", task: fillTemplate(c.prompt, ctx), model: c.model || undefined }, currentSwarm() || null, {});
+          if (a.status !== "done") throw new Error("Agent failed: " + (a.error || "no output"));
+          out = a.output; break;
+        }
+        case "command": { const r = await computeExec(fillTemplate(c.command, ctx), { timeoutSec: c.timeoutSec }); out = r.output; step.exit = r.exitCode; break }
+        case "web": {
+          const url = fillTemplate(c.url, ctx);
+          if (c.via === "browser") { await abAct("open", { url }); out = (await abAct("text")).text }
+          else { const r = await fetchUrl(url, 20000); if (!r.ok) throw new Error(r.error); out = r.content }
+          out = wrapUntrusted(String(out).slice(0, 20000)); break;
+        }
+        case "condition": {
+          const v = String(input || "").trim(), want = fillTemplate(c.value, ctx);
+          if (c.test === "changed") { const prev = au.memo[id]; branch = prev !== undefined && prev !== v ? "true" : "false"; if (prev === undefined) step.note = "first run: remembered " + v.slice(0, 40); au.memo[id] = v }
+          else if (c.test === "contains") branch = v.toLowerCase().includes(want.toLowerCase()) ? "true" : "false";
+          else if (c.test === "regex") { try { branch = new RegExp(want, "i").test(v) ? "true" : "false" } catch { throw new Error("Bad regex in condition") } }
+          else branch = v && !/^(none|no|false|0)$/i.test(v) ? "true" : "false";
+          step.branch = branch; break;
+        }
+        case "output": {
+          const name = fillTemplate(c.name, ctx);
+          if (c.kind === "artifact") { const a = await addArtifact({ name: name.replace(/[\\/]/g, "-"), language: langFromExt(extOf(name)) || "markdown", content: input, source: "automation:" + au.name, sessionId: currentSession().id }); step.artifact = a.id }
+          else if (c.kind === "memory") await saveMemory(name, { kind: "fact", source: "automation:" + au.name });
+          else { toast(name.slice(0, 160)); try { if (window.Notification && Notification.permission === "granted") new Notification("SWARM OS · " + au.name, { body: name.slice(0, 200) }) } catch { } }
+          out = input; break;
+        }
+      }
+      step.status = "done"; step.output = String(out || "").slice(0, 4000); ctx.out[id] = out;
+      for (const e of au.edges.filter((x) => x.from === id)) if (!e.branch || !branch || e.branch === branch) queue.push({ id: e.to, input: out });
+    }
+    run.status = "done";
+  } catch (e) {
+    run.status = "failed"; run.error = String(e.message || e);
+    const cur = run.steps.find((x) => x.status === "running"); if (cur) cur.status = "failed";
+    logEvent("workflow", "Automation failed: " + au.name + ": " + run.error.slice(0, 140), { level: "error" });
+  } finally {
+    run.ms = Math.round(performance.now() - t0); au.lastRunAt = Date.now();
+    AUTO.running.delete(au.id); await saveSettings(); scheduleRender(0);
+  }
+  if (run.status === "done") logEvent("workflow", "Automation done: " + au.name + " · " + run.steps.length + " steps", { level: "info", ms: run.ms });
+  return run;
+}
+function automationTick() {
+  for (const au of automations()) {
+    if (!au.enabled) continue;
+    const trig = au.nodes.find((x) => x.type === "trigger");
+    if (!trig || trig.cfg.mode !== "schedule") continue;
+    const every = Math.max(1, Number(trig.cfg.everyMin) || 60) * 60000;
+    if (Date.now() - (au.lastRunAt || 0) >= every && !AUTO.running.has(au.id) && !RUN.active) runAutomation(au, "schedule");
+  }
+}
+function startAutomations() {
+  if (!AUTO.timer) AUTO.timer = setInterval(automationTick, 30000);
+  for (const au of automations()) if (au.enabled && au.nodes.find((x) => x.type === "trigger")?.cfg.mode === "startup") runAutomation(au, "startup");
+}
+
+/* Vault: secrets a browser agent can type without the model ever seeing them.
+   The agent writes {{vault:name}}; the value is substituted right before the
+   keystrokes are sent. Stored on this device only. */
+function vaultResolve(text) {
+  let used = false;
+  const out = String(text || "").replace(/\{\{\s*vault:([a-z0-9_.-]+)\s*\}\}/gi, (m, name) => { const v = (state.settings.vault || []).find((x) => x.name.toLowerCase() === name.toLowerCase()); if (!v) throw new Error("No vault entry named " + name + ". Add it in Build → Automations → Vault."); used = true; return v.value });
+  return { text: out, used };
+}
+
+function renderAutomations() {
+  const list = automations(), au = list.find((x) => x.id === state.autoSel) || list[0] || null;
+  const node = au?.nodes.find((x) => x.id === state.autoNode);
+  const W = 200, H = 70;
+  const pos = (id) => au.nodes.find((x) => x.id === id);
+  const edgePath = (a, b) => { const x1 = a.x + W, y1 = a.y + H / 2, x2 = b.x, y2 = b.y + H / 2, dx = Math.max(40, Math.abs(x2 - x1) / 2); return `M${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}` };
+  const lastRun = au?.runs?.[0];
+  return `<div class="grid">
+    ${hero("Automations", "Node workflows like n8n — a trigger, then agents, shell commands, web pages, conditions and outputs — run on demand or on a schedule while SWARM OS is open, the way Nod runs its scheduled checks.",
+      `<button class="btn" data-action="auto-new" data-t="blank">＋ New</button><button class="btn" data-action="auto-new" data-t="price">Price watch</button><button class="btn" data-action="auto-new" data-t="brief">Daily brief</button><button class="btn" data-action="auto-new" data-t="tests">Test runner</button>`)}
+    ${list.length ? `<div class="row" style="gap:6px">${list.map((x) => `<button class="chip ${x.id === au?.id ? "active" : ""}" data-action="auto-sel" data-id="${x.id}">${AUTO.running.has(x.id) ? "⏳ " : x.enabled ? "⏱ " : ""}${esc(x.name)}</button>`).join("")}</div>` : `<div class="empty">No automations yet — start from a template above.</div>`}
+    ${au ? `<div class="panel" style="padding:12px">
+      <div class="row" style="gap:8px">
+        <input id="autoName" value="${esc(au.name)}" style="max-width:260px">
+        <label class="check" style="padding:6px 9px"><input type="checkbox" data-action-change="auto-toggle" ${au.enabled ? "checked" : ""}>Enabled (schedules run)</label>
+        <span style="flex:1"></span>
+        ${Object.entries(AUTO_NODE_TYPES).filter(([k]) => k !== "trigger").map(([k, t]) => `<button class="btn tiny" data-action="auto-add" data-type="${k}" title="Add a ${t.label} node">${t.icon} ${t.label}</button>`).join("")}
+        <button class="btn primary small" data-action="auto-run" ${AUTO.running.has(au.id) ? "disabled" : ""}>${AUTO.running.has(au.id) ? "Running…" : "▶ Run now"}</button>
+        <button class="btn ghost small" data-action="auto-del">Delete</button>
+      </div>
+      <p class="subtle" style="margin:8px 0">${state.autoLink ? `Connecting from <b>${esc(state.autoLink.from)}</b>${state.autoLink.branch ? " (" + state.autoLink.branch + ")" : ""} — click the node it should feed. <button class="btn tiny" data-action="auto-link-cancel">cancel</button>` : "Drag nodes to arrange. Click ● on a node, then another node, to connect them. Conditions have true and false outputs."}</p>
+      <div class="nb-wrap auto-canvas"><div class="nb-canvas" style="width:${Math.max(900, ...au.nodes.map((x) => x.x + W + 60))}px;height:${Math.max(360, ...au.nodes.map((x) => x.y + H + 60))}px">
+        <svg class="nb-edges" width="100%" height="100%" aria-hidden="true">${au.edges.filter((e) => pos(e.from) && pos(e.to)).map((e, i) => `<path class="nb-edge ${e.branch === "false" ? "handoff" : "spawn"}" d="${edgePath(pos(e.from), pos(e.to))}"/>`).join("")}</svg>
+        ${au.nodes.map((x) => { const T = AUTO_NODE_TYPES[x.type], st = lastRun?.steps?.find((s2) => s2.node === x.id); return `<div class="nb-node auto-node ${state.autoNode === x.id ? "sel" : ""} st-${st ? STATUS_CLASS(st.status) : "idle"}" style="left:${x.x}px;top:${x.y}px;width:${W}px;height:${H}px;border-left:4px solid ${T.color}" data-auto-node="${x.id}">
+          <b class="nowrap">${T.icon} ${esc(T.label)} <span class="subtle mono">${esc(x.id)}</span></b>
+          <span class="nowrap subtle">${esc(x.type === "trigger" ? (x.cfg.mode === "schedule" ? "every " + x.cfg.everyMin + " min" : x.cfg.mode) : x.type === "agent" ? (x.cfg.role + ": " + x.cfg.prompt) : x.type === "command" ? x.cfg.command : x.type === "web" ? x.cfg.url : x.type === "condition" ? x.cfg.test + " " + (x.cfg.value || "") : x.cfg.kind + ": " + x.cfg.name)}</span>
+          ${st ? `<span class="nb-meta">${esc(st.status)}${st.branch ? " → " + st.branch : ""}</span>` : ""}
+          ${x.type === "condition" ? `<button class="auto-port t" data-action="auto-link" data-id="${x.id}" data-branch="true" title="true output">T</button><button class="auto-port f" data-action="auto-link" data-id="${x.id}" data-branch="false" title="false output">F</button>` : x.type !== "output" ? `<button class="auto-port" data-action="auto-link" data-id="${x.id}" title="connect output">●</button>` : ""}
+        </div>` }).join("")}
+      </div></div>
+    </div>
+    <div class="cols2">
+      <div class="panel">${node ? `<div class="spread"><h3 style="margin:0">${AUTO_NODE_TYPES[node.type].icon} ${esc(node.id)}</h3>${node.type !== "trigger" ? `<button class="btn tiny ghost" data-action="auto-node-del">Delete node</button>` : ""}</div>
+        ${node.type === "trigger" ? `<label>When</label><select data-auto-cfg="mode">${["manual", "schedule", "startup"].map((m) => `<option ${node.cfg.mode === m ? "selected" : ""}>${m}</option>`).join("")}</select><label style="margin-top:8px">Every (minutes)</label><input type="number" min="1" data-auto-cfg="everyMin" value="${esc(node.cfg.everyMin)}">` : ""}
+        ${node.type === "agent" ? `<label>Role</label><select data-auto-cfg="role">${ROLE_KEYS.map((r) => `<option ${node.cfg.role === r ? "selected" : ""}>${r}</option>`).join("")}</select><label style="margin-top:8px">Prompt ({{input}}, {{nodes.ID}}, {{date}})</label><textarea rows="5" data-auto-cfg="prompt">${esc(node.cfg.prompt)}</textarea><label style="margin-top:8px">Model (blank = routed)</label><select data-auto-cfg="model"><option value="">Route by role</option>${modelOptions(node.cfg.model, "default")}</select>` : ""}
+        ${node.type === "command" ? `<label>Shell command (runs on the connected Linux)</label><textarea rows="3" class="mono" data-auto-cfg="command">${esc(node.cfg.command)}</textarea><label style="margin-top:8px">Timeout (s)</label><input type="number" data-auto-cfg="timeoutSec" value="${esc(node.cfg.timeoutSec)}">` : ""}
+        ${node.type === "web" ? `<label>URL</label><input data-auto-cfg="url" value="${esc(node.cfg.url)}"><label style="margin-top:8px">Read with</label><select data-auto-cfg="via">${["reader", "browser"].map((m) => `<option ${node.cfg.via === m ? "selected" : ""}>${m}</option>`).join("")}</select>` : ""}
+        ${node.type === "condition" ? `<label>Test</label><select data-auto-cfg="test">${["changed", "contains", "regex", "truthy"].map((m) => `<option ${node.cfg.test === m ? "selected" : ""}>${m}</option>`).join("")}</select><label style="margin-top:8px">Value</label><input data-auto-cfg="value" value="${esc(node.cfg.value)}">` : ""}
+        ${node.type === "output" ? `<label>Send to</label><select data-auto-cfg="kind">${["artifact", "memory", "notify"].map((m) => `<option ${node.cfg.kind === m ? "selected" : ""}>${m}</option>`).join("")}</select><label style="margin-top:8px">Name / message</label><input data-auto-cfg="name" value="${esc(node.cfg.name)}">` : ""}`
+      : `<p class="subtle">Click a node to edit it.</p>`}</div>
+      <div class="panel"><h3 style="margin:0 0 8px">Last run ${lastRun ? `<span class="pill ${lastRun.status === "done" ? "ok" : lastRun.status === "failed" ? "bad" : "info"}">${esc(lastRun.status)}</span> <span class="subtle">${fmtTime(lastRun.at)} · ${esc(lastRun.why)}${lastRun.ms ? " · " + fmtMs(lastRun.ms) : ""}</span>` : ""}</h3>
+        ${lastRun?.error ? `<div class="banner bad"><span>✗</span><div>${esc(lastRun.error)}</div></div>` : ""}
+        ${(lastRun?.steps || []).map((st) => `<details class="wf-stage" style="margin-bottom:6px"><summary><b>${AUTO_NODE_TYPES[st.type]?.icon || ""} ${esc(st.node)}</b> <span class="pill ${st.status === "done" ? "ok" : st.status === "failed" ? "bad" : "info"}">${esc(st.status)}</span>${st.branch ? ` <span class="pill">→ ${st.branch}</span>` : ""}${st.artifact ? ` <a class="xref" data-goto="artifact:${st.artifact}">◇ artifact</a>` : ""}</summary><pre class="nb-out">${esc(st.note ? st.note + "\n" : "")}${esc(st.output || "")}</pre></details>`).join("") || `<p class="subtle">Not run yet.</p>`}
+      </div>
+    </div>` : ""}
+    <details class="panel"><summary style="cursor:pointer"><b>Vault</b> <span class="subtle">· ${(state.settings.vault || []).length} secret(s) · typed into websites as {{vault:name}}, never shown to a model</span></summary>
+      <div class="grid" style="gap:6px;margin-top:10px">${(state.settings.vault || []).map((v, i) => `<div class="row"><span class="mono">{{vault:${esc(v.name)}}}</span><span class="subtle">••••••</span><button class="btn tiny ghost" data-action="vault-del" data-i="${i}">remove</button></div>`).join("")}
+        <div class="row"><input id="vaultName" placeholder="name (e.g. github_password)" style="max-width:220px"><input id="vaultValue" type="password" placeholder="value" style="max-width:260px"><button class="btn small" data-action="vault-add">Add</button></div>
+        <p class="subtle">Stored on this device with the rest of your settings. An agent using the browser types the placeholder; the value is filled in only at the moment of typing.</p></div>
+    </details>
+  </div>`;
+}
+/* Dragging automation nodes. */
+if (typeof document !== "undefined") document.addEventListener("pointerdown", (e) => {
+  const el = e.target.closest && e.target.closest("[data-auto-node]");
+  if (!el || e.target.closest("button")) return;
+  const au = automations().find((x) => x.id === state.autoSel) || automations()[0]; if (!au) return;
+  const node = au.nodes.find((x) => x.id === el.dataset.autoNode); if (!node) return;
+  if (state.autoLink) { const L = state.autoLink; state.autoLink = null; if (L.from !== node.id && !au.edges.some((x) => x.from === L.from && x.to === node.id && x.branch === L.branch)) au.edges.push({ from: L.from, to: node.id, ...(L.branch ? { branch: L.branch } : {}) }); saveSettings(); return render() }
+  state.autoNode = node.id;
+  const sx = e.clientX, sy = e.clientY, ox = node.x, oy = node.y; let moved = false;
+  const move = (ev) => { moved = true; node.x = Math.max(0, ox + ev.clientX - sx); node.y = Math.max(0, oy + ev.clientY - sy); el.style.left = node.x + "px"; el.style.top = node.y + "px" };
+  const up = () => { removeEventListener("pointermove", move); removeEventListener("pointerup", up); saveSettings(); render() };
+  addEventListener("pointermove", move); addEventListener("pointerup", up);
+});
+
+/* ============================================================================
+   LINUX OS — the agents' sandboxed workspace as a desktop: wallpaper, a top
+   bar, a dock and windows, the way unkernel.dev presents its Linux. Every
+   window works on the same machine the swarm uses (COMPUTE), so you see the
+   files agents write, the commands they run and the pages they open. The
+   desktop lives outside the app's re-render cycle, so windows and shells
+   survive anything else happening on screen.
+   ========================================================================== */
+const OSUI = { el: null, z: 20, n: 0, wins: new Map() };
+const OS_APPS = {
+  terminal: { icon: "⌨", label: "Terminal", w: 640, h: 380 },
+  files: { icon: "🗂", label: "Files", w: 560, h: 400 },
+  system: { icon: "📊", label: "System", w: 520, h: 380 },
+  activity: { icon: "≡", label: "Agent activity", w: 460, h: 360 },
+  browser: { icon: "🧭", label: "Browser", w: 640, h: 440 },
+  screen: { icon: "🖼", label: "Screen", w: 640, h: 440 },
+  unkernel: { icon: "🐧", label: "unkernel.dev", w: 760, h: 520 }
+};
+async function createTermSession(container) {
+  await computeEnsure();
+  const X = await loadXterm();
+  const sess = { term: null, fit: null, conn: null, ro: null };
+  const write = (b) => sess.term ? sess.term.write(b) : (container.textContent += stripAnsi2(new TextDecoder().decode(b)));
+  if (X) {
+    sess.term = new X.Terminal({ cursorBlink: true, fontSize: 12.5, fontFamily: getComputedStyle(document.documentElement).getPropertyValue("--mono") || "monospace", theme: termTheme(), scrollback: 4000 });
+    sess.fit = new X.FitAddon(); sess.term.loadAddon(sess.fit); sess.term.open(container);
+    try { sess.fit.fit() } catch { }
+    sess.term.onData((d) => sess.conn && sess.conn.send(d));
+    sess.term.onResize(({ cols, rows }) => sess.conn && sess.conn.resize(cols, rows));
+    sess.ro = new ResizeObserver(() => { try { sess.fit.fit() } catch { } }); sess.ro.observe(container);
+  }
+  const h = { onData: write, onExit: () => { write(encU8.encode("\r\n[session ended]\r\n")); sess.conn = null } };
+  const cols = sess.term?.cols || 90, rows = sess.term?.rows || 24;
+  if (COMPUTE.kind === "linux") {
+    const pty = await COMPUTE.vm.spawn(undefined, undefined, { cols, rows });
+    pty.output.pipeTo(new WritableStream({ write: (b) => write(b) })).catch(() => { });
+    pty.ended.then(() => h.onExit()).catch(() => h.onExit());
+    sess.conn = { send: (d) => pty.write(d), resize: (c, r) => pty.resize(c, r), close: () => pty.close() };
+  } else sess.conn = await pftermConnect(COMPUTE.ep, { command: state.settings.termShell || "bash", args: ["-l"], cols, rows }, h);
+  sess.close = () => { try { sess.conn?.close() } catch { } sess.ro?.disconnect(); try { sess.term?.dispose() } catch { } };
+  return sess;
+}
+function osEnsure() {
+  if (OSUI.el) return OSUI.el;
+  const el = document.createElement("div");
+  el.className = "os-desk";
+  el.innerHTML = `<div class="os-top"><b>🐧 SWARM Linux</b><span class="os-status"></span><span style="flex:1"></span><span class="os-clock"></span></div>
+    <div class="os-area"><div class="os-hint">Open an app from the dock. Everything here runs on the same machine your agents use.</div></div>
+    <div class="os-dock">${Object.entries(OS_APPS).map(([k, a]) => `<button class="os-dock-btn" data-os-app="${k}" title="${esc(a.label)}"><span>${a.icon}</span><small>${esc(a.label)}</small></button>`).join("")}</div>`;
+  el.addEventListener("click", (e) => { const b = e.target.closest("[data-os-app]"); if (b) osOpen(b.dataset.osApp) });
+  OSUI.el = el;
+  setInterval(() => { const c = el.querySelector(".os-clock"); if (c) c.textContent = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }); const st = el.querySelector(".os-status"); if (st) st.textContent = computeReady() ? "· " + computeLabel() : COMPUTE.status === "connecting" ? "· connecting…" : "· no Linux connected — a terminal window connects the best one" }, 1000);
+  return el;
+}
+function osMountAfterRender() {
+  const m = document.getElementById("osMount");
+  if (!m) return;
+  const el = osEnsure();
+  if (el.parentNode !== m) m.appendChild(el);
+}
+function osFocus(win) { win.style.zIndex = ++OSUI.z }
+async function osOpen(app, opts = {}) {
+  const A = OS_APPS[app]; if (!A) return;
+  const area = osEnsure().querySelector(".os-area"); area.querySelector(".os-hint")?.remove();
+  const id = "w" + (++OSUI.n), off = (OSUI.n % 8) * 26;
+  const win = document.createElement("div");
+  win.className = "os-window"; win.dataset.app = app; win.dataset.win = id;
+  win.style.cssText = `left:${30 + off}px;top:${20 + off}px;width:min(${A.w}px,calc(100% - 20px));height:min(${A.h}px,calc(100% - 20px))`;
+  win.innerHTML = `<div class="os-title"><span>${A.icon} ${esc(A.label)}</span><span style="flex:1"></span><button class="os-x" title="Close" aria-label="Close">✕</button></div><div class="os-body"></div>`;
+  area.appendChild(win); osFocus(win);
+  const body = win.querySelector(".os-body");
+  const rec = { app, win, close: () => { } };
+  OSUI.wins.set(id, rec);
+  win.addEventListener("pointerdown", () => osFocus(win));
+  win.querySelector(".os-x").onclick = () => { try { rec.close() } catch { } win.remove(); OSUI.wins.delete(id) };
+  const title = win.querySelector(".os-title");
+  title.addEventListener("pointerdown", (e) => {
+    if (e.target.closest("button")) return;
+    const sx = e.clientX, sy = e.clientY, ox = win.offsetLeft, oy = win.offsetTop;
+    const mv = (ev) => { win.style.left = Math.max(0, ox + ev.clientX - sx) + "px"; win.style.top = Math.max(0, oy + ev.clientY - sy) + "px" };
+    const up = () => { removeEventListener("pointermove", mv); removeEventListener("pointerup", up) };
+    addEventListener("pointermove", mv); addEventListener("pointerup", up);
+  });
+  try {
+    if (app === "terminal") {
+      body.classList.add("os-term"); body.textContent = "Connecting…";
+      const box = document.createElement("div"); box.className = "os-term-box";
+      const s = await createTermSession(box); body.textContent = ""; body.appendChild(box); try { s.fit?.fit() } catch { }
+      rec.close = s.close; rec.sess = s;
+      logEvent("compute", "Terminal window opened on " + computeLabel(), { level: "info" });
+    } else if (app === "files") {
+      const draw = async (dir = "") => {
+        body.innerHTML = `<div class="os-files-bar"><button class="btn tiny" data-f="up">↑</button><span class="mono">/${esc(dir)}</span><span style="flex:1"></span><button class="btn tiny" data-f="new">New file</button><button class="btn tiny" data-f="refresh">↻</button></div><div class="os-files">Loading…</div>`;
+        const files = await computeListFiles();
+        const here = new Map();
+        for (const f of files) { if (dir && !f.path.startsWith(dir + "/")) continue; const rest = dir ? f.path.slice(dir.length + 1) : f.path; const [head, ...tail] = rest.split("/"); here.set(head, tail.length ? { dir: true } : { dir: false, size: f.size, path: f.path }) }
+        const list = body.querySelector(".os-files");
+        list.innerHTML = [...here.entries()].sort((a, b) => (b[1].dir - a[1].dir) || a[0].localeCompare(b[0])).map(([n, v]) => `<button class="os-file" data-name="${esc(n)}" data-dir="${v.dir ? 1 : 0}" data-path="${esc(v.path || "")}">${v.dir ? "📁" : "📄"} ${esc(n)}${v.dir ? "" : ` <span class="subtle">${bytes(v.size)}</span>`}</button>`).join("") || `<p class="subtle">Empty. Agents' files show up here as they write them.</p>`;
+        body.onclick = async (e) => {
+          const b = e.target.closest("button"); if (!b) return;
+          if (b.dataset.f === "up") return draw(dir.split("/").slice(0, -1).join("/"));
+          if (b.dataset.f === "refresh") return draw(dir);
+          if (b.dataset.f === "new") { const n = prompt("File name"); if (n) { await computeWriteFiles([{ path: (dir ? dir + "/" : "") + n, content: "" }]); return edit((dir ? dir + "/" : "") + n) } return }
+          if (b.dataset.dir === "1") return draw((dir ? dir + "/" : "") + b.dataset.name);
+          if (b.dataset.path) return edit(b.dataset.path);
+        };
+        const edit = async (p) => {
+          const [f] = await computeReadFiles([p]);
+          const text = f ? new TextDecoder().decode(b64ToBytes(f.b64)) : "";
+          body.innerHTML = `<div class="os-files-bar"><button class="btn tiny" data-e="back">← Files</button><span class="mono">${esc(p)}</span><span style="flex:1"></span><button class="btn tiny primary" data-e="save">Save</button><button class="btn tiny" data-e="art">As artifact</button></div><textarea class="os-editor mono" spellcheck="false"></textarea>`;
+          const ta = body.querySelector("textarea"); ta.value = text;
+          body.onclick = async (e) => {
+            const b = e.target.closest("button"); if (!b) return;
+            if (b.dataset.e === "back") return draw(p.split("/").slice(0, -1).join("/"));
+            if (b.dataset.e === "save") { await computeWriteFiles([{ path: p, content: ta.value }]); toast("Saved " + p) }
+            if (b.dataset.e === "art") { await addArtifact({ name: p.split("/").pop(), language: langFromExt(extOf(p)), content: ta.value, source: "linux-os", sessionId: currentSession().id }); toast("Saved as an artifact.") }
+          };
+        };
+      };
+      await computeEnsure(); await draw();
+    } else if (app === "system") {
+      const run = async () => { body.innerHTML = `<pre class="os-pre">Reading…</pre>`; const r = await computeExec("echo \"== $(uname -sr) on $(uname -m)\"; (cat /etc/os-release 2>/dev/null | grep PRETTY) ; uptime 2>/dev/null; echo; df -h . 2>/dev/null | tail -2; echo; free -m 2>/dev/null; echo; ps -eo pid,comm,%cpu,%mem 2>/dev/null | head -15 || ps | head -15", { timeoutSec: 30 }); body.innerHTML = `<div class="os-files-bar"><span class="subtle">${esc(computeLabel())}</span><span style="flex:1"></span><button class="btn tiny" data-s="r">↻</button></div><pre class="os-pre">${esc(r.output)}</pre>`; body.querySelector("[data-s]").onclick = run };
+      await computeEnsure(); await run();
+    } else if (app === "activity") {
+      const draw = () => { body.innerHTML = `<div class="os-feed">${state.events.filter((e) => /^(compute|browser|tool|handoff|progress|approval)$/.test(e.type)).slice(0, 60).map((e) => `<div class="os-feed-row"><span class="mono subtle">${esc(clock(e.created))}</span> <span class="pill ${e.level === "error" ? "bad" : e.level === "warn" ? "warn" : "info"}">${esc(e.type)}</span> ${esc(e.label)}</div>`).join("") || `<p class="subtle">Nothing yet. Agents' commands, files, browsing and handoffs appear here live.</p>`}</div>` };
+      draw(); const t = setInterval(draw, 1500); rec.close = () => clearInterval(t);
+    } else if (app === "browser") {
+      body.innerHTML = `<div class="os-files-bar"><input class="os-url" placeholder="https://…" style="flex:1"><button class="btn tiny primary" data-b="go">Go</button></div><img class="os-shot" alt="Agent browser">`;
+      const img = body.querySelector("img");
+      const tick = () => { if (ABROWSER.frame) img.src = "data:image/jpeg;base64," + ABROWSER.frame.data };
+      const t = setInterval(tick, 700); rec.close = () => clearInterval(t);
+      body.querySelector("[data-b]").onclick = async () => { const u = body.querySelector(".os-url").value.trim(); if (u) { try { await abAct("open", { url: /^https?:/.test(u) ? u : "https://" + u }) } catch (e) { toast(e.message) } } };
+    } else if (app === "screen") {
+      body.innerHTML = `<div class="os-files-bar"><button class="btn tiny" data-d="s">Start / refresh</button><button class="btn tiny" data-d="x">xterm</button><span class="subtle">Click the picture to click on the screen.</span></div><img class="os-shot" alt="Linux screen">`;
+      const img = body.querySelector("img");
+      const refresh = async () => { try { img.src = await desktopShot() } catch (e) { toast(e.message) } };
+      body.querySelector("[data-d=s]").onclick = refresh;
+      body.querySelector("[data-d=x]").onclick = async () => { try { await desktopAct({ action: "run_app", command: "xterm" }); await refresh() } catch (e) { toast(e.message) } };
+      img.onclick = async (e) => { const r = img.getBoundingClientRect(); try { await desktopAct({ action: "click", x: (e.clientX - r.left) / r.width * DESKTOP.size.w, y: (e.clientY - r.top) / r.height * DESKTOP.size.h }); await refresh() } catch (er) { toast(er.message) } };
+      if (DESKTOP.shot) img.src = DESKTOP.shot;
+    } else if (app === "unkernel") {
+      body.innerHTML = `<div class="os-files-bar"><span class="subtle">unkernel.dev's own desktop — a separate Linux in its own sandbox (agents cannot reach it).</span><span style="flex:1"></span><a class="xref" href="https://unkernel.dev/" target="_blank" rel="noopener noreferrer">↗ open in a tab</a></div><iframe class="os-frame" src="https://unkernel.dev/" title="unkernel.dev" allow="cross-origin-isolated; clipboard-read; clipboard-write" referrerpolicy="no-referrer"></iframe>`;
+    }
+  } catch (e) { body.innerHTML = `<div class="banner bad" style="margin:10px"><span>✗</span><div>${esc(e.message || e)}</div></div>` }
+  return rec;
+}
+function renderLinuxOS() {
+  return `<div class="grid">
+    ${hero("Linux OS", "The swarm's sandboxed workspace as a desktop — terminals, files, system, the agent's browser and screen — on whichever Linux is connected: Linux in this browser (unkernel), this computer, a cloud sandbox or a remote host.",
+      `${Object.entries(COMPUTE_KINDS).map(([k, c]) => `<button class="btn small ${COMPUTE.kind === k && computeReady() ? "primary" : ""}" data-action="compute-connect" data-kind="${k}" ${computeAvailable(k) ? "" : "disabled"} title="${esc(c.hint)}">${c.icon} ${esc(c.label)}</button>`).join("")}`)}
+    ${COMPUTE.error ? `<div class="banner bad"><span>✗</span><div>${esc(COMPUTE.error)}</div></div>` : ""}
+    <div id="osMount" class="os-mount"></div>
   </div>`;
 }
 
@@ -10627,6 +11197,9 @@ const VIEWS = [
   { id: "jev", glyph: "⚡", label: "Jev", count: () => (state.decisions || []).length || null },
   { id: "arena", glyph: "⚔", label: "Arena", count: () => state.arena?.entries.length || null },
   { id: "artifacts", glyph: "◇", label: "Artifacts", count: () => state.artifacts.length || null },
+  { id: "board", glyph: "▥", label: "Board", count: () => (currentSwarm()?.agents || []).filter((a) => a.status === "running").length || null },
+  { id: "automations", glyph: "⚙", label: "Automations", count: () => automations().filter((a) => a.enabled).length || null },
+  { id: "linuxos", glyph: "🐧", label: "Linux OS", count: () => OSUI.wins.size || null },
   { id: "terminal", glyph: "⌨", label: "Terminal", count: () => computeReady() ? 1 : null },
   { id: "desktop", glyph: "🖼", label: "Desktop", count: () => DESKTOP.ready ? 1 : null },
   { id: "browser", glyph: "🧭", label: "Browser", count: () => ABROWSER.running ? 1 : null },
@@ -10653,8 +11226,8 @@ const VIEWS = [
    the top bar, so everything is one click away and nothing is below the fold. */
 const GROUPS = [
   { id: "chat", glyph: "💬", label: "Chat", views: ["orchestrator", "chat"], hint: "Talk to the orchestrator" },
-  { id: "swarm", glyph: "⛬", label: "Swarm", views: ["swarm", "tasks", "dod", "jev", "arena"], hint: "Agents, tasks, done criteria" },
-  { id: "build", glyph: "◇", label: "Build", views: ["artifacts", "terminal", "desktop", "workflows", "workspace", "ops", "sandbox"], hint: "Artifacts, terminal, desktop, workflows" },
+  { id: "swarm", glyph: "⛬", label: "Swarm", views: ["board", "swarm", "tasks", "dod", "jev", "arena"], hint: "Agents, tasks, done criteria" },
+  { id: "build", glyph: "◇", label: "Build", views: ["artifacts", "linuxos", "terminal", "desktop", "automations", "workflows", "workspace", "ops", "sandbox"], hint: "Artifacts, terminal, desktop, workflows" },
   { id: "memory", glyph: "🧠", label: "Memory", views: ["memory", "dreams"], hint: "Long-term memory and Dreaming" },
   { id: "activity", glyph: "≡", label: "Activity", views: ["activity", "monitor", "trace", "evals", "runs"], hint: "Audit log, telemetry, evals" },
   { id: "tools", glyph: "⚒", label: "Tools", views: ["browser", "tools", "skills", "library", "bridge"], hint: "Browser, MCP, skills, CLIs" },
@@ -10785,6 +11358,7 @@ function render() {
 function afterRender(stickBottom = true) {
   dockSchedule();
   termMountAfterRender();
+  osMountAfterRender();
   if (state.view === "terminal" && computeReady() && !TERMUI.conn && !TERMUI.autoTried) { TERMUI.autoTried = true; termOpen() }
   for (const k of RUNNER.out.keys()) runnerPaint(k);
   const cs = $("#chatSearch");
@@ -10878,6 +11452,9 @@ function renderView() {
     case "studio": return renderStudio();
     case "activity": return renderActivity();
     case "terminal": return renderTerminal();
+    case "board": return renderBoardView();
+    case "linuxos": return renderLinuxOS();
+    case "automations": return renderAutomations();
     case "browser": return renderBrowserView();
     case "desktop": return renderDesktop();
     case "workflows": return renderWorkflows();
@@ -11481,6 +12058,7 @@ function renderStudio() {
           <div><label>Phone navigation bar</label><select data-skin-set="mobileNav">${["bar", "compact", "hidden"].map(d => `<option ${k.mobileNav === d ? "selected" : ""}>${d}</option>`).join("")}</select></div>
         </div>
         <label class="check" style="margin-top:14px"><input type="checkbox" data-skin-set="largeTaps" ${k.largeTaps !== false ? "checked" : ""}>Large tap targets on touch screens</label>
+        <label class="check" style="margin-top:8px"><input type="checkbox" data-skin-set="glass" ${k.glass !== false ? "checked" : ""}>Liquid glass (translucent panels, glow, dot grid)</label>
         <label class="check" style="margin-top:8px"><input type="checkbox" data-set="autoMinimizeMenu" ${state.settings.autoMinimizeMenu !== false ? "checked" : ""}>Tuck the menu away while a run is working</label>
         <button class="btn small" data-action="skin-css" style="margin-top:10px">Copy CSS tokens</button>
         <label class="check" style="margin-top:14px"><input type="checkbox" data-skin-set="autosave" ${k.autosave ? "checked" : ""}>Save the design automatically</label>
@@ -11539,7 +12117,7 @@ function applySkin(k, save = true) {
   d.dataset.theme = s.base; d.dataset.density = s.density; d.dataset.motion = s.motion;
   d.dataset.buttons = s.buttonStyle || "glass"; d.dataset.shape = s.buttonShape || "soft";
   d.dataset.wallpaper = s.wallpaper || "none"; d.dataset.texture = s.texture || "none";
-  d.dataset.mobilenav = s.mobileNav || "bar"; d.dataset.taps = s.largeTaps === false ? "normal" : "large";
+  d.dataset.mobilenav = s.mobileNav || "bar"; d.dataset.glass = s.glass === false ? "off" : "on"; d.dataset.taps = s.largeTaps === false ? "normal" : "large";
   st.setProperty("--texture-op", String((Number(s.textureOpacity) || 0) / 100));
   const dark = luma(s.bg) < .5;
   const set = (key, val) => st.setProperty(key, val);
@@ -11947,6 +12525,8 @@ function bind() {
     if (el.id === "chatInput") { state.draft = el.value; el.style.height = "auto"; el.style.height = Math.min(280, Math.max(82, el.scrollHeight)) + "px"; return }
     if (el.id === "opsSearch") { state.opsQuery = el.value; return scheduleRender(220) }
     if (d.core) { state.settings.coreMemory = { ...coreMemory(), [d.core]: el.value.slice(0, 2000) }; clearTimeout(state._coreT); state._coreT = setTimeout(() => { saveSettings(); logEvent("memory", "Core memory edited: " + d.core, { level: "info" }) }, 600); return }
+    if (el.id === "autoName") { const au = automations().find((x) => x.id === state.autoSel) || automations()[0]; if (au) { au.name = el.value; clearTimeout(state._autoT); state._autoT = setTimeout(saveSettings, 500) } return }
+    if (d.autoCfg) { const au = automations().find((x) => x.id === state.autoSel) || automations()[0], n = au?.nodes.find((x) => x.id === state.autoNode); if (n) { n.cfg[d.autoCfg] = el.type === "number" ? Number(el.value) : el.value; clearTimeout(state._autoT); state._autoT = setTimeout(saveSettings, 500) } return }
     if (el.id === "remoteTermUrl") { state.settings.remoteTermUrl = el.value.trim(); return }
     if (el.id === "remoteTermToken") { state.settings.remoteTermToken = el.value.trim(); return }
     if (el.id === "cdpUrl") { state.settings.cdpUrl = el.value.trim(); saveSettings(); return }
@@ -11972,6 +12552,7 @@ function bind() {
   app.addEventListener("change", async e => {
     const el = e.target, d = el.dataset;
     if (d.actionChange) return doAction(d.actionChange, el);
+    if (d.autoCfg) { const au = automations().find((x) => x.id === state.autoSel) || automations()[0], n = au?.nodes.find((x) => x.id === state.autoNode); if (n) { n.cfg[d.autoCfg] = el.type === "number" ? Number(el.value) : el.value; await saveSettings(); return render() } return }
     if (d.packItem) { el.checked ? PACKS.sel.add(d.packItem) : PACKS.sel.delete(d.packItem); return render() }
     if (d.evalRef) { const set = new Set(state.evalRefs || [state.settings.orchestratorModel]); el.checked ? set.add(d.evalRef) : set.delete(d.evalRef); state.evalRefs = [...set]; return }
     if (el.id === "opsMode") { state.opsFilter = el.value; return render() }
@@ -12153,6 +12734,38 @@ async function doAction(action, el) {
     case "load-models": return loadModels();
     case "or-oauth": return startOpenRouterOAuth();
     case "side-toggle": return toggleSide();
+    case "board-mode": { state.boardMode = el?.dataset.m; return render() }
+    case "board-src": { state.boardSource = el?.dataset.s; state.nbSel = null; return render() }
+    case "board-swarm": { state.boardSwarmId = el?.value; return render() }
+    case "nb-zoom": { const z = Number(el?.dataset.z); state.nbZoom = z ? clamp((state.nbZoom || 1) * z, 0.3, 2.5) : 1; if (!z) state.nbPan = { x: 0, y: 0 }; return render() }
+    case "nb-select": { state.nbSel = el?.dataset.id || null; return render() }
+    case "nb-pan": return;
+    case "agent-resume": {
+      const id = el?.dataset.id; let sw = null, a = null;
+      for (const x of state.swarms) { const f = (x.agents || []).find((y) => y.id === id); if (f) { sw = x; a = f; break } }
+      if (!a) return;
+      toast("Resuming " + (ROLES[a.role]?.label || a.role) + " on another model…");
+      await handOff(a, sw, a.error || "resumed by you", { manual: true });
+      return render();
+    }
+    case "auto-new": { const au = autoTemplate(el?.dataset.t); automations().push(au); state.autoSel = au.id; state.autoNode = null; await saveSettings(); return render() }
+    case "auto-sel": { state.autoSel = el?.dataset.id; state.autoNode = null; return render() }
+    case "auto-toggle": { const au = automations().find((x) => x.id === state.autoSel) || automations()[0]; if (au) { au.enabled = !!el?.checked; if (au.enabled) au.lastRunAt = au.lastRunAt || 0; await saveSettings(); try { if (au.enabled && window.Notification && Notification.permission === "default") Notification.requestPermission() } catch { } } return render() }
+    case "auto-add": {
+      const au = automations().find((x) => x.id === state.autoSel) || automations()[0]; if (!au) return;
+      const type = el?.dataset.type, id = type.slice(0, 1) + (au.nodes.length + 1);
+      const last = au.nodes[au.nodes.length - 1];
+      au.nodes.push({ id, type, x: (last?.x || 40) + 260, y: last?.y || 120, cfg: { ...AUTO_NODE_TYPES[type].cfg } });
+      if (last && last.type !== "output" && last.type !== "condition") au.edges.push({ from: last.id, to: id });
+      state.autoNode = id; await saveSettings(); return render();
+    }
+    case "auto-run": { const au = automations().find((x) => x.id === state.autoSel) || automations()[0]; if (au) runAutomation(au, "manual"); return }
+    case "auto-del": { const au = automations().find((x) => x.id === state.autoSel) || automations()[0]; if (au && confirm("Delete " + au.name + "?")) { state.settings.automations = automations().filter((x) => x.id !== au.id); state.autoSel = null; await saveSettings() } return render() }
+    case "auto-link": { state.autoLink = { from: el?.dataset.id, branch: el?.dataset.branch || null }; return render() }
+    case "auto-link-cancel": { state.autoLink = null; return render() }
+    case "auto-node-del": { const au = automations().find((x) => x.id === state.autoSel) || automations()[0]; if (au && state.autoNode) { au.nodes = au.nodes.filter((x) => x.id !== state.autoNode); au.edges = au.edges.filter((x) => x.from !== state.autoNode && x.to !== state.autoNode); state.autoNode = null; await saveSettings() } return render() }
+    case "vault-add": { const n = ($("#vaultName")?.value || "").trim().replace(/[^a-zA-Z0-9_.-]/g, "_"), v = $("#vaultValue")?.value || ""; if (!n || !v) return toast("Give the secret a name and a value."); state.settings.vault = [...(state.settings.vault || []).filter((x) => x.name !== n), { name: n, value: v }]; await saveSettings(); toast("Saved {{vault:" + n + "}}."); return render() }
+    case "vault-del": { state.settings.vault = (state.settings.vault || []).filter((_, i) => i !== Number(el?.dataset.i)); await saveSettings(); return render() }
     case "compute-connect": {
       const kind = el?.dataset.kind;
       state.settings._remoteForm = kind === "remote"; state.settings._cloudUnlock = false;
@@ -13003,6 +13616,7 @@ async function boot() {
   }, 20000);
 
   startDreamLoop();
+  startAutomations();
   await logEvent("boot", APP + " " + APP_VERSION + " ready", { level: "info", storage: DB.fallback ? "localStorage" : "IndexedDB" });
   console.log(`%c${APP} ${APP_VERSION}`, "font-weight:700", "— orchestrator + swarm harness ready.");
 }
@@ -13012,7 +13626,7 @@ else boot();
 
 /* Exposed for debugging from the console and for the self-test harness. */
 window.SWARM = {
-  state, RUN, render, DB, selfTest, THEME_PALETTES, themeSkin, COMPUTE, TERMUI, DESKTOP, ABROWSER, computeConnect, computeExec, computeWriteFiles, computeReadFiles, computeListFiles, computeTool, desktopSetup, desktopShot, desktopAct, abStart, abAct, abStop, handOff, saveProgress, markInterrupted, splitToolImage, imageMessage, isFreeRef, freeCandidates, VIEWS, GROUPS, pulse, auditRows, auditCsv, logEvent, saveMemory, recallMemories, memoryPromptFor, extractMemories, coreMemoryBlock, dreamOnce, runWorkflow, WORKFLOWS, WF, runEvals, parseEvalCases, SKILL_PACKS, browsePack, importFromPack, gotoRef, md, doAction, currentSession, applySkin, compressHistory, boardFromText, localWorkspaceScan, computeRisk, modelCapabilitiesText, auditAndRevise, importRunFile, MCP, mcpConnect, mcpCallTool, mcpToolSchemas, orchestratorTools, domainAllowed, judgePanel, requestPreview, diagnostics, artifactTool, recordSources, msgView, ratingBoard, promptLib, extractMath,
+  state, RUN, render, DB, selfTest, THEME_PALETTES, themeSkin, OSUI, osOpen, createTermSession, kanbanDrop, boardScene, pipelineScene, runAutomation, automations, autoTemplate, vaultResolve, fillTemplate, COMPUTE, TERMUI, DESKTOP, ABROWSER, computeConnect, computeExec, computeWriteFiles, computeReadFiles, computeListFiles, computeTool, desktopSetup, desktopShot, desktopAct, abStart, abAct, abStop, handOff, saveProgress, markInterrupted, splitToolImage, imageMessage, isFreeRef, freeCandidates, VIEWS, GROUPS, pulse, auditRows, auditCsv, logEvent, saveMemory, recallMemories, memoryPromptFor, extractMemories, coreMemoryBlock, dreamOnce, runWorkflow, WORKFLOWS, WF, runEvals, parseEvalCases, SKILL_PACKS, browsePack, importFromPack, gotoRef, md, doAction, currentSession, applySkin, compressHistory, boardFromText, localWorkspaceScan, computeRisk, modelCapabilitiesText, auditAndRevise, importRunFile, MCP, mcpConnect, mcpCallTool, mcpToolSchemas, orchestratorTools, domainAllowed, judgePanel, requestPreview, diagnostics, artifactTool, recordSources, msgView, ratingBoard, promptLib, extractMath,
   callModel, callOR, runAgent, runOrchestrator, dispatchTool,
   TOOL_SCHEMAS, AGENT_TOOLS, ROLES, BLUEPRINTS, OPS,
   PROVIDERS, PROVIDER_IDS, parseRef, makeRef, providerReady, providerBlocker, configuredProviders,
