@@ -1118,6 +1118,58 @@ test("multiplayer: windows in a room lend each other models; WebRTC pairs anothe
   await page.evaluate(() => { SWARM.mpLeave(); Object.assign(SWARM.state.settings, { mpShare: "off", mpRoom: "", mpShareBoard: false, mpAutoAllow: false }); });
 });
 
+test("no key, no server: AI Horde jobs, Chrome built-in AI and WebLLM answer through the normal model call", async (t) => {
+  if (skip) return t.skip(skip);
+  // AI Horde: an async job, polled until a volunteer worker finishes it.
+  const hordeSeen = { submit: null, polls: 0, apikey: null };
+  await page.route("https://aihorde.net/api/v2/generate/text/async", async (r) => { hordeSeen.submit = JSON.parse(r.request().postData()); hordeSeen.apikey = r.request().headers().apikey; await r.fulfill({ status: 202, contentType: "application/json", headers: { "Access-Control-Allow-Origin": "*" }, body: JSON.stringify({ id: "job-1", kudos: 10 }) }); });
+  await page.route("https://aihorde.net/api/v2/generate/text/status/job-1", (r) => { hordeSeen.polls++; const done = hordeSeen.polls >= 2; return r.fulfill({ status: 200, contentType: "application/json", headers: { "Access-Control-Allow-Origin": "*" }, body: JSON.stringify(done ? { done: true, is_possible: true, faulted: false, generations: [{ text: "HORDE ANSWER<|im_end|>junk", model: "koboldcpp/test-7b", worker_name: "w1" }] } : { done: false, is_possible: true, faulted: false, wait_time: 1, queue_position: 0 }) }); });
+  const h = await page.evaluate(async () => { SWARM.RUN.abort = null; SWARM.HORDE.pollMs = 50; const o = await SWARM.callModel([{ role: "system", content: "Be brief." }, { role: "user", content: "hello horde" }], { ref: "aihorde:auto", stream: false, allowFallback: false }); return { content: o.content, model: o.model, cost: o.cost, free: SWARM.isFreeRef("aihorde:auto"), inFree: SWARM.freeCandidates().includes("aihorde:auto") }; });
+  assert.deepEqual(h, { content: "HORDE ANSWER", model: "koboldcpp/test-7b", cost: 0, free: true, inFree: true });
+  assert.equal(hordeSeen.apikey, "0000000000");
+  assert.match(hordeSeen.submit.prompt, /<\|im_start\|>system\nBe brief\.<\|im_end\|>\n<\|im_start\|>user\nhello horde<\|im_end\|>\n<\|im_start\|>assistant\n$/);
+  assert.deepEqual(hordeSeen.submit.models, []);
+  assert.ok(hordeSeen.polls >= 2);
+  await page.unroute("https://aihorde.net/api/v2/generate/text/async");
+  await page.unroute("https://aihorde.net/api/v2/generate/text/status/job-1");
+  // Chrome's Prompt API (stubbed: headless Chromium ships without Gemini Nano).
+  const c = await page.evaluate(async () => {
+    const seen = {};
+    globalThis.LanguageModel = {
+      availability: async () => "available",
+      create: async (o) => { seen.initial = o.initialPrompts; return { promptStreaming: (text) => new ReadableStream({ start(ctl) { ctl.enqueue("NANO "); ctl.enqueue("heard: " + text); ctl.close(); } }), destroy() { seen.destroyed = true; } }; }
+    };
+    await SWARM.chromeAiProbe();
+    const deltas = [];
+    const o = await SWARM.callModel([{ role: "system", content: "sys" }, { role: "user", content: "first" }, { role: "assistant", content: "ok" }, { role: "user", content: "second" }], { ref: "chrome_ai:gemini-nano", stream: true, allowFallback: false, onDelta: (d) => deltas.push(d) });
+    const ready = SWARM.providerReady("chrome_ai"), first = SWARM.freeCandidates()[0];
+    delete globalThis.LanguageModel; await SWARM.chromeAiProbe();
+    return { content: o.content, deltas, initial: seen.initial, destroyed: seen.destroyed, ready, first, after: SWARM.providerReady("chrome_ai") };
+  });
+  assert.equal(c.content, "NANO heard: second");
+  assert.deepEqual(c.deltas, ["NANO ", "heard: second"]);
+  assert.deepEqual(c.initial, [{ role: "system", content: "sys" }, { role: "user", content: "first" }, { role: "assistant", content: "ok" }]);
+  assert.equal(c.destroyed, true); assert.equal(c.ready, true); assert.equal(c.after, false);
+  assert.ok(/^ollama:|^chrome_ai:/.test(c.first));
+  // WebLLM (stubbed engine: no WebGPU in CI). Calls queue on the single engine.
+  const w = await page.evaluate(async () => {
+    const W = SWARM.WEBLLM, keep = { load: W.load, hasGpu: W.hasGpu }, log = [];
+    W.hasGpu = () => true;
+    W.load = async () => ({ CreateMLCEngine: async (model, o) => { o.initProgressCallback({ text: "Loading 50%", progress: 0.5 }); log.push("load " + model); return { chat: { completions: { create: async (req) => { log.push("gen " + req.messages.at(-1).content); return (async function* () { yield { choices: [{ delta: { content: "<think>hm</think> WEB" } }] }; await new Promise((r) => setTimeout(r, 30)); yield { choices: [{ delta: { content: "LLM " + req.messages.at(-1).content } }] }; yield { choices: [], usage: { prompt_tokens: 3, completion_tokens: 2, total_tokens: 5 } }; })(); } } } }; } });
+    SWARM.state.settings.webllmEnabled = true;
+    try {
+      const ref = "webllm:Qwen3.5-2B-q4f16_1-MLC";
+      const [a, b] = await Promise.all([SWARM.callModel([{ role: "user", content: "A" }], { ref, stream: true, allowFallback: false }), SWARM.callModel([{ role: "user", content: "B" }], { ref, stream: true, allowFallback: false })]);
+      return { a: a.content, b: b.content, log, tokens: a.usage.total_tokens, inFree: SWARM.freeCandidates().includes(ref) };
+    } finally { Object.assign(W, keep, { engine: null, model: "", status: "idle" }); SWARM.state.settings.webllmEnabled = false; }
+  });
+  assert.deepEqual(w, { a: "WEBLLM A", b: "WEBLLM B", log: ["load Qwen3.5-2B-q4f16_1-MLC", "gen A", "gen B"], tokens: 5, inFree: true });
+  // The Free AI view lists all of them.
+  await page.evaluate(() => { SWARM.state.layout = "advanced"; SWARM.state.view = "free"; SWARM.render(); });
+  const text = await page.locator(".stage").innerText();
+  assert.match(text, /No key, no server/); assert.match(text, /AI Horde/); assert.match(text, /WebLLM/); assert.match(text, /Chrome built-in AI/);
+});
+
 test("Free AI view renders and screenshots cleanly", async (t) => {
   if (skip) return t.skip(skip);
   await page.evaluate(() => { SWARM.state.layout = "advanced"; SWARM.state.view = "free"; SWARM.render(); });

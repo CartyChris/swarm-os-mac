@@ -794,7 +794,7 @@ export const DEFAULT_ALLOWED_HOSTS = [
   "api.together.xyz", "api.cerebras.ai", "api.fireworks.ai",
   "api.typesafe.ai",
   // free tiers and no-key providers
-  "gen.pollinations.ai", "oai.endpoints.kepler.ai.cloud.ovh.net", "api.llm7.io", "api.sambanova.ai",
+  "gen.pollinations.ai", "oai.endpoints.kepler.ai.cloud.ovh.net", "api.llm7.io", "aihorde.net", "api.sambanova.ai",
   "integrate.api.nvidia.com", "api.siliconflow.com", "api.cohere.com", "router.huggingface.co",
   "models.github.ai", "api.kilo.ai",
   "api.tavily.com", "api.exa.ai", "api.firecrawl.dev", "google.serper.dev",
@@ -3209,6 +3209,7 @@ const DEFAULT_SETTINGS = {
   traceEnabled: true,
   autoMinimizeMenu: true,
   countFreeTiers: true, useKeyless: true,
+  webllmEnabled: false, webllmModel: "Qwen3.5-2B-q4f16_1-MLC",
   mpShare: "off", mpShareCli: false, mpShareBoard: false, mpAutoAllow: false, mpPerHour: 30, mpRoom: "", mpName: "", mpUseInFree: true,
   computeApproval: "local", autoCompute: true, computeTools: true, sandboxMinutes: 30, autoResume: true,
   browserMode: "headless", browserAllowLocal: false, cdpUrl: "", remoteTermUrl: "", remoteTermToken: "", linuxWisp: "", linuxMemory: "",
@@ -3612,6 +3613,25 @@ const PROVIDERS = {
     freeTier: true, freeModels: ["glm-4.7-flash", "glm-4.5-flash", "glm-4-flash"], fallbackModels: ["glm-4.7-flash", "glm-4.5-flash"],
     freeNote: "The Flash models are free with no published token cap."
   },
+  /* No key and no server: on the device, in the tab, or on volunteer GPUs.
+     See MODELS WITH NO KEY AND NO SERVER. */
+  chrome_ai: {
+    label: "Chrome built-in AI (on device)", short: "NANO", wire: "chromeai", cors: "none",
+    auth: "none", keyless: true, free: true, fallbackModels: ["gemini-nano"],
+    note: "Gemini Nano through Chrome's Prompt API. Runs on this device, offline, with no account."
+  },
+  webllm: {
+    label: "WebLLM (in this browser)", short: "WLLM", wire: "webllm", cors: "none",
+    auth: "none", keyless: true, free: true,
+    fallbackModels: ["Qwen3.5-2B-q4f16_1-MLC", "Qwen3-4B-q4f16_1-MLC", "Llama-3.2-3B-Instruct-q4f16_1-MLC", "Phi-3.5-mini-instruct-q4f16_1-MLC", "Qwen3.5-0.8B-q4f16_1-MLC"],
+    note: "Open models running in this tab on WebGPU. Turn it on in Free AI; the first load downloads the model once."
+  },
+  aihorde: {
+    label: "AI Horde (no key)", short: "HRD", wire: "horde", cors: "direct",
+    base: "https://aihorde.net/api/v2", auth: "none", keyless: true, free: true, fallbackModels: ["auto"],
+    keyUrl: "https://aihorde.net/register",
+    note: "Volunteer GPUs with the documented anonymous key. No quota, but waits grow when the queue is busy. A free key only buys priority."
+  },
   /* Models other people in your multiplayer room lend you. The call runs on
      their machine; see MULTIPLAYER. Refs look like "peer:<id>/<their ref>". */
   peer: {
@@ -3662,6 +3682,8 @@ function bridgeHasCredential(pid) {
 function providerReady(pid) {
   const p = providerCfg(pid);
   if (p.wire === "peer") return mpPeerModels().length > 0;
+  if (p.wire === "chromeai") return CHROMEAI.status === "available";
+  if (p.wire === "webllm") return !!state.settings.webllmEnabled && WEBLLM.hasGpu();
   if (p.wire === "cli") return state.bridge.connected && !!state.bridge.allowCli && (state.bridge.clis || []).some(c => c.id === p.cli && c.installed);
   if (p.wire === "preset") return (state.settings.presets || []).some(x => providerReady(parseRef(x.base).provider));
   // A local runtime is ready only when the bridge actually found it running,
@@ -3702,6 +3724,9 @@ function freeCandidates() {
     const listed = (state.modelsByProvider[l.provider] || []).map(m => m.id);
     (listed.length ? listed : l.models || []).filter(id => !/embed/i.test(id)).forEach(id => add(makeRef(l.provider, id)));
   }
+  // On this device, no key: Chrome's built-in model, and WebLLM if you turned it on.
+  if (providerReady("chrome_ai")) add("chrome_ai:gemini-nano");
+  if (providerReady("webllm")) add(makeRef("webllm", state.settings.webllmModel || providerCfg("webllm").fallbackModels[0]));
   // Free tiers you hold a key for (Mistral, Groq, Cerebras, Gemini Flash, GitHub Models, …).
   if (state.settings.countFreeTiers !== false) for (const pid of FREE_TIER_ORDER) {
     const p = providerCfg(pid);
@@ -3717,7 +3742,10 @@ function freeCandidates() {
   // Free models people in your multiplayer room lend you.
   if (state.settings.mpUseInFree !== false) mpPeerModels().filter(m => m.free).forEach(m => add(m.pref));
   // No account at all: last resort, rate-limited, shared with the world.
-  if (state.settings.useKeyless !== false) for (const pid of ["pollinations", "ovhcloud", "llm7"]) (providerCfg(pid).fallbackModels || []).slice(0, 2).forEach(id => add(makeRef(pid, id)));
+  if (state.settings.useKeyless !== false) {
+    for (const pid of ["pollinations", "ovhcloud", "llm7"]) (providerCfg(pid).fallbackModels || []).slice(0, 2).forEach(id => add(makeRef(pid, id)));
+    add("aihorde:auto");   // slowest, so last
+  }
   return out;
 }
 const FREE_TIER_ORDER = ["mistral", "groq", "cerebras", "google", "github_models", "sambanova", "nvidia", "siliconflow", "glm_flash", "kilo", "cohere", "huggingface"];
@@ -4215,6 +4243,9 @@ async function callOne(pid, model, messages, opt) {
   const s = state.settings, p = providerCfg(pid);
   if (p.wire === "cli") return callCliAgent(pid, model, messages, opt);
   if (p.wire === "peer") return callPeer(model, messages, opt);
+  if (p.wire === "chromeai") return callChromeAI(model, messages, opt);
+  if (p.wire === "webllm") return callWebLLM(model, messages, opt);
+  if (p.wire === "horde") return callHorde(model, messages, opt);
   const wantStream = !!opt.stream && s.stream;
   const body = p.wire === "anthropic"
     ? buildAnthropicBody(pid, model, messages, { ...opt, stream: wantStream })
@@ -6326,6 +6357,8 @@ function renderFree() {
       : !b.connected ? `<div class="banner warn"><span>⚠</span><div>The bridge is not connected, so local servers cannot be detected. ${NATIVE ? "It is built into this app — try Rescan." : "Open Bridge &amp; CLIs to start it."}</div></div>` : ""}
     ${s.freeMode && !cands.length ? `<div class="banner warn"><span>⚠</span><div>Free mode is on but no free model is reachable, so every call will be refused. Start a local server below, or add a free OpenRouter key.</div></div>` : ""}
 
+    ${renderNoKeyPanel()}
+
     <div class="panel">
       <div class="panel-title"><div><h3>Local model servers — unlimited</h3><p>Probed at their default ports. Nothing is installed or started for you.</p></div></div>
       <table class="data"><thead><tr><th>Runtime</th><th>Status</th><th>Models</th><th></th></tr></thead><tbody>
@@ -6438,6 +6471,27 @@ function renderLibrary() {
   </div>`;
 }
 
+/* Coding CLIs join the swarm's workspace through the bridge's MCP server. */
+function mcpCommands(withToken) {
+  const url = (state.settings.bridgeUrl || "http://127.0.0.1:8787").replace(/\/+$/, "") + "/mcp";
+  const tok = withToken ? state.settings.bridgeToken || "<token>" : "<pairing token>";
+  return {
+    claude: `claude mcp add --transport http swarm-os ${url} --header "Authorization: Bearer ${tok}"`,
+    codex: `export SWARM_OS_TOKEN=${tok}\ncodex mcp add swarm-os --url ${url} --bearer-token-env-var SWARM_OS_TOKEN`,
+    gemini: `gemini mcp add --transport http swarm-os ${url} --header "Authorization: Bearer ${tok}"`,
+    json: JSON.stringify({ mcpServers: { "swarm-os": { type: "http", url, headers: { Authorization: "Bearer " + tok } } } }, null, 2)
+  };
+}
+function renderMcpPanel() {
+  const c = mcpCommands(false), b = state.bridge, notes = state.cliProgress || [];
+  return `<div class="panel">
+      <div class="panel-title"><div><h3>Connect your coding CLIs (MCP)</h3><p>Claude Code, Codex, Gemini CLI, Cursor and any MCP client can use the swarm's workspace${b.allowTerminal ? " (shell and files in " + esc(b.terminalRoot || "") + ")" : ""}${b.allowBrowser ? ", the agent browser" : ""} and the shared progress log — so work moves between your CLIs and SWARM OS agents without getting lost.</p></div></div>
+      ${[["Claude Code", "claude"], ["Codex", "codex"], ["Gemini CLI", "gemini"], ["Any MCP client (JSON)", "json"]].map(([l, k]) => `<div style="margin-bottom:10px"><div class="spread"><b>${l}</b><button class="btn tiny" data-action="mcp-copy" data-k="${k}">Copy with token</button></div><pre class="mono" style="white-space:pre-wrap;margin:4px 0 0">${esc(c[k])}</pre></div>`).join("")}
+      <div class="spread" style="margin-top:6px"><b>Shared progress log</b><button class="btn tiny" data-action="mcp-progress">Refresh</button></div>
+      ${notes.length ? `<table class="data"><tbody>${notes.slice(0, 12).map((n) => `<tr><td class="nowrap">${esc(fmtTime(n.at))}</td><td><b>${esc(n.agent)}</b> <span class="pill">${esc(n.source)}</span><div class="subtle">${esc(n.task)}</div></td><td><div>${esc(n.done.slice(0, 160))}</div><div class="subtle">next: ${esc(n.next.slice(0, 140))}</div></td></tr>`).join("")}</tbody></table>` : `<p class="subtle">No notes yet. Agents and CLIs add them with save_progress / swarm_save_progress.</p>`}
+    </div>`;
+}
+async function loadCliProgress() { try { const r = await fetch((state.settings.bridgeUrl || "").replace(/\/+$/, "") + "/v1/progress?limit=30", { headers: bridgeHeaders() }); const j = await r.json(); state.cliProgress = j.notes || [] } catch { state.cliProgress = state.cliProgress || [] } }
 function renderBridge() {
   const b = state.bridge;
   const clis = b.clis || [];
@@ -6505,6 +6559,8 @@ function renderBridge() {
         ${(b.localServers || []).length ? `<div class="banner" style="margin-top:12px"><span>◆</span><div><b>Local model servers detected:</b> ${(b.localServers || []).map(l => esc(l.name) + " (" + esc(l.url) + ")").join(", ")}. Nothing was started — these were already running.</div></div>` : ""}
       ` : `<div class="empty">Connect the bridge to see what is on this machine.</div>`}
     </div>
+
+    ${b.connected ? renderMcpPanel() : ""}
 
     <div class="panel">
       <div class="panel-title"><div><h3>Why this exists</h3><p>Measured, not assumed — these hosts were probed from a real browser.</p></div></div>
@@ -7846,6 +7902,7 @@ function saveProgress(a, ctx = {}) {
   const sw = ctx.swarm || currentSwarm();
   const note = { id: uid("prog"), at: ts(), agent: ctx.label || "orchestrator", agentId: ctx.who?.agentId, done: String(a.done || "").slice(0, 2000), next: String(a.next || "").slice(0, 2000), notes: String(a.notes || "").slice(0, 2000) };
   if (sw) { sw.progress = [...(sw.progress || []), note].slice(-60); saveSwarm(sw).catch(() => { }) }
+  if (state.bridge.connected) bridgePost("/v1/progress", { agent: note.agent, task: (ctx.task || sw?.objective || "").slice(0, 400), done: note.done, next: note.next, source: "app" }).catch(() => { });
   logEvent("progress", note.agent + ": " + note.done.slice(0, 80) + " → next: " + note.next.slice(0, 60), { level: "info", detail: note, refs: { agent: note.agentId, swarm: sw?.id } });
   return { ok: true, saved: note.id, note: "Checkpoint saved. If you stop, the next agent starts from it." };
 }
@@ -8774,6 +8831,196 @@ function renderRoomBoard() {
         ${lanes[l.id].map((a) => `<div class="kb-card st-${STATUS_CLASS(a.status)}"><div class="spread"><b class="nowrap">${esc(a.icon)} ${esc(a.label)}</b><span class="pill">${esc(a.status)}</span></div><p class="subtle nowrap">${esc(a.task)}</p><p class="subtle mono nowrap">${esc(a.model)} · ${fmtMs(a.ms)}</p>${a.tail ? `<p class="subtle" style="white-space:pre-wrap;max-height:60px;overflow:hidden">${esc(a.tail)}</p>` : ""}</div>`).join("") || `<div class="kb-empty">—</div>`}</div>`).join("")}</div></section>`;
   }).join("");
 }
+
+/* ============================================================================
+   MODELS WITH NO KEY AND NO SERVER — so a single agent or a whole free swarm
+   works out of the box:
+   - Chrome's built-in AI (Gemini Nano through the Prompt API): on the device,
+     offline, no account.
+   - WebLLM: open models (Qwen, Llama, Phi) running in this tab on WebGPU.
+     Opt-in, because the first use downloads one to two gigabytes.
+   - AI Horde: volunteer GPUs, reached with its documented anonymous key. Slow
+     when the queue is busy, but it has no quota.
+   ========================================================================== */
+const msgText = (c) => typeof c === "string" ? c : Array.isArray(c) ? c.map((x) => x.type === "text" ? x.text : x.type === "image_url" ? "[image]" : "").join("\n") : c == null ? "" : JSON.stringify(c);
+/* Chat history any text-only model can take: tool turns become plain text. */
+function plainMessages(messages) {
+  const out = [];
+  for (const m of messages) {
+    if (m.role === "tool") { out.push({ role: "user", content: "Result of the " + (m.name || "tool") + " call:\n" + msgText(m.content).slice(0, 12000) }); continue }
+    let content = msgText(m.content);
+    if (m.role === "assistant" && m.tool_calls?.length) content = (content ? content + "\n" : "") + m.tool_calls.map((t) => "[called " + t.function?.name + "]").join(" ");
+    const role = m.role === "system" ? "system" : m.role === "assistant" ? "assistant" : "user";
+    const prev = out[out.length - 1];
+    if (prev && prev.role === role && role !== "system") prev.content += "\n\n" + content; else out.push({ role, content });
+  }
+  return out;
+}
+function noKeyResult(pid, model, content, started, usage) {
+  const out = { content, reasoning: "", toolCalls: [], usage: usage || { prompt_tokens: 0, completion_tokens: Math.ceil(content.length / 4), total_tokens: Math.ceil(content.length / 4) }, model, provider: pid, ref: makeRef(pid, model), ms: Math.round(performance.now() - started), cost: 0 };
+  recordUsage(pid, model, out.usage, out.ms);
+  return out;
+}
+
+/* ------------------------------------------------ Chrome built-in AI */
+const CHROMEAI = { status: "unknown", downloading: 0 };
+async function chromeAiProbe() {
+  const LM = globalThis.LanguageModel;
+  if (!LM || typeof LM.availability !== "function") { CHROMEAI.status = "unsupported"; return CHROMEAI.status }
+  try { CHROMEAI.status = await LM.availability() } catch { CHROMEAI.status = "unavailable" }
+  return CHROMEAI.status;
+}
+async function chromeAiEnable() {
+  const LM = globalThis.LanguageModel;
+  if (!LM) throw new Error("This browser has no built-in AI. It needs a recent desktop Chrome on a capable machine.");
+  // Creating a session starts the one-time model download; it must come from a click.
+  const s = await LM.create({ monitor: (m) => m.addEventListener("downloadprogress", (e) => { CHROMEAI.downloading = e.loaded; scheduleRender(0) }) });
+  s.destroy?.();
+  await chromeAiProbe();
+  return CHROMEAI.status;
+}
+async function callChromeAI(model, messages, opt = {}) {
+  const LM = globalThis.LanguageModel, started = performance.now();
+  if (!LM) throw new Error("Chrome built-in AI is not available in this browser.");
+  const msgs = plainMessages(messages);
+  const last = msgs.pop() || { role: "user", content: "" };
+  const sys = msgs.filter((m) => m.role === "system").map((m) => m.content).join("\n\n");
+  const initialPrompts = [...(sys ? [{ role: "system", content: sys }] : []), ...msgs.filter((m) => m.role !== "system")];
+  const signal = anySignal([RUN.abort && RUN.abort.signal, opt.signal]);
+  const span = startSpan("model", "chrome_ai · " + model, { provider: "chrome_ai", model, who: opt.who });
+  let session;
+  try {
+    session = await LM.create({ initialPrompts, signal });
+    let full = "";
+    const stream = session.promptStreaming(last.role === "user" ? last.content : last.content + "\n\nContinue.", { signal });
+    for await (const chunk of stream) {
+      const c = String(chunk);
+      const delta = c.startsWith(full) && full ? c.slice(full.length) : c;   // older Chrome sent the whole text so far
+      full = c.startsWith(full) && full ? c : full + c;
+      if (delta && opt.onDelta) opt.onDelta(delta, full, "content");
+    }
+    endSpan(span, { ok: true });
+    return noKeyResult("chrome_ai", model, full, started);
+  } catch (e) {
+    endSpan(span, { ok: false, error: String(e.message || e) });
+    if (signal.aborted) throw new Error("Stopped by user");
+    throw new Error("Chrome built-in AI: " + String(e.message || e));
+  } finally { try { session?.destroy?.() } catch { } }
+}
+
+/* --------------------------------------------------------------- WebLLM */
+const WEBLLM = {
+  version: "0.2.89", engine: null, model: "", status: "idle", progress: "", queue: Promise.resolve(),
+  hasGpu: () => !!navigator.gpu,
+  load: () => import(/* webpackIgnore: true */ "https://cdn.jsdelivr.net/npm/@mlc-ai/web-llm@" + WEBLLM.version + "/lib/index.js")
+};
+async function webllmEngine(model) {
+  if (WEBLLM.engine && WEBLLM.model === model) return WEBLLM.engine;
+  if (!WEBLLM.hasGpu()) throw new Error("WebLLM needs WebGPU (desktop Chrome, Edge or Safari 26+).");
+  WEBLLM.status = "loading"; WEBLLM.progress = "Fetching WebLLM…"; scheduleRender(0);
+  try {
+    const lib = await WEBLLM.load();
+    const onProgress = (r) => { WEBLLM.progress = r.text || Math.round((r.progress || 0) * 100) + "%"; scheduleRender(400) };
+    if (WEBLLM.engine && WEBLLM.engine.reload) { await WEBLLM.engine.reload(model); }
+    else WEBLLM.engine = await lib.CreateMLCEngine(model, { initProgressCallback: onProgress });
+    WEBLLM.model = model; WEBLLM.status = "ready"; WEBLLM.progress = "";
+    logEvent("models", "WebLLM loaded " + model + " in this browser", { level: "info" });
+    return WEBLLM.engine;
+  } catch (e) { WEBLLM.status = "error"; WEBLLM.progress = String(e.message || e); throw e }
+  finally { scheduleRender(0) }
+}
+function callWebLLM(model, messages, opt = {}) {
+  // One engine, one generation at a time: agents queue for it.
+  const run = WEBLLM.queue.then(() => webllmGenerate(model, messages, opt));
+  WEBLLM.queue = run.catch(() => { });
+  return run;
+}
+async function webllmGenerate(model, messages, opt) {
+  const started = performance.now(), engine = await webllmEngine(model);
+  const span = startSpan("model", "webllm · " + model, { provider: "webllm", model, who: opt.who });
+  const signal = anySignal([RUN.abort && RUN.abort.signal, opt.signal]);
+  try {
+    const req = { messages: plainMessages(messages), stream: true, stream_options: { include_usage: true }, max_tokens: Math.min(Number(opt.maxTokens) || 2048, 4096) };
+    if (opt.temperature != null) req.temperature = opt.temperature;
+    const chunks = await engine.chat.completions.create(req);
+    let full = "", usage = null;
+    for await (const ch of chunks) {
+      if (signal.aborted) { try { engine.interruptGenerate?.() } catch { } throw new Error("Stopped by user") }
+      const d = ch.choices?.[0]?.delta?.content || "";
+      if (d) { full += d; opt.onDelta && opt.onDelta(d, full, "content") }
+      if (ch.usage) usage = ch.usage;
+    }
+    full = full.replace(/^<think>[\s\S]*?<\/think>\s*/, "");
+    endSpan(span, { ok: true, tokens: usage?.total_tokens || 0 });
+    return noKeyResult("webllm", model, full, started, usage);
+  } catch (e) { endSpan(span, { ok: false, error: String(e.message || e) }); throw e }
+}
+
+/* ------------------------------------------------------------- AI Horde */
+const HORDE = { pollMs: 2500, anonKey: "0000000000", agent: "swarm-os:" + APP_VERSION + ":https://github.com/CartyChris/swarm-os-mac" };
+function hordePrompt(messages) {
+  return plainMessages(messages).map((m) => "<|im_start|>" + m.role + "\n" + m.content + "<|im_end|>\n").join("") + "<|im_start|>assistant\n";
+}
+async function callHorde(model, messages, opt = {}) {
+  const started = performance.now(), base = providerBase("aihorde");
+  const headers = { "Content-Type": "application/json", apikey: providerKey("aihorde") || HORDE.anonKey, "Client-Agent": HORDE.agent };
+  const signal = anySignal([RUN.abort && RUN.abort.signal, opt.signal]);
+  const span = startSpan("model", "aihorde · " + model, { provider: "aihorde", model, who: opt.who });
+  const body = {
+    prompt: hordePrompt(messages),
+    params: { max_length: clamp(Number(opt.maxTokens) || 400, 16, 512), max_context_length: 4096, temperature: opt.temperature ?? 0.7, stop_sequence: ["<|im_end|>", "<|im_start|>"] },
+    models: model && model !== "auto" ? [model] : [], trusted_workers: false
+  };
+  let id = null;
+  try {
+    const r = await routedFetch("aihorde", base + "/generate/text/async", { method: "POST", headers, body: JSON.stringify(body), signal });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok || !j.id) throw new Error("AI Horde " + r.status + ": " + (j.message || "the job was not accepted"));
+    id = j.id;
+    const deadline = Date.now() + Math.max(300, Number(state.settings.timeoutSec) || 240) * 1000;
+    while (Date.now() < deadline) {
+      await sleep(HORDE.pollMs);
+      if (signal.aborted) throw new Error("Stopped by user");
+      const s = await (await routedFetch("aihorde", base + "/generate/text/status/" + id, { headers: { "Client-Agent": HORDE.agent }, signal })).json();
+      if (s.faulted) throw new Error("AI Horde: the job failed on the worker.");
+      if (s.is_possible === false) throw new Error("AI Horde: no volunteer worker can run " + (model === "auto" ? "this request" : model) + " right now.");
+      if (s.done && s.generations?.length) {
+        const g = s.generations[0], text = String(g.text || "").replace(/<\|im_(end|start)\|>[\s\S]*$/, "").trim();
+        id = null;
+        if (opt.onDelta && text) opt.onDelta(text, text, "content");
+        endSpan(span, { ok: true });
+        return noKeyResult("aihorde", g.model || model, text, started);
+      }
+    }
+    throw new Error("AI Horde did not finish within the time limit (the queue is busy).");
+  } catch (e) {
+    endSpan(span, { ok: false, error: String(e.message || e) });
+    if (signal.aborted && !/Stopped/.test(e.message)) throw new Error("Stopped by user");
+    throw e;
+  } finally {
+    if (id) routedFetch("aihorde", base + "/generate/text/status/" + id, { method: "DELETE", headers: { "Client-Agent": HORDE.agent } }).catch(() => { });
+  }
+}
+
+/* ------------------------------------------------------- Free AI panel */
+function renderNoKeyPanel() {
+  const s = state.settings, gpu = WEBLLM.hasGpu();
+  const ca = CHROMEAI.status, caLabel = { available: "ready", downloadable: "can download", downloading: "downloading…", unavailable: "not on this device", unsupported: "not in this browser", unknown: "checking…" }[ca] || ca;
+  return `<div class="panel">
+    <div class="panel-title"><div><h3>No key, no server</h3><p>Models that work the moment the app opens. In-browser models run on your own machine, so they are unlimited; AI Horde is shared volunteer hardware.</p></div></div>
+    <table class="data"><thead><tr><th>Route</th><th>Status</th><th>Models</th><th></th></tr></thead><tbody>
+      <tr><td><b>Chrome built-in AI</b><div class="subtle">Gemini Nano, on this device</div></td><td><span class="pill ${ca === "available" ? "ok" : ca === "downloadable" || ca === "downloading" ? "warn" : ""}">${esc(caLabel)}</span></td><td class="mono">gemini-nano</td>
+        <td>${ca === "downloadable" ? `<button class="btn tiny" data-action="chromeai-enable">Download (one time)</button>` : ca === "available" ? useFreeBtn("chrome_ai:gemini-nano") : ""}</td></tr>
+      <tr><td><b>WebLLM</b><div class="subtle">open models in this tab, on WebGPU</div></td><td><span class="pill ${WEBLLM.status === "ready" ? "ok" : WEBLLM.status === "error" ? "bad" : ""}">${!gpu ? "no WebGPU here" : WEBLLM.status === "loading" ? "loading" : WEBLLM.status === "ready" ? "ready" : s.webllmEnabled ? "on" : "off"}</span>${WEBLLM.progress ? `<div class="subtle">${esc(WEBLLM.progress.slice(0, 120))}</div>` : ""}</td>
+        <td><select data-set="webllmModel" ${gpu ? "" : "disabled"}>${providerCfg("webllm").fallbackModels.map((m) => `<option ${m === (s.webllmModel || "") ? "selected" : ""}>${esc(m)}</option>`).join("")}</select></td>
+        <td>${gpu ? `<button class="btn tiny" data-action="webllm-enable">${s.webllmEnabled ? (WEBLLM.status === "ready" ? "Loaded" : "Load now") : "Download &amp; enable"}</button> ${s.webllmEnabled ? useFreeBtn("webllm:" + (s.webllmModel || providerCfg("webllm").fallbackModels[0])) : ""}` : ""}</td></tr>
+      <tr><td><b>AI Horde</b><div class="subtle">volunteer GPUs · anonymous key</div></td><td><span class="pill ${s.useKeyless !== false ? "ok" : ""}">${s.useKeyless !== false ? "on" : "off"}</span></td><td class="mono">auto (any worker)</td><td>${useFreeBtn("aihorde:auto")}</td></tr>
+      ${["pollinations", "ovhcloud", "llm7"].map((pid) => `<tr><td><b>${esc(providerCfg(pid).label)}</b></td><td><span class="pill ${s.useKeyless !== false ? "ok" : ""}">${s.useKeyless !== false ? "on" : "off"}</span></td><td class="mono">${esc((providerCfg(pid).fallbackModels || []).slice(0, 3).join(", "))}</td><td>${useFreeBtn(pid + ":" + providerCfg(pid).fallbackModels[0])}</td></tr>`).join("")}
+    </tbody></table>
+    <label class="check"><input type="checkbox" data-set="useKeyless" ${s.useKeyless !== false ? "checked" : ""}> Let free mode fall back to the shared no-key services (Pollinations, OVHcloud, LLM7, AI Horde)</label>
+  </div>`;
+}
+const useFreeBtn = (ref) => `<button class="btn tiny" data-action="free-use" data-ref="${esc(ref)}">Use for every slot</button>`;
 
 /* ============================================================== AUDIT VIEW */
 /* <details> you opened stay open through live re-renders. */
@@ -13283,6 +13530,10 @@ async function doAction(action, el) {
     case "board-mode": { state.boardMode = el?.dataset.m; return render() }
     case "board-src": { state.boardSource = el?.dataset.s; state.nbSel = null; return render() }
     case "board-swarm": { state.boardSwarmId = el?.value; return render() }
+    case "chromeai-enable": { try { toast("Downloading Chrome's on-device model…"); await chromeAiEnable(); toast("Chrome built-in AI: " + CHROMEAI.status) } catch (e) { toast(e.message) } return render() }
+    case "webllm-enable": { state.settings.webllmEnabled = true; state.settings.webllmModel = state.settings.webllmModel || providerCfg("webllm").fallbackModels[0]; await saveSettings(); render(); try { await webllmEngine(state.settings.webllmModel); toast("WebLLM ready: " + state.settings.webllmModel) } catch (e) { toast("WebLLM: " + e.message) } return render() }
+    case "mcp-copy": { const t = mcpCommands(true)[el?.dataset.k] || ""; try { await navigator.clipboard.writeText(t); toast("Copied — it contains your pairing token, so keep it private.") } catch { toast("Copy failed; select the text instead.") } return }
+    case "mcp-progress": { await loadCliProgress(); return render() }
     case "mp-join": { const r = mpJoin($("#mpRoom")?.value || state.settings.mpRoom || "lobby"); state.settings.mpRoom = r; await saveSettings(); toast("In room " + r); return render() }
     case "mp-leave": { mpLeave(); state.settings.mpRoom = ""; await saveSettings(); return render() }
     case "mp-invite": { try { MP.lastCode = await mpCreateInvite(); toast("Invite ready — send the code, then paste their answer.") } catch (e) { toast(e.message) } return render() }
@@ -14173,6 +14424,7 @@ async function boot() {
   startDreamLoop();
   startAutomations();
   if (state.settings.mpRoom) mpJoin(state.settings.mpRoom);
+  chromeAiProbe().then((st) => { if (st === "available") scheduleRender(0) });
   addEventListener("pagehide", () => { if (MP.room || MP.rtc.size) mpBroadcast({ t: "bye" }) });
   await logEvent("boot", APP + " " + APP_VERSION + " ready", { level: "info", storage: DB.fallback ? "localStorage" : "IndexedDB" });
   console.log(`%c${APP} ${APP_VERSION}`, "font-weight:700", "— orchestrator + swarm harness ready.");
@@ -14183,6 +14435,7 @@ else boot();
 
 /* Exposed for debugging from the console and for the self-test harness. */
 window.SWARM = {
+  CHROMEAI, chromeAiProbe, WEBLLM, callWebLLM, HORDE, callHorde, hordePrompt, plainMessages,
   MP, mpJoin, mpLeave, mpSay, mpHeartbeat, mpBoardSnapshot, mpBroadcast, callPeer, mpCreateInvite, mpAnswerInvite, mpFinishInvite, mpSharedModels, mpPeerModels, mpEncode, mpDecode,
   state, RUN, render, DB, selfTest, THEME_PALETTES, themeSkin, OSUI, osOpen, createTermSession, kanbanDrop, boardScene, pipelineScene, runAutomation, automations, autoTemplate, vaultResolve, fillTemplate, COMPUTE, TERMUI, DESKTOP, ABROWSER, computeConnect, computeExec, computeWriteFiles, computeReadFiles, computeListFiles, computeTool, desktopSetup, desktopShot, desktopAct, abStart, abAct, abStop, handOff, saveProgress, markInterrupted, splitToolImage, imageMessage, isFreeRef, freeCandidates, VIEWS, GROUPS, pulse, auditRows, auditCsv, logEvent, saveMemory, recallMemories, memoryPromptFor, extractMemories, coreMemoryBlock, dreamOnce, runWorkflow, WORKFLOWS, WF, runEvals, parseEvalCases, SKILL_PACKS, browsePack, importFromPack, gotoRef, md, doAction, currentSession, applySkin, compressHistory, boardFromText, localWorkspaceScan, computeRisk, modelCapabilitiesText, auditAndRevise, importRunFile, MCP, mcpConnect, mcpCallTool, mcpToolSchemas, orchestratorTools, domainAllowed, judgePanel, requestPreview, diagnostics, artifactTool, recordSources, msgView, ratingBoard, promptLib, extractMath,
   callModel, callOR, runAgent, runOrchestrator, dispatchTool,

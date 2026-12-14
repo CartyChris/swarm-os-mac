@@ -79,7 +79,7 @@ export const DEFAULT_ALLOWED_HOSTS = [
   "api.together.xyz", "api.cerebras.ai", "api.fireworks.ai",
   "api.typesafe.ai",
   // free tiers and no-key providers
-  "gen.pollinations.ai", "oai.endpoints.kepler.ai.cloud.ovh.net", "api.llm7.io", "api.sambanova.ai",
+  "gen.pollinations.ai", "oai.endpoints.kepler.ai.cloud.ovh.net", "api.llm7.io", "aihorde.net", "api.sambanova.ai",
   "integrate.api.nvidia.com", "api.siliconflow.com", "api.cohere.com", "router.huggingface.co",
   "models.github.ai", "api.kilo.ai",
   "api.tavily.com", "api.exa.ai", "api.firecrawl.dev", "google.serper.dev",
