@@ -282,7 +282,14 @@ def main():
     a = ap.parse_args()
     if len(a.token) < 16: sys.exit('pfterm: a token of at least 16 characters is required (--token or PFTERM_TOKEN)')
     os.makedirs(a.root, exist_ok=True)
-    srv = ThreadingHTTPServer((a.host, a.port), Handler)
+    class Server(ThreadingHTTPServer):
+        # HTTPServer.server_bind() does a reverse-DNS getfqdn() before listening; on macOS that can stall
+        # for 30 s+, so the terminal looks dead. pfterm binds a known address and never needs its FQDN.
+        def server_bind(self):
+            import socketserver
+            socketserver.TCPServer.server_bind(self)
+            self.server_name, self.server_port = str(self.server_address[0]), self.server_address[1]
+    srv = Server((a.host, a.port), Handler)
     srv.daemon_threads = True
     srv.token, srv.root, srv.verbose = a.token, os.path.realpath(a.root), a.verbose
     threading.Thread(target=reaper, daemon=True).start()

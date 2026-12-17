@@ -566,11 +566,15 @@ export async function launchChrome({ executable, headless = true, profileDir, wi
     "--window-size=" + width + "," + height, ...extraArgs, "about:blank"];
   if (headless) args.unshift("--headless=new");
   if (process.platform === "linux" && process.getuid && process.getuid() === 0) args.unshift("--no-sandbox");
-  const proc = spawn(executable, args, { stdio: ["ignore", "ignore", "pipe"] });
-  let err = "";
-  proc.stderr.on("data", (d) => { if (err.length < 4000) err += d.toString(); });
+  // stderr goes to a file, not a pipe: Chrome's helpers (crashpad on macOS) outlive it and would hold a
+  // pipe open, keeping this process alive after the browser is gone.
+  const errFile = path.join(profileDir, "chrome-stderr.log");
+  const errFd = fs.openSync(errFile, "w");
+  let proc;
+  try { proc = spawn(executable, args, { stdio: ["ignore", "ignore", errFd] }); } finally { fs.closeSync(errFd); }
+  const errTail = () => { try { return fs.readFileSync(errFile, "utf8").trim().split("\n").slice(-2).join(" ").slice(0, 300); } catch { return ""; } };
   for (let i = 0; i < 200; i++) {
-    if (proc.exitCode !== null) throw new Error("The browser exited at start: " + err.trim().split("\n").slice(-2).join(" ").slice(0, 300));
+    if (proc.exitCode !== null) throw new Error("The browser exited at start: " + errTail());
     try {
       const [port, p] = fs.readFileSync(portFile, "utf8").trim().split("\n");
       if (port && p) return { proc, wsUrl: "ws://127.0.0.1:" + port.trim() + p.trim() };

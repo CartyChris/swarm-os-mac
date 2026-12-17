@@ -1281,8 +1281,9 @@ test("board, automations and the Linux OS desktop: Kanban lanes, node graph, a b
   await page.evaluate(() => SWARM.render());
   assert.equal(await page.locator("#osMount .os-window").count(), 2, "windows survive a re-render");
   // Liquid Glass is on by default and really makes panels translucent with a blur.
-  const glass = await page.evaluate(() => { const w = document.querySelector(".os-window"); const cs = getComputedStyle(w); return { on: document.documentElement.dataset.glass, blur: cs.backdropFilter || cs.webkitBackdropFilter } });
-  assert.equal(glass.on, "on"); assert.match(glass.blur, /blur/);
+  // (Unless the OS asks for reduced transparency, as some CI Macs do: then the blur is rightly off.)
+  const glass = await page.evaluate(() => { const w = document.querySelector(".os-window"); const cs = getComputedStyle(w); return { on: document.documentElement.dataset.glass, blur: cs.backdropFilter || cs.webkitBackdropFilter, reduced: matchMedia("(prefers-reduced-transparency: reduce)").matches } });
+  assert.equal(glass.on, "on"); assert.match(glass.blur, glass.reduced ? /^none$/ : /blur/);
   await page.screenshot({ path: path.join(outDir, "linux-os.png") });
   await page.setViewportSize({ width: 390, height: 844 });
   await page.evaluate(() => SWARM.render());

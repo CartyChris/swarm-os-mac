@@ -5,6 +5,7 @@
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -135,4 +136,19 @@ test("stopping while pfterm is still starting leaves no pfterm behind", async ()
   await new Promise((r2) => setTimeout(r2, 500));
   const left = spawnSync("pgrep", ["-f", "pfterm.py.*" + root.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")], { encoding: "utf8" }).stdout.trim();
   assert.equal(left, "", "a pfterm survived the stop: " + left + " (start said " + JSON.stringify(r) + ")");
+});
+
+test("pfterm answers at once even when reverse DNS stalls (macOS getfqdn)", async () => {
+  const { spawn } = await import("node:child_process");
+  const net = await import("node:net");
+  const port = await new Promise((r) => { const s = net.createServer().listen(0, "127.0.0.1", () => { const p = s.address().port; s.close(() => r(p)); }); });
+  const script = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "bridge", "pfterm.py");
+  // Patch getfqdn to stall for 20 s, then run pfterm as __main__.
+  const boot = "import socket,time,runpy,sys; socket.getfqdn=lambda *a,**k:(time.sleep(20),'x')[1]; sys.argv=[sys.argv[1]]+sys.argv[2:]; runpy.run_path(sys.argv[0], run_name='__main__')";
+  const proc = spawn("python3", ["-c", boot, script, "--host", "127.0.0.1", "--port", String(port), "--root", root], { env: { ...process.env, PFTERM_TOKEN: "x".repeat(24) }, stdio: "ignore" });
+  try {
+    const t0 = Date.now(); let ok = false;
+    while (Date.now() - t0 < 5000 && !ok) { ok = await fetch(`http://127.0.0.1:${port}/health`, { signal: AbortSignal.timeout(500) }).then((r) => r.ok).catch(() => false); if (!ok) await new Promise((r) => setTimeout(r, 100)); }
+    assert.ok(ok, "pfterm did not answer within 5 s while getfqdn stalled");
+  } finally { proc.kill("SIGKILL"); }
 });

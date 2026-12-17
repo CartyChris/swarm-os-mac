@@ -1291,11 +1291,15 @@ export async function launchChrome({ executable, headless = true, profileDir, wi
     "--window-size=" + width + "," + height, ...extraArgs, "about:blank"];
   if (headless) args.unshift("--headless=new");
   if (process.platform === "linux" && process.getuid && process.getuid() === 0) args.unshift("--no-sandbox");
-  const proc = spawn(executable, args, { stdio: ["ignore", "ignore", "pipe"] });
-  let err = "";
-  proc.stderr.on("data", (d) => { if (err.length < 4000) err += d.toString(); });
+  // stderr goes to a file, not a pipe: Chrome's helpers (crashpad on macOS) outlive it and would hold a
+  // pipe open, keeping this process alive after the browser is gone.
+  const errFile = path.join(profileDir, "chrome-stderr.log");
+  const errFd = fs.openSync(errFile, "w");
+  let proc;
+  try { proc = spawn(executable, args, { stdio: ["ignore", "ignore", errFd] }); } finally { fs.closeSync(errFd); }
+  const errTail = () => { try { return fs.readFileSync(errFile, "utf8").trim().split("\n").slice(-2).join(" ").slice(0, 300); } catch { return ""; } };
   for (let i = 0; i < 200; i++) {
-    if (proc.exitCode !== null) throw new Error("The browser exited at start: " + err.trim().split("\n").slice(-2).join(" ").slice(0, 300));
+    if (proc.exitCode !== null) throw new Error("The browser exited at start: " + errTail());
     try {
       const [port, p] = fs.readFileSync(portFile, "utf8").trim().split("\n");
       if (port && p) return { proc, wsUrl: "ws://127.0.0.1:" + port.trim() + p.trim() };
@@ -2722,7 +2726,14 @@ def main():
     a = ap.parse_args()
     if len(a.token) < 16: sys.exit('pfterm: a token of at least 16 characters is required (--token or PFTERM_TOKEN)')
     os.makedirs(a.root, exist_ok=True)
-    srv = ThreadingHTTPServer((a.host, a.port), Handler)
+    class Server(ThreadingHTTPServer):
+        # HTTPServer.server_bind() does a reverse-DNS getfqdn() before listening; on macOS that can stall
+        # for 30 s+, so the terminal looks dead. pfterm binds a known address and never needs its FQDN.
+        def server_bind(self):
+            import socketserver
+            socketserver.TCPServer.server_bind(self)
+            self.server_name, self.server_port = str(self.server_address[0]), self.server_address[1]
+    srv = Server((a.host, a.port), Handler)
     srv.daemon_threads = True
     srv.token, srv.root, srv.verbose = a.token, os.path.realpath(a.root), a.verbose
     threading.Thread(target=reaper, daemon=True).start()
