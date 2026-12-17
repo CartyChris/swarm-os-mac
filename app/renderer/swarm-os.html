@@ -14193,8 +14193,8 @@ function selfTest() {
   check("Every provider entry is well-formed", () => {
     for (const [id, p] of Object.entries(PROVIDERS)) {
       if (!p.label || !p.wire) return id + " is missing label or wire";
-      if (!["openai", "anthropic", "cli", "jev", "preset"].includes(p.wire)) return id + " has an unknown wire: " + p.wire;
-      if (!["cli", "preset"].includes(p.wire) && id !== "custom" && !p.base) return id + " has no base URL";
+      if (!["openai", "anthropic", "cli", "jev", "preset", "peer", "chromeai", "webllm", "horde"].includes(p.wire)) return id + " has an unknown wire: " + p.wire;
+      if (!["cli", "preset", "peer", "chromeai", "webllm"].includes(p.wire) && id !== "custom" && !p.base) return id + " has no base URL";
       if (p.wire === "cli" && !p.cli) return id + " has no cli binary name";
       if (p.sharesKeyWith && !PROVIDERS[p.sharesKeyWith]) return id + " shares a key with a provider that does not exist";
     }
@@ -14509,6 +14509,35 @@ function selfTest() {
     const prev = state.keys.openrouter; state.keys.openrouter = "sk-or-secret-value";
     const out = exportWorkspace(false); state.keys.openrouter = prev;
     return out.includes("sk-or-secret-value") ? "the key leaked into the export" : true;
+  });
+
+  check("Automation templates start with a trigger and fill {{input}} / {{nodes.ID}}", () => {
+    for (const k of ["price", "brief", "tests", "blank"]) { const au = autoTemplate(k); if (!au.nodes.some((x) => x.type === "trigger")) return k + " has no trigger"; if (au.edges.some((e) => !au.nodes.some((x) => x.id === e.from) || !au.nodes.some((x) => x.id === e.to))) return k + " has a dangling edge" }
+    const out = fillTemplate("a {{input}} b {{nodes.x}} c {{nodes.missing}}", { input: "IN", out: { x: "X" } });
+    return /^a IN b X c/.test(out) ? true : "template filled as: " + out;
+  });
+  check("Vault values are substituted, and an unknown name fails loudly", () => {
+    const keep = state.settings.vault; state.settings.vault = [{ name: "pw", value: "s3cret" }];
+    try {
+      const r = vaultResolve("type {{vault:PW}}"); if (r.text !== "type s3cret" || !r.used) return "substitution failed";
+      try { vaultResolve("{{vault:nope}}"); return "an unknown vault name was accepted" } catch { return true }
+    } finally { state.settings.vault = keep }
+  });
+  check("Multiplayer lends nothing unless sharing is turned on", () => {
+    const keep = state.settings.mpShare; state.settings.mpShare = "off";
+    try { return mpSharedModels().length === 0 ? true : "models were offered with sharing off" } finally { state.settings.mpShare = keep }
+  });
+  check("Routing: fixed strategy and peer refs are recognised", () => {
+    if (!["s1", "heuristic", "cascade", "fixed"].every((k) => ROUTE_STRATEGIES[k])) return "a strategy is missing";
+    return parseRef("peer:p123/ollama:llama3").provider === "peer" ? true : "peer refs do not parse";
+  });
+  check("AI Horde prompt is ChatML and ends on the assistant turn", () => {
+    const p = hordePrompt([{ role: "system", content: "S" }, { role: "user", content: "U" }]);
+    return p.startsWith("<|im_start|>system\nS<|im_end|>") && p.endsWith("<|im_start|>assistant\n") ? true : "bad prompt: " + p.slice(0, 80);
+  });
+  check("Board graph links handoffs to the agent they resume", () => {
+    const sc = boardScene({ id: "st", agents: [{ id: "a1", role: "coder", status: "failed" }, { id: "a2", role: "coder", status: "done", resumeOf: "a1" }] });
+    return sc.edges.some((e) => e.from === "a1" && e.to === "a2" && e.kind === "handoff") ? true : "handoff edge missing";
   });
 
   const pass = results.filter(r => r.pass).length;

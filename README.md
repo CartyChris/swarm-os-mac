@@ -101,6 +101,36 @@ brew install ollama && ollama serve & ollama pull qwen2.5-coder:7b
 
 On a phone, sign in with OpenRouter and turn free mode on.
 
+### Linux workspace, browser and computer use for agents
+
+Agents get a real Linux to work in, the same one you can watch:
+
+| Linux | Where it runs | Needs |
+|---|---|---|
+| **This computer** | Your Mac or PC, through the bridge (`bridge/pfterm.py`) | Mac app menu → *Allow Terminal* (off by default) |
+| **Cloud sandbox** | A Vercel Sandbox microVM (`api/sandbox.js`), workspace `/vercel/sandbox/project` | The web app on Vercel and `SWARM_SANDBOX_CODE` (or `SWARM_BRIDGE_TOKEN`) set there |
+| **Linux in this browser** | [unkernel](https://unkernel.dev), a real kernel in WebAssembly | Chrome or Edge 137+ (JSPI) |
+| **Remote host** | Any machine running `pfterm.py` | Its URL and token |
+
+- **Tools.** `run_command`, `write_files` and `read_files` work on whichever Linux is connected. `computer` starts an X11 desktop (Xvfb) and lets agents take screenshots, click and type. `browser` drives Chromium over CDP, live or headless, and returns numbered page elements; private and loopback addresses are blocked.
+- **Linux OS view.** A desktop with a dock: Terminal (xterm), Files, System, Agent activity, the agent's Browser, the Screen, and unkernel.dev's own desktop. On a phone each window fills the screen.
+- **Never lose work.** Agents save progress notes as they go. When one hits a usage limit, another model picks up from its notes and partial output, and the handoff is drawn on the board. Notes are also written to `~/.swarm-os/progress.jsonl`, where coding CLIs read them through MCP.
+
+### Swarm board and automations
+
+- **Board.** Watch the swarm as a **Kanban** (Working, Needs you, Review, Done, Stopped) whose cards move by themselves, or as an **n8n-style node graph** of who spawned whom, every handoff and every artifact. Drag a stopped card back to Working to resume it.
+- **Automations.** Node workflows in the manner of n8n and Nod: Trigger → Agent / Command / Web page / Condition → Output, run on demand, at startup or on a schedule. Conditions branch true/false, and each node's output is the next one's `{{input}}`.
+
+### Routing, multiplayer and MCP
+
+- **Router.** Four strategies: **S1** (a small model grades each task), **heuristic**, **cascade** (start cheap and escalate when an answer fails, is too short or refuses) and **fixed**. With free mode on, the tiers are a ladder of free models ordered by strength. A chart shows how much work each tier took.
+- **Multiplayer rooms.** Windows on one machine (BroadcastChannel) or different machines (WebRTC, paired by swapping two codes, no server) lend each other models, including local models and CLI agents if the lender allows it. The call runs on the lender's machine with the lender's keys; keys never cross the wire. Lending is off by default, each borrower needs approval, and there is an hourly cap.
+- **MCP server.** The bridge serves `/mcp` (streamable HTTP, bearer token), so Claude Code, Codex and Gemini CLI can read and write the shared progress log, run commands, edit files and use the agent browser. **Bridge & CLIs** shows the exact `mcp add` command for each.
+
+### No key, no server
+
+Besides local servers and OpenRouter's free models, three routes need no key at all: **Chrome's built-in AI** (Gemini Nano), **WebLLM** (a small model downloaded once and run on your GPU in the tab; opt-in) and **AI Horde** (a volunteer network, anonymous key; slow). Reverse-engineered "free" endpoints whose terms forbid this use are deliberately left out.
+
 ### From Agent-OS Forge 5 and RTBT Forge
 
 - **MCP tool servers** (streamable HTTP). Their tools join the orchestrator's and every agent's toolset. Calls need your approval unless you mark the server trusted. There is a tool scratchpad for calling tools by hand.
@@ -157,6 +187,10 @@ To use it:
 
 The cloud bridge only speaks https, only to allow-listed hosts, and refuses loopback and private addresses. Extend the list with `SWARM_ALLOW_HOSTS=host1,host2`. It cannot run CLIs or reach model servers on your computer; that is what the Mac app is for.
 
+### Cloud sandbox (optional)
+
+`api/sandbox.js` gives the web app a Linux machine: a [Vercel Sandbox](https://vercel.com/docs/vercel-sandbox) running `pfterm.py`. Set `SWARM_SANDBOX_CODE` (8+ characters; `SWARM_BRIDGE_TOKEN` is used if it is not set), open **Terminal → Cloud sandbox** and enter the code once. It is checked server-side, then a signed, HttpOnly cookie stands in for 12 hours. Requests must come from the site itself, wrong codes are rate limited, and only sandboxes the route created can be touched. Sandboxes stop after 5–45 minutes (your choice) and are billed to the Vercel team.
+
 Without the cloud bridge, the web app still works fully with browser-reachable providers (OpenRouter, Anthropic, OpenAI, Gemini, Groq, Mistral, xAI, Together, DeepSeek, Moonshot), using keys stored in that browser.
 
 ## Security model
@@ -171,7 +205,7 @@ Without the cloud bridge, the web app still works fully with browser-reachable p
 ```sh
 npm ci
 npm start                 # the Mac app from source
-npm test                  # bridge + cloud bridge unit tests, embedded-bridge sync check
+npm test                  # bridge, cloud bridge, terminal, browser, MCP and sandbox tests; sync checks
 npm run test:e2e          # Chromium end to end: fake Ollama and MCP servers, live artifacts, chat features
 npm run test:cdn          # KaTeX, Pyodide, Mermaid, React previews (needs internet; runs in CI)
 npm run test:electron     # the real Electron app, headless: pairs natively, selfTest() must pass
@@ -185,6 +219,8 @@ app/main/            Electron main process and preload
 app/renderer/        the SWARM OS harness (single HTML file) + web-app manifest, service worker, icons
 bridge/              the local bridge: proxy, credential discovery, CLI agents, Continue, local servers
 api/bridge.js        the cloud bridge (Vercel function)
+api/sandbox.js       the cloud Linux sandbox (Vercel function + Vercel Sandbox)
+bridge/pfterm.py     PTY + file server for any Linux (local, cloud, remote)
 scripts/             web build, icon renderer, embedded-bridge sync
 test/                node:test suites and the Electron smoke runner
 ```
