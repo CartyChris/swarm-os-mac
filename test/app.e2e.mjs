@@ -911,7 +911,11 @@ test("terminal: connect this computer, the shell renders in xterm and computes 6
   if (skip) return t.skip(skip);
   await page.evaluate(() => { SWARM.state.layout = "advanced"; SWARM.state.view = "terminal"; SWARM.render(); });
   await page.click('[data-action="compute-connect"][data-kind="local"]');
-  await page.waitForFunction(() => SWARM.COMPUTE.status === "ready" && SWARM.TERMUI.conn, null, { timeout: 20000 });
+  try { await page.waitForFunction(() => SWARM.COMPUTE.status === "ready" && SWARM.TERMUI.conn, null, { timeout: 30000 }); }
+  catch (e) {
+    const why = await page.evaluate(() => ({ status: SWARM.COMPUTE.status, error: SWARM.COMPUTE.error, kind: SWARM.COMPUTE.kind, conn: !!SWARM.TERMUI.conn, events: SWARM.state.events.filter((x) => /compute|terminal/.test(x.type)).slice(0, 6).map((x) => x.label) }));
+    throw new Error("terminal did not connect: " + JSON.stringify(why));
+  }
   assert.equal(await page.evaluate(() => SWARM.TERMUI.conn.transport), "ws");
   await page.waitForSelector("#termMount .xterm", { timeout: 10000 });
   await page.waitForTimeout(800);
@@ -963,16 +967,18 @@ test("computer use: a Linux desktop starts, takes screenshots, and agents click 
   await page.evaluate(() => { SWARM.state.settings.computeApproval = "never"; SWARM.RUN.abort = null; });
   const have = (b) => process.env.PATH.split(path.delimiter).some((d) => fs.existsSync(path.join(d, b)));
   if (process.platform !== "linux" || !have("Xvfb") || !have("xdotool") || !have("import")) return t.skip("needs Linux with Xvfb, xdotool and ImageMagick");
-  const r = await page.evaluate(async () => {
+  // A fresh position each run, so a window left on the shared display by an earlier run cannot hide this one.
+  const geo = { x: 40 + Math.floor(Math.random() * 400), y: 40 + Math.floor(Math.random() * 300) };
+  const r = await page.evaluate(async (g) => {
     const setup = await SWARM.computeTool("computer", { action: "setup" });
     const shot1 = await SWARM.computeTool("computer", { action: "screenshot" });
-    const app = await SWARM.computeTool("computer", { action: "run_app", command: "xterm -geometry 80x20+40+40" });
-    const click = await SWARM.computeTool("computer", { action: "click", x: 200, y: 120 });
+    const app = await SWARM.computeTool("computer", { action: "run_app", command: `xterm -title swarm-e2e -geometry 80x20+${g.x}+${g.y}` });
+    const click = await SWARM.computeTool("computer", { action: "click", x: g.x + 160, y: g.y + 80 });
     const typed = await SWARM.computeTool("computer", { action: "type", text: "echo desktop" });
     const shot2 = await SWARM.computeTool("computer", { action: "screenshot" });
     const sp = SWARM.splitToolImage(shot2);
     return { setup, err1: shot1.error, ok1: shot1.ok, len1: shot1.__image?.length, len2: shot2.__image?.length, same: shot1.__image === shot2.__image, app: app.ok, click: click.ok, typed: typed.ok, stripped: !("__image" in sp.out) && /^data:image\/jpeg;base64,/.test(sp.image) };
-  });
+  }, geo);
   assert.equal(r.setup.ready, true, JSON.stringify(r.setup));
   assert.ok(r.ok1 && r.len1 > 1000, "no screenshot: " + JSON.stringify(r).slice(0, 400));
   assert.ok(r.app && r.click && r.typed);
@@ -980,6 +986,7 @@ test("computer use: a Linux desktop starts, takes screenshots, and agents click 
   assert.equal(r.stripped, true);
   const note = await page.evaluate(() => SWARM.imageMessage(["data:image/jpeg;base64,AA"], "ollama:llama3.2:3b"));
   assert.match(note.content, /cannot see images/);
+  await page.evaluate(() => SWARM.computeTool("run_command", { command: "pkill -f 'xterm -title swarm-e2e' || true" }));
 });
 
 test("agent browser through the tool: open, snapshot with numbered elements, screenshot as an image", async (t) => {

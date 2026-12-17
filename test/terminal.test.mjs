@@ -4,6 +4,7 @@
  */
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -124,4 +125,14 @@ test("stop ends pfterm", async () => {
   assert.deepEqual(await (await call(on, "/v1/terminal", { op: "stop" })).json(), { ok: true, stopped: true });
   await new Promise((r) => setTimeout(r, 300));
   await assert.rejects(fetch(term.url + "/health", { signal: AbortSignal.timeout(1500) }));
+});
+
+test("stopping while pfterm is still starting leaves no pfterm behind", async () => {
+  // No delay: the stop arrives while start is still probing Python / picking a port, before pfterm exists.
+  const starting = call(on, "/v1/terminal", { op: "start" });
+  await call(on, "/v1/terminal", { op: "stop" });
+  const r = await (await starting).json();
+  await new Promise((r2) => setTimeout(r2, 500));
+  const left = spawnSync("pgrep", ["-f", "pfterm.py.*" + root.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")], { encoding: "utf8" }).stdout.trim();
+  assert.equal(left, "", "a pfterm survived the stop: " + left + " (start said " + JSON.stringify(r) + ")");
 });

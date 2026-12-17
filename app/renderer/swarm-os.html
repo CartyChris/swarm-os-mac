@@ -1466,8 +1466,12 @@ export async function startBridge(opts = {}) {
     }
     return null;
   }
+  let TERM_STARTING = null;   // a pfterm that has not answered /health yet
+  let TERM_GEN = 0;           // bumped by every stop: a start begun before it must not survive it
   async function terminalStart() {
     if (TERM && TERM.proc.exitCode === null) return TERM;
+    const gen = TERM_GEN;
+    const stale = () => gen !== TERM_GEN;
     if (process.platform === "win32") throw new Error("The terminal needs a Unix pty (macOS or Linux). On Windows, use WSL or the in-browser Linux.");
     const py = pythonFor();
     if (!py) throw new Error("python3 (3.8 or newer) was not found. On a Mac run: xcode-select --install   (or: brew install python). Or use the in-browser Linux, which needs nothing installed.");
@@ -1481,23 +1485,31 @@ export async function startBridge(opts = {}) {
     fs.mkdirSync(TERMINAL_ROOT, { recursive: true });
     const port = await freePort();
     const token = crypto.randomBytes(24).toString("base64url");
+    if (stale()) throw new Error("pfterm was stopped while starting.");
     const proc = spawn(py, [script, "--host", "127.0.0.1", "--port", String(port), "--root", TERMINAL_ROOT],
       { env: Object.assign({}, env, { PFTERM_TOKEN: token }), stdio: ["ignore", "ignore", "pipe"] });
+    TERM_STARTING = proc;
     let err = "";
     proc.stderr.on("data", (d) => { if (err.length < 4000) err += d.toString(); });
     const url = "http://127.0.0.1:" + port;
-    for (let i = 0; i < 80; i++) {
-      if (proc.exitCode !== null) throw new Error("pfterm exited: " + (err.trim().split("\n").pop() || "code " + proc.exitCode));
-      try { const r = await fetch(url + "/health", { signal: AbortSignal.timeout(800) }); if (r.ok) break; } catch { /* starting */ }
-      await sleep(100);
-      if (i === 79) { try { proc.kill("SIGKILL"); } catch { /* gone */ } throw new Error("pfterm did not answer on " + url + " within 8 s."); }
-    }
+    try {
+      for (let i = 0; i < 80; i++) {
+        if (proc.killed || stale()) { try { proc.kill("SIGKILL"); } catch { /* gone */ } throw new Error("pfterm was stopped while starting."); }
+        if (proc.exitCode !== null) throw new Error("pfterm exited: " + (err.trim().split("\n").pop() || "code " + proc.exitCode));
+        try { const r = await fetch(url + "/health", { signal: AbortSignal.timeout(800) }); if (r.ok) break; } catch { /* starting */ }
+        await sleep(100);
+        if (i === 79) { try { proc.kill("SIGKILL"); } catch { /* gone */ } throw new Error("pfterm did not answer on " + url + " within 8 s."); }
+      }
+    } finally { if (TERM_STARTING === proc) TERM_STARTING = null; }
+    if (proc.killed || proc.exitCode !== null || stale()) { try { proc.kill("SIGKILL"); } catch { /* gone */ } throw new Error("pfterm was stopped while starting."); }
     TERM = { proc, port, token, url, root: TERMINAL_ROOT, python: py, started: new Date().toISOString() };
     proc.on("exit", () => { if (TERM && TERM.proc === proc) TERM = null; });
     log("  Terminal      :  pfterm on " + url + " (root " + TERMINAL_ROOT + ")");
     return TERM;
   }
   function terminalStop() {
+    TERM_GEN++;
+    if (TERM_STARTING) { try { TERM_STARTING.kill("SIGKILL"); } catch { /* gone */ } TERM_STARTING = null; }
     if (!TERM) return false;
     try { TERM.proc.kill("SIGTERM"); } catch { /* gone */ }
     TERM = null;
@@ -1540,7 +1552,7 @@ export async function startBridge(opts = {}) {
       const exited = new Promise((resolve) => proc.once("exit", resolve));
       try { proc.kill("SIGTERM"); } catch { /* gone */ }
       const t = setTimeout(() => { try { proc.kill("SIGKILL"); } catch { /* gone */ } }, 5000);
-      await exited; clearTimeout(t);
+      await Promise.race([exited, sleep(7000)]); clearTimeout(t);
     }
     return true;
   }
@@ -7460,9 +7472,10 @@ function computeAvailable(kind) {
 function computeLabel() { return COMPUTE.kind ? COMPUTE_KINDS[COMPUTE.kind].label + (COMPUTE.info?.where ? " · " + COMPUTE.info.where : "") : "none" }
 
 async function computeConnect(kind, opts = {}) {
-  if (COMPUTE.status === "connecting") return;
+  // A connect still in flight wins, unless it has been stuck for over 90 s.
+  if (COMPUTE.status === "connecting" && Date.now() - (COMPUTE.connectingAt || 0) < 90000) return false;
   await computeDisconnect(true);
-  Object.assign(COMPUTE, { kind, status: "connecting", error: null, ep: null, info: null });
+  Object.assign(COMPUTE, { kind, status: "connecting", connectingAt: Date.now(), error: null, ep: null, info: null });
   pulse("terminal"); scheduleRender(0);
   const t0 = performance.now();
   try {
