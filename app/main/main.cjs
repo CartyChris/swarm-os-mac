@@ -27,7 +27,7 @@ if (!primary) app.quit();
 /* ------------------------------------------------------------- settings */
 const settingsFile = () => path.join(app.getPath("userData"), "settings.json");
 function loadSettings() {
-  const dflt = { allowCli: false, allowSandbox: false, port: DEFAULT_PORT, bounds: null };
+  const dflt = { allowCli: false, allowSandbox: false, allowTerminal: false, allowBrowser: false, port: DEFAULT_PORT, bounds: null };
   try { return { ...dflt, ...JSON.parse(fs.readFileSync(settingsFile(), "utf8")) }; } catch { return dflt; }
 }
 function saveSettings() {
@@ -93,6 +93,7 @@ async function startBridge(port) {
   return bridgeMod.startBridge({
     port, token, env: shellEnv, native: true, quiet: !SMOKE && app.isPackaged,
     allowCli: settings.allowCli, allowSandbox: settings.allowSandbox,
+    allowTerminal: !!settings.allowTerminal, allowBrowser: !!settings.allowBrowser,
     serveApp: resourcePath("app", "renderer", "swarm-os.html"),
     cwd: app.getPath("home")
   });
@@ -213,6 +214,10 @@ function buildMenu() {
           click: () => toggle("allowSandbox", "sandboxes", "Agents will be able to run shell commands inside throwaway folders under ~/.swarm-os/sandboxes. A denylist blocks the obviously destructive commands, but this is not a security boundary — commands run as you.") },
         { type: "separator" },
         { label: "Open Skills Folder", click: () => { const d = path.join(app.getPath("home"), ".swarm-os", "skills"); fs.mkdirSync(d, { recursive: true }); shell.openPath(d); } },
+        { label: "Allow Terminal", type: "checkbox", checked: !!settings.allowTerminal,
+          click: () => toggle("allowTerminal", "the terminal", "The app and its agents get a real shell on this Mac, starting in ~/swarm-os-workspace, through a small python3 helper bound to 127.0.0.1. Commands run as you. Coding CLIs can reach the same shell through the bridge's MCP server.") },
+        { label: "Allow Agent Browser", type: "checkbox", checked: !!settings.allowBrowser,
+          click: () => toggle("allowBrowser", "the agent browser", "Agents will be able to drive a Chrome, Edge or Brave with its own separate profile (headless, or visible in Live mode). Local and private network addresses are blocked unless you allow them in the app.") },
         { label: "Restart Bridge", click: () => restartBridge() },
         { type: "separator" },
         { role: "services" },
