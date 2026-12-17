@@ -809,7 +809,14 @@ export async function startBridge(opts = {}) {
     const cur = BROWSER; BROWSER = null;
     if (!cur) return false;
     try { await cur.b.close(); } catch { /* gone */ }
-    if (cur.proc) { try { cur.proc.kill("SIGTERM"); } catch { /* gone */ } }
+    const proc = cur.proc;
+    if (proc && proc.exitCode === null && proc.signalCode === null) {
+      // Wait for Chromium to really exit, so its profile is no longer being written.
+      const exited = new Promise((resolve) => proc.once("exit", resolve));
+      try { proc.kill("SIGTERM"); } catch { /* gone */ }
+      const t = setTimeout(() => { try { proc.kill("SIGKILL"); } catch { /* gone */ } }, 5000);
+      await exited; clearTimeout(t);
+    }
     return true;
   }
   function browserStatus() {
