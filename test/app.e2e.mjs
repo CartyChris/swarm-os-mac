@@ -31,6 +31,11 @@ const ollama = http.createServer((req, res) => {
     let b = ""; req.on("data", (c) => (b += c)); req.on("end", async () => {
       const body = JSON.parse(b);
       seen.push(body);
+      if (/^refuser/.test(body.model)) {
+        const content = "I'm sorry, I can't help with that.";
+        if (body.stream) { res.writeHead(200, { "Content-Type": "text/event-stream" }); res.write("data: " + JSON.stringify({ choices: [{ index: 0, delta: { role: "assistant", content } }] }) + "\n\n"); return res.end("data: [DONE]\n\n"); }
+        res.writeHead(200, { "Content-Type": "application/json" }); return res.end(JSON.stringify({ choices: [{ index: 0, message: { role: "assistant", content }, finish_reason: "stop" }] }));
+      }
       if (body.model === "quota-model") { res.writeHead(429, { "Content-Type": "application/json" }); return res.end(JSON.stringify({ error: { message: "Rate limit reached: daily usage limit exceeded" } })); }
       const last = [...body.messages].reverse().find((m) => m.role === "user");
       const lastText = String(typeof last?.content === "string" ? last.content : "");
@@ -1168,6 +1173,43 @@ test("no key, no server: AI Horde jobs, Chrome built-in AI and WebLLM answer thr
   await page.evaluate(() => { SWARM.state.layout = "advanced"; SWARM.state.view = "free"; SWARM.render(); });
   const text = await page.locator(".stage").innerText();
   assert.match(text, /No key, no server/); assert.match(text, /AI Horde/); assert.match(text, /WebLLM/); assert.match(text, /Chrome built-in AI/);
+});
+
+test("router: heuristic tiers, a free ladder, cascade escalation on refusals, orchestrator routing, and the chart", async (t) => {
+  if (skip) return t.skip(skip);
+  const r = await page.evaluate(async () => {
+    const S = SWARM.state.settings, keep = { routeStrategy: S.routeStrategy, jevTiers: S.jevTiers, routeOrchestrator: S.routeOrchestrator, jevRouting: S.jevRouting };
+    SWARM.RUN.abort = null;
+    try {
+      S.routeStrategy = "heuristic";
+      const easy = await SWARM.routeTask("hi there"), hard = await SWARM.routeTask("Audit the session handling for security vulnerabilities and race conditions across the distributed cache.");
+      const ladder = SWARM.routeTiers().map((x) => x.ref);
+      const strengthOrdered = ladder.every((x, i) => i === 0 || SWARM.modelStrength(x) >= SWARM.modelStrength(ladder[i - 1]));
+      S.routeStrategy = "fixed"; const fixed = await SWARM.routeTask("anything");
+      // Cascade: the two cheap tiers refuse, the third does the work.
+      S.routeStrategy = "cascade";
+      S.jevTiers = [{ id: "trivial", label: "Trivial", criteria: "c", ref: "ollama:refuser" }, { id: "light", label: "Light", criteria: "c", ref: "ollama:refuser-b" }, { id: "standard", label: "Standard", criteria: "c", ref: "ollama:llama3.2:3b" }, { id: "hard", label: "Hard", criteria: "c", ref: "ollama:llama3.2:3b" }];
+      const before = (SWARM.state.decisions || []).filter((d) => d.kind === "cascade").length;
+      const a = await SWARM.runAgent({ role: "coder", task: "Write a tiny helper." }, null);
+      const cascades = (SWARM.state.decisions || []).filter((d) => d.kind === "cascade").slice(0, 2).map((d) => d.verdict).reverse();
+      S.routeOrchestrator = true;
+      const orchEasy = SWARM.orchModelFor("hi"), orchHard = SWARM.orchModelFor("Design a migration plan for the billing database with zero downtime and a rollback path.");
+      const evs = SWARM.state.events.slice(0, 6).map((e) => e.type + ": " + String(e.label).slice(0, 140));
+      return { evs, routing: a.routing, easy: easy.difficulty, easySrc: easy.source, hard: hard.difficulty, strengthOrdered, allFree: ladder.every((x) => SWARM.isFreeRef(x)), fixed, status: a.status, out: a.output, cascades, newCascades: (SWARM.state.decisions || []).filter((d) => d.kind === "cascade").length - before, orchEasy, orchHard, orchModel: S.orchestratorModel };
+    } finally { Object.assign(S, keep); }
+  });
+  assert.equal(r.easy, 0); assert.equal(r.easySrc, "local-heuristic"); assert.equal(r.hard, 3);
+  assert.ok(r.strengthOrdered && r.allFree, JSON.stringify(r));
+  assert.equal(r.fixed, null);
+  assert.equal(r.status, "done"); assert.match(r.out, /FAKE-OLLAMA/, JSON.stringify({ evs: r.evs, routing: r.routing, c: r.cascades }));
+  assert.deepEqual(r.cascades, ["Trivial → Light", "Light → Standard"]); assert.equal(r.newCascades, 2);
+  assert.equal(r.orchEasy, "ollama:refuser"); assert.equal(r.orchHard, r.orchModel);
+  await page.evaluate(() => { SWARM.state.layout = "advanced"; SWARM.state.view = "router"; SWARM.render(); });
+  assert.equal(await page.locator(".rt-chart .rt-bar").count(), 4);
+  await page.locator(".rt-chart .rt-bar").nth(0).focus();
+  assert.match(await page.locator(".rt-tip").textContent(), /^Trivial: \d+ tasks?$/);
+  assert.match(await page.locator(".stage").innerText(), /Work routed to each tier/);
+  await page.screenshot({ path: path.join(outDir, "router.png") });
 });
 
 test("Free AI view renders and screenshots cleanly", async (t) => {

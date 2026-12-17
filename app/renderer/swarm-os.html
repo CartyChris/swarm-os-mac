@@ -633,6 +633,15 @@ html[data-glass=on] .subtabs button.active{background:color-mix(in srgb,var(--ac
 html[data-glass=on] :is(input,select,textarea){background:color-mix(in srgb,var(--panel) 55%,transparent)}
 @media (prefers-reduced-transparency:reduce){html[data-glass=on] *{-webkit-backdrop-filter:none!important;backdrop-filter:none!important}}
 
+.rt-chart{position:relative;--viz-1:#338ced;max-width:560px}
+.rt-chart svg{display:block;width:100%;height:auto}
+html[data-theme=paper] .rt-chart,html[data-theme=light] .rt-chart,html[data-theme=desert] .rt-chart,html[data-theme=porcelain] .rt-chart,html[data-theme=frost] .rt-chart,html[data-theme=sunrise] .rt-chart{--viz-1:#257de0}
+.rt-mark{fill:var(--viz-1)}
+.rt-bar:hover .rt-mark,.rt-bar:focus .rt-mark{filter:brightness(1.15)}
+.rt-bar:focus{outline:none}.rt-bar:focus-visible .rt-lab{text-decoration:underline}
+.rt-grid{stroke:var(--line,rgba(127,127,127,.25));stroke-width:1}
+.rt-lab,.rt-val,.rt-tick{fill:var(--text);font-size:12px}.rt-tick{fill:var(--muted);font-size:11px}.rt-val{font-weight:600}
+.rt-tip{position:absolute;pointer-events:none;background:var(--panel,#222);color:var(--text);border:1px solid var(--line,rgba(127,127,127,.3));border-radius:8px;padding:4px 8px;font-size:12px;white-space:nowrap;box-shadow:0 4px 14px rgba(0,0,0,.25)}
 .mp-chat{max-height:260px;overflow:auto;display:grid;gap:8px;margin-bottom:8px;font-size:13px}
 .mp-chat>div{padding:8px 10px;border-radius:12px;background:var(--panel-2,rgba(127,127,127,.08))}
 .mp-chat>div.me{background:color-mix(in srgb,var(--accent) 14%,transparent)}
@@ -3209,6 +3218,7 @@ const DEFAULT_SETTINGS = {
   traceEnabled: true,
   autoMinimizeMenu: true,
   countFreeTiers: true, useKeyless: true,
+  routeStrategy: "s1", routeOrchestrator: false, cascadeS1: true, s1Endpoint: "",
   webllmEnabled: false, webllmModel: "Qwen3.5-2B-q4f16_1-MLC",
   mpShare: "off", mpShareCli: false, mpShareBoard: false, mpAutoAllow: false, mpPerHour: 30, mpRoom: "", mpName: "", mpUseInFree: true,
   computeApproval: "local", autoCompute: true, computeTools: true, sandboxMinutes: 30, autoResume: true,
@@ -5232,8 +5242,8 @@ async function runAgent(spec, swarm, opts = {}) {
   let routing = null;
   // No model named: let Jev size the work and pick the cheapest tier that can
   // actually do it, rather than defaulting everything to the expensive model.
-  if (!(spec.model || "").trim() && s.jevRouting) {
-    routing = await jevRoute(spec.task, { role });
+  if (!(spec.model || "").trim() && routeStrategy() !== "fixed") {
+    routing = await routeTask(spec.task, { role });
     if (routing?.ref && parseRef(routing.ref).model) {
       const cand = parseRef(routing.ref);
       if (providerReady(cand.provider)) ref = routing.ref;
@@ -5248,7 +5258,8 @@ async function runAgent(spec, swarm, opts = {}) {
     status: "running", output: "", reasoning: "", error: null,
     started: ts(), finished: null, ms: 0, tokens: 0, cost: 0,
     verdict: null, web: !!wantsWeb, toolCalls: [], searched: [], subscription: !!providerCfg(r0.provider).subscription,
-    routing: routing ? { source: routing.source, tier: routing.tier?.label, difficulty: routing.difficulty, confidence: routing.confidence } : null,
+    routing: routing ? { source: routing.source, tier: routing.tier?.label, tierIdx: routing.difficulty, difficulty: routing.difficulty, confidence: routing.confidence, strategy: routing.strategy } : opts.cascadeTier != null ? { source: "cascade", tierIdx: opts.cascadeTier, tier: routeTiers()[opts.cascadeTier]?.label } : null,
+    cascadeDepth: opts.cascadeDepth || 0,
     jevScore01: null, standDown: null
   };
   if (swarm) { swarm.agents.push(agent); RUN.metrics.agents++ }
@@ -5362,6 +5373,11 @@ async function runAgent(spec, swarm, opts = {}) {
   agent.ms = Math.round(performance.now() - started);
   agent.finished = ts();
   liveFinish("agent:" + agent.id);
+  // Cascade: climb one tier when cheap work fails its check.
+  if (routeStrategy() === "cascade" && agent.routing && !RUN.abort?.signal.aborted && !agent.resumedBy) {
+    const why = await needsEscalation(agent).catch(() => null);
+    if (why) await cascadeUp(agent, swarm, why).catch((e) => logEvent("route", "Cascade failed: " + String(e.message || e).slice(0, 120), { level: "warn" }));
+  }
   if (agent.status === "done") await artifactsFromAgent(agent, swarm).catch(() => {});
   endSpan(span, { ok: agent.status === "done", tokens: agent.tokens, cost: agent.cost });
   scheduleRender();
@@ -5675,7 +5691,7 @@ async function jevAsk(stateText, questions, opts = {}) {
     questions
   };
   try {
-    const res = await routedFetch("jev", JEV_ENDPOINT, {
+    const res = await routedFetch("jev", s1Endpoint(), {
       method: "POST",
       headers: authHeaders("jev"),
       body: JSON.stringify(body),
@@ -9022,6 +9038,188 @@ function renderNoKeyPanel() {
 }
 const useFreeBtn = (ref) => `<button class="btn tiny" data-action="free-use" data-ref="${esc(ref)}">Use for every slot</button>`;
 
+/* ============================================================================
+   ROUTER — which model does each piece of work. Four strategies:
+   - s1:        System One (Jev) scores difficulty; the cheapest tier that can
+                do it gets the work. Falls back to the local heuristic, with
+                zero confidence, when S1 is unreachable.
+   - heuristic: the local heuristic only; no decision calls at all.
+   - cascade:   start on a cheap tier and climb one tier at a time only when
+                the output fails a quality check (empty, a refusal, an error,
+                or S1 judging it incomplete).
+   - fixed:     no routing; every agent uses its configured model.
+   In free mode the tiers are filled from the free models you can reach,
+   weakest-and-fastest first, so routing still means something at $0.
+   ========================================================================== */
+const ROUTE_STRATEGIES = {
+  s1: { label: "System One", hint: "S1 scores difficulty; cheapest capable tier wins." },
+  heuristic: { label: "Local heuristic", hint: "Length and keywords only. Free and instant." },
+  cascade: { label: "Cascade", hint: "Start cheap; escalate a tier only when the work fails a check." },
+  fixed: { label: "Fixed", hint: "No routing. Every agent uses its own model." }
+};
+function routeStrategy() {
+  const s = state.settings;
+  return ROUTE_STRATEGIES[s.routeStrategy] ? s.routeStrategy : s.jevRouting === false ? "fixed" : "s1";
+}
+function s1Endpoint() { return (state.settings.s1Endpoint || "").trim() || JEV_ENDPOINT }
+/* A rough capability score from a model id: parameters, plus families known to punch above them. */
+function modelStrength(ref) {
+  const id = String(parseRef(ref).model || "").toLowerCase();
+  const m = id.match(/(\d+(?:\.\d+)?)\s*b\b/) || id.match(/(\d+(?:\.\d+)?)b[-_:]/);
+  let sc = m ? Number(m[1]) : 20;
+  const a = id.match(/a(\d+(?:\.\d+)?)b/);           // mixture of experts: active params matter for speed, total for skill
+  if (a) sc = Math.max(sc, Number(a[1]) * 4);
+  if (/(deepseek|kimi|glm-4\.[5-9]|glm-5|qwen3-coder|qwen3\.5-(plus|max)|gpt-oss-120b|nemotron.*ultra|405b|opus|gpt-5|gemini-2\.5-pro|gemini-3)/.test(id)) sc = Math.max(sc, 200);
+  if (/(nano|mini|tiny|lite|small|0\.\d+b|\b1b|\b2b|\b3b|flash-8b|fast)/.test(id)) sc = Math.min(sc, 6);
+  if (/gemini-nano/.test(id)) sc = 3;
+  if (/^auto$/.test(id)) sc = 15;
+  return sc;
+}
+/* Free ladder: spread the reachable free models over the tiers by strength. */
+function freeLadder(n) {
+  const pool = freeCandidates().filter((r) => !/^aihorde:/.test(r) || freeCandidates().length < 3);
+  if (!pool.length) return [];
+  const sorted = [...pool].sort((a, b) => modelStrength(a) - modelStrength(b));
+  return Array.from({ length: n }, (_, i) => sorted[Math.min(sorted.length - 1, Math.round(i * (sorted.length - 1) / Math.max(1, n - 1)))]);
+}
+function routeTiers() {
+  const base = resolveTiers(), s = state.settings;
+  if (!s.freeMode) return base;
+  const ladder = freeLadder(base.length);
+  return base.map((t, i) => ({ ...t, ref: (s.jevTiers || [])[i]?.ref && isFreeRef(s.jevTiers[i].ref) ? s.jevTiers[i].ref : ladder[i] || t.ref, free: true }));
+}
+/* The one entry point runAgent uses. Returns { ref, tierIdx, source, ... } or null for "do not route". */
+async function routeTask(taskText, opts = {}) {
+  const strat = routeStrategy(), tiers = routeTiers();
+  if (strat === "fixed" || !tiers.length) return null;
+  const local = localDifficulty(taskText);
+  let out;
+  if (strat === "s1" && jevReady()) {
+    const r = await jevRoute(taskText, opts);
+    const idx = clamp(Number(r.difficulty) || 0, 0, tiers.length - 1);
+    out = { ...r, difficulty: idx, tier: tiers[idx], ref: tiers[idx].ref };
+  } else {
+    // Cascade starts no higher than the light tier: escalation is how it finds the hard ones.
+    const idx = strat === "cascade" ? Math.min(local, 1) : Math.min(local, tiers.length - 1);
+    out = { ok: true, source: strat === "cascade" ? "cascade-start" : strat === "s1" ? "local-fallback" : "local-heuristic", difficulty: idx, tier: tiers[idx], ref: tiers[idx].ref, confidence: 0 };
+  }
+  out.strategy = strat;
+  if (out.source !== "jev") recordDecision({ kind: "route", subject: String(taskText).slice(0, 140), verdict: out.tier.label, p: 0, acted: true, detail: { difficulty: out.difficulty, source: out.source, ref: out.ref, strategy: strat } });
+  RUN.metrics.routes = (RUN.metrics.routes || 0) + 1;
+  return out;
+}
+/* Cascade's quality check. Cheap tests first; S1 only when it is available. */
+async function needsEscalation(agent) {
+  const out = String(agent.output || "").trim();
+  if (agent.status !== "done") return "it failed: " + String(agent.error || "no output").slice(0, 120);
+  if (out.length < 40) return "the answer was too short to be the work";
+  if (/^(i'?m sorry|i cannot|i can'?t|i am unable|as an ai\b|unfortunately,? i)/i.test(out)) return "it declined the task";
+  if (state.settings.cascadeS1 !== false && jevReady()) {
+    const r = await jevAsk("TASK:\n" + agent.task.slice(0, 6000) + "\n\nOUTPUT:\n" + out.slice(-12000), { complete: { type: "noul", instructions: "The output fully accomplishes the task, at the quality a careful expert would accept." } }, { label: "cascade check" });
+    if (r.ok && r.answers.complete?.no) return "S1 judged it incomplete (p=" + r.answers.complete.p.toFixed(2) + ")";
+  }
+  return null;
+}
+async function cascadeUp(agent, swarm, why) {
+  const tiers = routeTiers(), idx = Number(agent.routing?.tierIdx ?? -1);
+  if (idx < 0 || idx >= tiers.length - 1 || (agent.cascadeDepth || 0) >= 3) return null;
+  // The next tier up that actually uses a different model; re-running the same one proves nothing.
+  let ni = idx + 1;
+  while (ni < tiers.length && (!tiers[ni]?.ref || tiers[ni].ref === agent.ref)) ni++;
+  const next = tiers[ni];
+  if (!next) return null;
+  RUN.metrics.escalations = (RUN.metrics.escalations || 0) + 1;
+  recordDecision({ kind: "cascade", subject: String(agent.task).slice(0, 140), verdict: tiers[idx].label + " → " + next.label, p: 0, acted: true, detail: { from: agent.ref, to: next.ref, why } });
+  logEvent("route", "Cascade: " + (ROLES[agent.role]?.label || agent.role) + " escalated " + tiers[idx].label + " → " + next.label + " because " + why, { level: "info", refs: { agent: agent.id, swarm: swarm?.id } });
+  const up = await runAgent({ role: agent.role, task: agent.task, model: next.ref, done_criteria: agent.doneCriteria }, swarm, { cascadeTier: ni, cascadeDepth: (agent.cascadeDepth || 0) + 1 });
+  if (up?.status === "done") {
+    Object.assign(agent, { output: up.output, status: "done", error: null, escalatedTo: up.id, ref: agent.ref });
+  }
+  return up;
+}
+
+/* ------------------------------------------------------------------ view */
+function routeCounts() {
+  const tiers = routeTiers(), counts = tiers.map(() => 0);
+  for (const d of state.decisions || []) if (d.kind === "route") { const i = Number(d.detail?.difficulty); if (i >= 0 && i < counts.length) counts[i]++ }
+  return tiers.map((t, i) => ({ label: t.label, n: counts[i] }));
+}
+/* Routed work per tier, as a horizontal bar chart: one series, so one color and
+   no legend; the value sits at each bar's tip; hover or focus shows a tooltip;
+   the table under it is the same data in text. */
+function routeChart() {
+  const rows = routeCounts(), max = Math.max(1, ...rows.map((r) => r.n));
+  const W = 560, rowH = 34, barH = 20, left = 92, right = 44, H = rows.length * rowH + 26;
+  const x = (v) => left + (W - left - right) * v / max;
+  const ticks = [0, Math.ceil(max / 2), max].filter((v, i, a) => a.indexOf(v) === i);
+  const bar = (r, i) => {
+    const y = 8 + i * rowH + (rowH - barH) / 2, w = Math.max(0, x(r.n) - left), rad = Math.min(4, w / 2);
+    const d = w <= 0 ? "" : `M${left},${y} H${left + w - rad} Q${left + w},${y} ${left + w},${y + rad} V${y + barH - rad} Q${left + w},${y + barH} ${left + w - rad},${y + barH} H${left} Z`;
+    return `<g class="rt-bar" tabindex="0" data-tip="${esc(r.label)}: ${r.n} ${r.n === 1 ? "task" : "tasks"}">
+      <rect x="0" y="${8 + i * rowH}" width="${W}" height="${rowH}" fill="transparent"/>
+      <text x="${left - 10}" y="${y + barH / 2 + 4}" text-anchor="end" class="rt-lab">${esc(r.label)}</text>
+      ${d ? `<path d="${d}" class="rt-mark"/>` : ""}
+      <text x="${(w > 0 ? left + w : left) + 6}" y="${y + barH / 2 + 4}" class="rt-val">${r.n}</text></g>`;
+  };
+  return `<div class="rt-chart" role="img" aria-label="Tasks routed to each tier: ${rows.map((r) => r.label + " " + r.n).join(", ")}">
+    <svg viewBox="0 0 ${W} ${H}" width="100%" preserveAspectRatio="xMinYMin meet">
+      ${ticks.map((v) => `<line x1="${x(v)}" x2="${x(v)}" y1="4" y2="${H - 18}" class="rt-grid"/><text x="${x(v)}" y="${H - 4}" text-anchor="middle" class="rt-tick">${v}</text>`).join("")}
+      ${rows.map(bar).join("")}
+    </svg><div class="rt-tip" hidden></div></div>`;
+}
+function wireRouteChart() {
+  const box = document.querySelector(".rt-chart");
+  if (!box || box.dataset.wired) return;
+  box.dataset.wired = "1";
+  const tip = box.querySelector(".rt-tip");
+  const show = (g, ev) => {
+    if (!g) { tip.hidden = true; return }
+    tip.textContent = g.dataset.tip; tip.hidden = false;
+    const r = box.getBoundingClientRect(), gr = g.getBoundingClientRect();
+    tip.style.left = Math.min(r.width - 140, Math.max(0, (ev?.clientX ?? gr.right) - r.left + 10)) + "px";
+    tip.style.top = (gr.top - r.top - 30) + "px";
+  };
+  box.addEventListener("pointermove", (e) => show(e.target.closest(".rt-bar"), e));
+  box.addEventListener("pointerleave", () => show(null));
+  box.addEventListener("focusin", (e) => show(e.target.closest(".rt-bar")));
+  box.addEventListener("focusout", () => show(null));
+}
+function renderRouter() {
+  const s = state.settings, strat = routeStrategy(), tiers = routeTiers();
+  const recent = (state.decisions || []).filter((d) => d.kind === "route" || d.kind === "cascade").slice(0, 14);
+  const tr = state.routeTry;
+  return `<div class="grid">
+    ${hero("Router", "Every agent's model is chosen here. System One (S1) decides how hard a task really is in about half a second, and the cheapest tier that can do it gets the work — or the cascade starts cheap and climbs only when the output fails a check. In free mode the tiers are filled from your free models.",
+      `<div class="seg">${Object.entries(ROUTE_STRATEGIES).map(([k, v]) => `<button class="${strat === k ? "active" : ""}" data-action="route-strategy" data-s="${k}" title="${esc(v.hint)}">${esc(v.label)}</button>`).join("")}</div>`)}
+    <div class="banner ${strat === "s1" && !jevReady() ? "warn" : ""}"><span>⇢</span><div><b>${esc(ROUTE_STRATEGIES[strat].label)}.</b> ${esc(ROUTE_STRATEGIES[strat].hint)}${strat === "s1" && !jevReady() ? (s.freeMode ? " S1 is metered, so free mode uses the local heuristic instead." : " S1 has no key yet, so the local heuristic decides (reported with zero confidence).") : ""}</div></div>
+    <div class="grid two">
+      <section class="panel">
+        <div class="panel-title"><div><h3>Tiers${s.freeMode ? " · free ladder" : ""}</h3><p>${s.freeMode ? "Filled from your free models, weakest and fastest first. Pick one to pin it." : "Leave a tier on automatic to use your default agent model (lower tiers) or the orchestrator model (upper tiers)."}</p></div></div>
+        <table class="data"><thead><tr><th>Tier</th><th>Model</th></tr></thead><tbody>
+          ${tiers.map((t, i) => `<tr><td><span class="pill ${i >= 2 ? "accent" : ""}">${esc(t.label)}</span><div class="subtle">${esc(t.criteria)}</div></td>
+            <td><select data-tier-ref="${i}"><option value="">Automatic · ${esc(refLabel(t.ref || ""))}</option>${modelOptions((s.jevTiers || [])[i]?.ref || "", "agent")}</select></td></tr>`).join("")}
+        </tbody></table>
+      </section>
+      <section class="panel">
+        <div class="panel-title"><div><h3>Try it</h3><p>See where a task would go, without running it.</p></div></div>
+        <textarea id="routeTry" rows="3" placeholder="e.g. Audit this login flow for session fixation">${esc(tr?.text || "")}</textarea>
+        <div class="row"><button class="btn primary" data-action="route-try">Route it</button></div>
+        ${tr ? tr.ref ? `<p><span class="pill accent">${esc(tr.tier)}</span> → <b class="mono">${esc(refLabel(tr.ref))}</b></p><p class="subtle">${esc(tr.source)}${tr.confidence ? " · confidence " + Math.round(tr.confidence * 100) + "%" : ""}${tr.needsWeb ? " · needs the web" : ""}${tr.needsCode ? " · needs code" : ""}</p>` : `<p class="subtle">Routing is off (Fixed): the agent's own model is used.</p>` : ""}
+        <h3 style="margin-top:14px">Options</h3>
+        <label class="check"><input type="checkbox" data-set="routeOrchestrator" ${s.routeOrchestrator ? "checked" : ""}> Route the orchestrator too: short, simple messages go to the lowest tier</label>
+        <label class="check"><input type="checkbox" data-set="cascadeS1" ${s.cascadeS1 !== false ? "checked" : ""}> Cascade asks S1 whether the work is complete (when S1 is available)</label>
+        <label class="field"><span>S1 endpoint</span><input data-set="s1Endpoint" value="${esc(s.s1Endpoint || "")}" placeholder="${esc(JEV_ENDPOINT)}"></label>
+        <label class="field"><span>S1 model</span><input data-set="jevModel" value="${esc(s.jevModel || "")}" placeholder="jev-latest"></label>
+      </section>
+    </div>
+    <section class="panel">
+      <div class="panel-title"><div><h3>Work routed to each tier</h3><p>Every routing decision so far${RUN.metrics.escalations ? " · " + RUN.metrics.escalations + " cascade escalation" + (RUN.metrics.escalations === 1 ? "" : "s") + " this run" : ""}.</p></div></div>
+      ${routeChart()}
+      ${recent.length ? `<table class="data" style="margin-top:10px"><thead><tr><th>When</th><th>Task</th><th>Decision</th><th>By</th></tr></thead><tbody>${recent.map((d) => `<tr><td class="nowrap">${esc(fmtTime(d.at))}</td><td>${esc(d.subject || "")}</td><td><span class="pill">${esc(d.verdict || "")}</span>${d.detail?.why ? `<div class="subtle">${esc(d.detail.why)}</div>` : ""}</td><td class="subtle">${esc(d.kind === "cascade" ? "cascade" : d.detail?.source || "jev")}</td></tr>`).join("")}</tbody></table>` : `<p class="subtle">Nothing routed yet.</p>`}
+    </section>
+  </div>`;
+}
+
 /* ============================================================== AUDIT VIEW */
 /* <details> you opened stay open through live re-renders. */
 const KEEP_OPEN = new Map();
@@ -10020,6 +10218,13 @@ function firstMatch(text, q) {
 /* ============================================================================
    THE LOOP
    ========================================================================== */
+/* Optional: a short, simple message does not need the orchestrator's big model. */
+function orchModelFor(text) {
+  const s = state.settings;
+  if (!s.routeOrchestrator || routeStrategy() === "fixed" || localDifficulty(text) > 0 || String(text).length > 200) return s.orchestratorModel;
+  const t = routeTiers()[0];
+  return t?.ref && providerReady(parseRef(t.ref).provider) ? t.ref : s.orchestratorModel;
+}
 async function runOrchestrator(userText, attachments = []) {
   state.lastUserText = String(userText || "");
   if (RUN.active) { toast("A run is already going. Stop it first."); return }
@@ -10076,7 +10281,7 @@ async function runOrchestrator(userText, attachments = []) {
 
       assistant.streaming = true;
       const res = await callOR(messages, {
-        model: s.orchestratorModel, who: { sessionId: session?.id || state.currentSessionId, swarmId: swarm?.id, role: "orchestrator" },
+        model: orchModelFor(userText), who: { sessionId: session?.id || state.currentSessionId, swarmId: swarm?.id, role: "orchestrator" },
         tools: s.useTools && modelSupports(s.orchestratorModel, "tools") ? orchestratorTools() : undefined,
         stream: true,
         maxTokens: s.max_tokens,
@@ -11988,6 +12193,7 @@ const VIEWS = [
   { id: "jev", glyph: "⚡", label: "Jev", count: () => (state.decisions || []).length || null },
   { id: "arena", glyph: "⚔", label: "Arena", count: () => state.arena?.entries.length || null },
   { id: "artifacts", glyph: "◇", label: "Artifacts", count: () => state.artifacts.length || null },
+  { id: "router", glyph: "⇢", label: "Router", count: () => (state.decisions || []).filter((d) => d.kind === "route").length || null },
   { id: "multiplayer", glyph: "👥", label: "Multiplayer", count: () => MP.peers.size || null },
   { id: "board", glyph: "▥", label: "Board", count: () => (currentSwarm()?.agents || []).filter((a) => a.status === "running").length || null },
   { id: "automations", glyph: "⚙", label: "Automations", count: () => automations().filter((a) => a.enabled).length || null },
@@ -12018,7 +12224,7 @@ const VIEWS = [
    the top bar, so everything is one click away and nothing is below the fold. */
 const GROUPS = [
   { id: "chat", glyph: "💬", label: "Chat", views: ["orchestrator", "chat"], hint: "Talk to the orchestrator" },
-  { id: "swarm", glyph: "⛬", label: "Swarm", views: ["board", "swarm", "multiplayer", "tasks", "dod", "jev", "arena"], hint: "Agents, tasks, done criteria" },
+  { id: "swarm", glyph: "⛬", label: "Swarm", views: ["board", "swarm", "multiplayer", "tasks", "dod", "jev", "router", "arena"], hint: "Agents, tasks, done criteria" },
   { id: "build", glyph: "◇", label: "Build", views: ["artifacts", "linuxos", "terminal", "desktop", "automations", "workflows", "workspace", "ops", "sandbox"], hint: "Artifacts, terminal, desktop, workflows" },
   { id: "memory", glyph: "🧠", label: "Memory", views: ["memory", "dreams"], hint: "Long-term memory and Dreaming" },
   { id: "activity", glyph: "≡", label: "Activity", views: ["activity", "monitor", "trace", "evals", "runs"], hint: "Audit log, telemetry, evals" },
@@ -12037,7 +12243,7 @@ const KIND_VIEW = {
   artifact: "artifacts", workflow: "workflows", workspace: "workspace", sandbox: "sandbox",
   memory: "memory", dream: "dreams", web: "activity", search: "activity", fetch: "activity", error: "activity",
   tool: "tools", mcp: "tools", skills: "skills", cli: "bridge", bridge: "bridge", eval: "evals", run: "runs",
-  approval: "tasks", theme: "studio", compute: "terminal", browser: "browser", handoff: "swarm", progress: "swarm", multiplayer: "multiplayer", free: "free", api: "providers", models: "providers", fallback: "providers"
+  approval: "tasks", theme: "studio", compute: "terminal", browser: "browser", handoff: "swarm", progress: "swarm", route: "router", multiplayer: "multiplayer", free: "free", api: "providers", models: "providers", fallback: "providers"
 };
 function pulse(view) {
   if (!view || !VIEWS.some(v => v.id === view)) return;
@@ -12151,6 +12357,7 @@ function afterRender(stickBottom = true) {
   dockSchedule();
   termMountAfterRender();
   osMountAfterRender();
+  if (state.view === "router") wireRouteChart();
   if (state.view === "terminal" && computeReady() && !TERMUI.conn && !TERMUI.autoTried) { TERMUI.autoTried = true; termOpen() }
   for (const k of RUNNER.out.keys()) runnerPaint(k);
   const cs = $("#chatSearch");
@@ -12246,6 +12453,7 @@ function renderView() {
     case "terminal": return renderTerminal();
     case "board": return renderBoardView();
     case "multiplayer": return renderMultiplayer();
+    case "router": return renderRouter();
     case "linuxos": return renderLinuxOS();
     case "automations": return renderAutomations();
     case "browser": return renderBrowserView();
@@ -13364,6 +13572,7 @@ function bind() {
     if (el.id === "chatFiles") { await attachToChat(el.files); return }
     if (el.id === "hiddenFiles" || el.id === "hiddenFolder") { await importFiles(el.files); el.value = ""; return }
     if (el.id === "hiddenBundle") { const f = el.files[0]; if (f) await importWorkspace(await f.text()); el.value = ""; return }
+    if (d.tierRef != null) { const i = Number(d.tierRef), t = (state.settings.jevTiers || DEFAULT_TIERS).map((x) => ({ ...x })); if (t[i]) t[i].ref = el.value; state.settings.jevTiers = t; await saveSettings(); return render() }
     if (d.skinSet) { applySkin(readSkinFromUI()); return render() }
     if (d.set) {
       state.settings[d.set] = el.type === "checkbox" ? el.checked : el.value;
@@ -13532,6 +13741,8 @@ async function doAction(action, el) {
     case "board-swarm": { state.boardSwarmId = el?.value; return render() }
     case "chromeai-enable": { try { toast("Downloading Chrome's on-device model…"); await chromeAiEnable(); toast("Chrome built-in AI: " + CHROMEAI.status) } catch (e) { toast(e.message) } return render() }
     case "webllm-enable": { state.settings.webllmEnabled = true; state.settings.webllmModel = state.settings.webllmModel || providerCfg("webllm").fallbackModels[0]; await saveSettings(); render(); try { await webllmEngine(state.settings.webllmModel); toast("WebLLM ready: " + state.settings.webllmModel) } catch (e) { toast("WebLLM: " + e.message) } return render() }
+    case "route-strategy": { state.settings.routeStrategy = el?.dataset.s; state.settings.jevRouting = el?.dataset.s !== "fixed"; await saveSettings(); return render() }
+    case "route-try": { const text = ($("#routeTry")?.value || "").trim(); if (!text) return toast("Type a task first."); const r = await routeTask(text); state.routeTry = { text, ref: r?.ref, tier: r?.tier?.label, source: r?.source, confidence: r?.confidence, needsWeb: r?.needsWeb, needsCode: r?.needsCode }; return render() }
     case "mcp-copy": { const t = mcpCommands(true)[el?.dataset.k] || ""; try { await navigator.clipboard.writeText(t); toast("Copied — it contains your pairing token, so keep it private.") } catch { toast("Copy failed; select the text instead.") } return }
     case "mcp-progress": { await loadCliProgress(); return render() }
     case "mp-join": { const r = mpJoin($("#mpRoom")?.value || state.settings.mpRoom || "lobby"); state.settings.mpRoom = r; await saveSettings(); toast("In room " + r); return render() }
@@ -14435,6 +14646,7 @@ else boot();
 
 /* Exposed for debugging from the console and for the self-test harness. */
 window.SWARM = {
+  ROUTE_STRATEGIES, routeStrategy, routeTask, routeTiers, freeLadder, modelStrength, needsEscalation, cascadeUp, orchModelFor, routeCounts, s1Endpoint,
   CHROMEAI, chromeAiProbe, WEBLLM, callWebLLM, HORDE, callHorde, hordePrompt, plainMessages,
   MP, mpJoin, mpLeave, mpSay, mpHeartbeat, mpBoardSnapshot, mpBroadcast, callPeer, mpCreateInvite, mpAnswerInvite, mpFinishInvite, mpSharedModels, mpPeerModels, mpEncode, mpDecode,
   state, RUN, render, DB, selfTest, THEME_PALETTES, themeSkin, OSUI, osOpen, createTermSession, kanbanDrop, boardScene, pipelineScene, runAutomation, automations, autoTemplate, vaultResolve, fillTemplate, COMPUTE, TERMUI, DESKTOP, ABROWSER, computeConnect, computeExec, computeWriteFiles, computeReadFiles, computeListFiles, computeTool, desktopSetup, desktopShot, desktopAct, abStart, abAct, abStop, handOff, saveProgress, markInterrupted, splitToolImage, imageMessage, isFreeRef, freeCandidates, VIEWS, GROUPS, pulse, auditRows, auditCsv, logEvent, saveMemory, recallMemories, memoryPromptFor, extractMemories, coreMemoryBlock, dreamOnce, runWorkflow, WORKFLOWS, WF, runEvals, parseEvalCases, SKILL_PACKS, browsePack, importFromPack, gotoRef, md, doAction, currentSession, applySkin, compressHistory, boardFromText, localWorkspaceScan, computeRisk, modelCapabilitiesText, auditAndRevise, importRunFile, MCP, mcpConnect, mcpCallTool, mcpToolSchemas, orchestratorTools, domainAllowed, judgePanel, requestPreview, diagnostics, artifactTool, recordSources, msgView, ratingBoard, promptLib, extractMath,
