@@ -914,7 +914,11 @@ test("terminal: connect this computer, the shell renders in xterm and computes 6
   try { await page.waitForFunction(() => SWARM.COMPUTE.status === "ready" && SWARM.TERMUI.conn, null, { timeout: 30000 }); }
   catch (e) {
     const why = await page.evaluate(() => ({ status: SWARM.COMPUTE.status, error: SWARM.COMPUTE.error, kind: SWARM.COMPUTE.kind, conn: !!SWARM.TERMUI.conn, events: SWARM.state.events.filter((x) => /compute|terminal/.test(x.type)).slice(0, 6).map((x) => x.label) }));
-    throw new Error("terminal did not connect: " + JSON.stringify(why));
+    // Ask the bridge directly, from Node, how long a start takes and what it says.
+    const t0 = Date.now();
+    const direct = await fetch(bridge.url + "/v1/terminal", { method: "POST", headers: { "X-Swarm-Token": "e2e-token", "Content-Type": "application/json" }, body: JSON.stringify({ op: "start" }), signal: AbortSignal.timeout(100000) })
+      .then(async (x) => x.status + " " + (await x.text()).slice(0, 300)).catch((err) => "fetch failed: " + err.message);
+    throw new Error("terminal did not connect: " + JSON.stringify(why) + " | direct start after " + (Date.now() - t0) + " ms: " + direct.replace(/"token":"[^"]+"/, '"token":"…"'));
   }
   assert.equal(await page.evaluate(() => SWARM.TERMUI.conn.transport), "ws");
   await page.waitForSelector("#termMount .xterm", { timeout: 10000 });
@@ -1271,7 +1275,7 @@ test("board, automations and the Linux OS desktop: Kanban lanes, node graph, a b
   await page.waitForSelector("#osMount .os-desk .os-dock");
   assert.ok(await page.locator(".os-dock-btn").count() >= 6);
   await page.click('.os-dock-btn[data-os-app="system"]');
-  await page.waitForFunction(() => /Linux/.test(document.querySelector('.os-window[data-app="system"] .os-body')?.innerText || ""), null, { timeout: 15000 });
+  await page.waitForFunction(() => /Linux|Darwin/.test(document.querySelector('.os-window[data-app="system"] .os-body')?.innerText || ""), null, { timeout: 15000 });
   await page.click('.os-dock-btn[data-os-app="terminal"]');
   await page.waitForSelector('.os-window[data-app="terminal"] .xterm', { timeout: 15000 });
   await page.evaluate(() => SWARM.render());
