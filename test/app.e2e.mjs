@@ -1212,6 +1212,78 @@ test("router: heuristic tiers, a free ladder, cascade escalation on refusals, or
   await page.screenshot({ path: path.join(outDir, "router.png") });
 });
 
+test("board, automations and the Linux OS desktop: Kanban lanes, node graph, a branching workflow, desktop apps, Liquid Glass", async (t) => {
+  if (skip) return t.skip(skip);
+  // A swarm in every state, so every lane and node kind has something in it.
+  await page.evaluate(() => {
+    const id = "sw_boardtest";
+    SWARM.state.swarms = SWARM.state.swarms.filter((x) => x.id !== id);
+    SWARM.state.swarms.unshift({ id, title: "Board test", status: "done", createdAt: Date.now(), handoffs: [], board: [], agents: [
+      { id: "ag_run", role: "coder", task: "Build the parser", status: "running", ref: "ollama:llama3.2:3b", output: "working…" },
+      { id: "ag_done", role: "researcher", task: "Find prior art", status: "done", ref: "ollama:llama3.2:3b", output: "Found three libraries.", verdict: { accepted: true } },
+      { id: "ag_rev", role: "reviewer", task: "Review the API", status: "done", ref: "ollama:llama3.2:3b", output: "Unsure.", verdict: { accepted: false } },
+      { id: "ag_fail", role: "coder", task: "Write the CLI", status: "failed", ref: "ollama:quota-model", error: "usage limit" },
+      { id: "ag_resume", role: "coder", task: "Write the CLI (resumed)", status: "done", ref: "ollama:llama3.2:3b", output: "Done.", resumeOf: "ag_fail" }] });
+    SWARM.state.currentSwarmId = id; SWARM.state.boardSource = "swarm"; SWARM.state.boardMode = "kanban";
+    SWARM.state.layout = "advanced"; SWARM.state.view = "board"; SWARM.render();
+  });
+  const lane = (l) => page.locator(`.board-col[data-lane="${l}"] .kb-card`).count();
+  assert.deepEqual([await lane("working"), await lane("review"), await lane("done"), await lane("stopped")], [1, 1, 2, 1]);
+  await page.screenshot({ path: path.join(outDir, "board-kanban.png") });
+  await page.click('[data-action="board-mode"][data-m="nodes"]');
+  assert.equal(await page.locator(".nb-node").count(), 6, "orchestrator + 5 agents");
+  assert.ok(await page.locator(".nb-edge, .nb-canvas path").count() >= 5, "spawn and handoff edges are drawn");
+  await page.locator('.nb-node[data-id="ag_resume"], .nb-node:has-text("resumed")').first().click().catch(() => {});
+  await page.screenshot({ path: path.join(outDir, "board-nodes.png") });
+
+  // An n8n-style workflow with a branch: command → condition → (true) agent → artifact; (false) notify must not run.
+  await page.evaluate(() => { if (SWARM.COMPUTE.kind !== "local" || SWARM.COMPUTE.status !== "ready") return SWARM.computeConnect?.("local"); });
+  const r = await page.evaluate(async () => {
+    const n = (id, type, x, cfg, y = 100) => ({ id, type, x, y, cfg });
+    const au = { id: "auto_e2e", name: "E2E branch", enabled: false, runs: [], memo: {},
+      nodes: [n("t", "trigger", 0, { mode: "manual" }), n("c", "command", 220, { command: "echo AUTO-$((2+3))", timeoutSec: 30 }),
+        n("if", "condition", 440, { test: "contains", value: "AUTO-5" }), n("a", "agent", 660, { role: "writer", prompt: "Summarise: {{input}} (command said {{nodes.c}})", model: "ollama:llama3.2:3b" }),
+        n("o", "output", 880, { kind: "artifact", name: "auto-{{date}}.md" }), n("no", "output", 660, { kind: "notify", name: "should not run" }, 240)],
+      edges: [{ from: "t", to: "c" }, { from: "c", to: "if" }, { from: "if", to: "a", branch: "true" }, { from: "if", to: "no", branch: "false" }, { from: "a", to: "o" }] };
+    const list = SWARM.automations(); const i = list.findIndex((x) => x.id === au.id); if (i >= 0) list.splice(i, 1); list.unshift(au);
+    SWARM.RUN.abort = null;
+    const run = await SWARM.runAutomation(au, "manual");
+    const art = SWARM.state.artifacts.find((x) => /^auto-\d{4}-\d\d-\d\d\.md$/.test(x.name) && /automation:E2E branch/.test(x.source || ""));
+    return { status: run.status, error: run.error, steps: run.steps.map((s) => s.node + ":" + s.status + (s.branch ? "→" + s.branch : "")), cmd: run.steps.find((s) => s.node === "c")?.output, art: art?.content || "" };
+  });
+  assert.equal(r.status, "done", JSON.stringify(r));
+  assert.deepEqual(r.steps, ["t:done", "c:done", "if:done→true", "a:done", "o:done"]);
+  assert.match(r.cmd, /AUTO-5/); assert.match(r.art, /FAKE-OLLAMA/);
+  await page.evaluate(() => { SWARM.state.autoSel = "auto_e2e"; SWARM.state.view = "automations"; SWARM.render(); });
+  assert.equal(await page.locator(".auto-node").count(), 6);
+  assert.equal(await page.locator(".auto-node.st-ok").count(), 5, "each step shows its result on the graph");
+  await page.screenshot({ path: path.join(outDir, "automations.png") });
+
+  // Linux OS: the desktop mounts, Files lists the workspace, System reads the real kernel, Terminal opens xterm.
+  await page.evaluate(() => { SWARM.state.view = "linuxos"; SWARM.render(); });
+  await page.waitForSelector("#osMount .os-desk .os-dock");
+  assert.ok(await page.locator(".os-dock-btn").count() >= 6);
+  await page.click('.os-dock-btn[data-os-app="system"]');
+  await page.waitForFunction(() => /Linux/.test(document.querySelector('.os-window[data-app="system"] .os-body')?.innerText || ""), null, { timeout: 15000 });
+  await page.click('.os-dock-btn[data-os-app="terminal"]');
+  await page.waitForSelector('.os-window[data-app="terminal"] .xterm', { timeout: 15000 });
+  await page.evaluate(() => SWARM.render());
+  assert.equal(await page.locator("#osMount .os-window").count(), 2, "windows survive a re-render");
+  // Liquid Glass is on by default and really makes panels translucent with a blur.
+  const glass = await page.evaluate(() => { const w = document.querySelector(".os-window"); const cs = getComputedStyle(w); return { on: document.documentElement.dataset.glass, blur: cs.backdropFilter || cs.webkitBackdropFilter } });
+  assert.equal(glass.on, "on"); assert.match(glass.blur, /blur/);
+  await page.screenshot({ path: path.join(outDir, "linux-os.png") });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.evaluate(() => SWARM.render());
+  const wide = await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1 ? [] : [...document.querySelectorAll(".stage *")].filter((e) => e.getBoundingClientRect().right > innerWidth + 1).slice(0, 6).map((e) => e.tagName + "." + e.className + " " + Math.round(e.getBoundingClientRect().right)));
+  assert.deepEqual(wide, [], "no sideways scroll on a phone");
+  assert.ok(await page.evaluate(() => { const d = document.querySelector(".os-area").getBoundingClientRect(); return [...document.querySelectorAll(".os-window")].every((w) => w.getBoundingClientRect().right <= d.right + 1); }), "windows fit inside the desktop on a phone");
+  assert.match(await page.locator(".os-clock").innerText(), /\d/, "the clock shows at once");
+  await page.screenshot({ path: path.join(outDir, "linux-os-phone.png") });
+  await page.setViewportSize({ width: 1440, height: 960 });
+  await page.evaluate(() => { for (const b of document.querySelectorAll(".os-window .os-x")) b.click(); SWARM.state.swarms = SWARM.state.swarms.filter((x) => x.id !== "sw_boardtest"); });
+});
+
 test("Free AI view renders and screenshots cleanly", async (t) => {
   if (skip) return t.skip(skip);
   await page.evaluate(() => { SWARM.state.layout = "advanced"; SWARM.state.view = "free"; SWARM.render(); });

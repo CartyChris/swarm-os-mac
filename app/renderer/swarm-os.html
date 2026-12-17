@@ -684,7 +684,7 @@ html[data-theme=paper] .rt-chart,html[data-theme=light] .rt-chart,html[data-them
 .auto-port.t{top:30%;background:var(--green)}.auto-port.f{top:72%;background:var(--danger);color:#fff}
 @media(max-width:940px){.kanban{grid-template-columns:repeat(5,minmax(78vw,1fr))}.nb-layout{grid-template-columns:1fr}}
 
-.os-mount{min-height:min(74dvh,760px)}
+.os-mount{min-height:min(74dvh,760px);min-width:0;max-width:100%}
 .os-desk{position:relative;height:min(74dvh,760px);min-height:460px;border-radius:var(--r);overflow:hidden;border:1px solid var(--line2);
   background:radial-gradient(70% 60% at 20% 10%,color-mix(in srgb,var(--accent) 38%,transparent),transparent 70%),radial-gradient(60% 60% at 85% 80%,color-mix(in srgb,var(--blue) 32%,transparent),transparent 70%),linear-gradient(150deg,var(--bg2),var(--bg));display:flex;flex-direction:column}
 .os-top{display:flex;align-items:center;gap:10px;padding:6px 14px;font-size:12px;background:color-mix(in srgb,var(--bg) 55%,transparent);backdrop-filter:blur(20px);border-bottom:1px solid var(--line)}
@@ -709,6 +709,7 @@ html[data-theme=paper] .rt-chart,html[data-theme=light] .rt-chart,html[data-them
 .os-feed{padding:8px;display:grid;gap:4px;font-size:12px}
 .os-shot{max-width:100%;cursor:crosshair;display:block;margin:6px auto;background:#000}
 .os-frame{flex:1;border:0;width:100%;background:#000}
+@media (max-width:640px){.os-window{left:6px!important;top:6px!important;width:calc(100% - 12px)!important;height:calc(100% - 12px)!important;resize:none}}
 </style>
 </head>
 <body>
@@ -8411,7 +8412,8 @@ function osEnsure() {
     <div class="os-dock">${Object.entries(OS_APPS).map(([k, a]) => `<button class="os-dock-btn" data-os-app="${k}" title="${esc(a.label)}"><span>${a.icon}</span><small>${esc(a.label)}</small></button>`).join("")}</div>`;
   el.addEventListener("click", (e) => { const b = e.target.closest("[data-os-app]"); if (b) osOpen(b.dataset.osApp) });
   OSUI.el = el;
-  setInterval(() => { const c = el.querySelector(".os-clock"); if (c) c.textContent = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }); const st = el.querySelector(".os-status"); if (st) st.textContent = computeReady() ? "· " + computeLabel() : COMPUTE.status === "connecting" ? "· connecting…" : "· no Linux connected — a terminal window connects the best one" }, 1000);
+  const tick = () => { const c = el.querySelector(".os-clock"); if (c) c.textContent = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }); const st = el.querySelector(".os-status"); if (st) st.textContent = computeReady() ? "· " + computeLabel() : COMPUTE.status === "connecting" ? "· connecting…" : "· no Linux connected — a terminal window connects the best one" };
+  tick(); setInterval(tick, 1000);
   return el;
 }
 function osMountAfterRender() {
