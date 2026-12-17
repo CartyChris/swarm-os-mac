@@ -15,7 +15,7 @@
     "start": "electron .",
     "bridge": "node bridge/swarm-bridge.mjs --allow-cli --allow-terminal --allow-browser --serve-app app/renderer/swarm-os.html",
     "sync-bridge": "node scripts/sync-bridge.mjs",
-    "test": "node scripts/sync-bridge.mjs --check && node scripts/vendor.mjs --check && node --test test/bridge.test.mjs test/cloud.test.mjs test/terminal.test.mjs test/browser.test.mjs test/mcp.test.mjs",
+    "test": "node scripts/sync-bridge.mjs --check && node scripts/vendor.mjs --check && node --test test/bridge.test.mjs test/cloud.test.mjs test/terminal.test.mjs test/browser.test.mjs test/mcp.test.mjs test/sandbox.test.mjs",
     "test:e2e": "node --test test/app.e2e.mjs",
     "test:electron": "node test/electron.smoke.mjs",
     "icon": "node scripts/make-icon.mjs",
@@ -27,7 +27,7 @@
   "build": {
     "appId": "dev.swarm-os.mac",
     "productName": "SWARM OS",
-    "copyright": "Copyright © 2026 CartyChris",
+    "copyright": "Copyright \u00a9 2026 CartyChris",
     "directories": {
       "output": "dist",
       "buildResources": "build"
