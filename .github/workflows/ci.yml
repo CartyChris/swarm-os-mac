@@ -24,6 +24,12 @@ jobs:
       - run: npm ci
       - name: Bridge unit tests + embedded-bridge sync check
         run: npm test
+      # The same installer the app runs, so the desktop tests cover it on a clean runner (non-root, sudo).
+      - name: Install the Linux desktop (XFCE, VNC, xdotool)
+        timeout-minutes: 10
+        run: |
+          bash bridge/swarm-desktop.sh install
+          sudo apt-get install -y -qq xterm
       - name: End-to-end in Chromium (fake local Ollama, free mode, selfTest)
         run: npm run test:e2e
         env:

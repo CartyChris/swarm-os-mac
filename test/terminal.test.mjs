@@ -122,6 +122,55 @@ test("files: text and binary round-trip byte for byte, escapes are refused, dele
   assert.ok(!fs.existsSync(path.join(root, "blob.bin")));
 });
 
+test("a stream's connection is never reused for the next request", async () => {
+  // The SSE reply has no length. Without "Connection: close" a client can send its next request down it, garbled.
+  const q = "?token=" + encodeURIComponent(term.token);
+  const { id } = await (await fetch(term.url + "/s" + q, { method: "POST", body: JSON.stringify({ command: "bash", args: ["-c", "echo done"] }) })).json();
+  const out = await fetch(term.url + "/s/" + id + "/out" + q, { signal: AbortSignal.timeout(8000) });
+  assert.equal(out.headers.get("connection"), "close");
+  assert.match(await out.text(), /event: exit/, "the stream ends by itself once the shell has exited");
+  const refused = await fetch(term.url + "/fs/write?token=wrong-token-0000000", { method: "POST", body: "{}" });
+  assert.deepEqual([refused.status, refused.headers.get("connection")], [401, "close"]);
+});
+
+test("deleting a session never lets it swallow the next request (its descriptor number is reused)", async () => {
+  // It was closed while its reader thread still used it; the next connection got the number, and lost its first bytes.
+  const q = "?token=" + encodeURIComponent(term.token);
+  const big = JSON.stringify({ files: [{ path: "reuse.bin", b64: Buffer.alloc(70000, 7).toString("base64") }] });
+  for (let round = 1; round <= 60; round++) {
+    const { id } = await (await fetch(term.url + "/s" + q, { method: "POST", body: JSON.stringify({ command: "bash", args: ["--norc", "-i"] }) })).json();
+    const ac = new AbortController();
+    const out = await fetch(term.url + "/s/" + id + "/out" + q, { signal: ac.signal });
+    out.body.getReader().read().catch(() => {});
+    await (await fetch(term.url + "/s/" + id + "/in" + q, { method: "POST", body: "echo hi\n" })).arrayBuffer();
+    ac.abort();
+    await (await fetch(term.url + "/s/" + id + q, { method: "DELETE" })).arrayBuffer();
+    const w = await fetch(term.url + "/fs/write" + q, { method: "POST", body: big, signal: AbortSignal.timeout(5000) })
+      .then((r) => r.json(), (e) => ({ error: e.name }));
+    assert.deepEqual(w, { written: 1 }, "round " + round);
+  }
+  await fetch(term.url + "/fs/write" + q, { method: "POST", body: JSON.stringify({ files: [], delete: ["reuse.bin"] }) });
+});
+
+test("a large paste into the shell arrives complete (input and output flow together)", async () => {
+  // Writing all the input before reading any output deadlocked: the shell could not echo, so it stopped reading.
+  const lines = Array.from({ length: 1500 }, (_, i) => "line " + i + " " + "y".repeat(60));
+  const file = path.join(root, "paste.txt");
+  await new Promise((resolve, reject) => {
+    const ws = new WebSocket(term.url.replace(/^http/, "ws") + "/pty?token=" + encodeURIComponent(term.token));
+    ws.binaryType = "arraybuffer";
+    const t = setTimeout(() => { ws.close(); reject(new Error("the paste stalled")); }, 20000);
+    ws.onopen = () => {
+      ws.send(JSON.stringify({ type: "start", command: "bash", args: ["--noprofile", "--norc", "-i"], cols: 100, rows: 30 }));
+      ws.send(new TextEncoder().encode("cat > paste.txt <<'END'\n" + lines.join("\n") + "\nEND\nexit 0\n"));
+    };
+    ws.onmessage = (ev) => { if (typeof ev.data === "string" && ev.data.includes('"exit"')) { clearTimeout(t); ws.close(); resolve(); } };
+    ws.onerror = () => { clearTimeout(t); reject(new Error("ws error")); };
+  });
+  assert.equal(fs.readFileSync(file, "utf8"), lines.join("\n") + "\n");
+  fs.rmSync(file);
+});
+
 test("stop ends pfterm", async () => {
   assert.deepEqual(await (await call(on, "/v1/terminal", { op: "stop" })).json(), { ok: true, stopped: true });
   await new Promise((r) => setTimeout(r, 300));

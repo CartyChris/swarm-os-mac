@@ -112,8 +112,10 @@ Agents get a real Linux to work in, the same one you can watch:
 | **Linux in this browser** | [unkernel](https://unkernel.dev), a real kernel in WebAssembly | Chrome or Edge 137+ (JSPI) |
 | **Remote host** | Any machine running `pfterm.py` | Its URL and token |
 
-- **Tools.** `run_command`, `write_files` and `read_files` work on whichever Linux is connected. `computer` starts an X11 desktop (Xvfb) and lets agents take screenshots, click and type. `browser` drives Chromium over CDP, live or headless, and returns numbered page elements; private and loopback addresses are blocked.
-- **Linux OS view.** A desktop with a dock: Terminal (xterm), Files, System, Agent activity, the agent's Browser, the Screen, and unkernel.dev's own desktop. On a phone each window fills the screen.
+- **Tools.** `run_command`, `write_files` and `read_files` work on whichever Linux is connected. `computer` drives the full desktop below with screenshots, mouse and keyboard. `browser` drives Chromium over CDP, live or headless, and returns numbered page elements; private and loopback addresses are blocked.
+- **Full desktop.** **🖥 Full desktop** (in *Linux OS* or *Desktop*) shows a real XFCE desktop with panel, dock, file manager, terminal and web browser, live. You watch while agents work; tick **Take control** to use it yourself. The first start installs it (`bridge/swarm-desktop.sh`, apt, dnf or apk), which takes a few minutes. It needs the cloud sandbox, a Linux computer or a remote host, because macOS and the in-browser Linux have no X server. The picture travels over VNC, which listens only on loopback and is reached through `pfterm`'s token-checked `/vnc` tunnel.
+- **Computer use.** The `computer` tool uses a Cua-style set of actions: screenshot, click, double-click, right-click, move, drag, type, key, scroll, cursor position, window list and focus, open URL, launch, wait and clipboard. Any action can return the screen it leaves behind.
+- **Linux OS view.** A desktop with a dock: Terminal (xterm), Files, System, Agent activity, the agent's Browser, the Full desktop, the Screen, and unkernel.dev's own desktop. On a phone each window fills the screen.
 - **Never lose work.** Agents save progress notes as they go. When one hits a usage limit, another model picks up from its notes and partial output, and the handoff is drawn on the board. Notes are also written to `~/.swarm-os/progress.jsonl`, where coding CLIs read them through MCP.
 
 ### Swarm board and automations
@@ -189,7 +191,9 @@ The cloud bridge only speaks https, only to allow-listed hosts, and refuses loop
 
 ### Cloud sandbox (optional)
 
-`api/sandbox.js` gives the web app a Linux machine: a [Vercel Sandbox](https://vercel.com/docs/vercel-sandbox) running `pfterm.py`. Set `SWARM_SANDBOX_CODE` (8+ characters; `SWARM_BRIDGE_TOKEN` is used if it is not set), open **Terminal → Cloud sandbox** and enter the code once. It is checked server-side, then a signed, HttpOnly cookie stands in for 12 hours. Requests must come from the site itself, wrong codes are rate limited, and only sandboxes the route created can be touched. Sandboxes stop after 5–45 minutes (your choice) and are billed to the Vercel team.
+`api/sandbox.js` gives the web app a Linux machine: a [Vercel Sandbox](https://vercel.com/docs/vercel-sandbox) running `pfterm.py`. Set `SWARM_SANDBOX_CODE` (8+ characters; `SWARM_BRIDGE_TOKEN` is used if it is not set), open **Terminal → Cloud sandbox** and enter the code once. It is checked server-side, then a signed, HttpOnly cookie stands in for 12 hours. Requests must come from the site itself, wrong codes are rate limited, and only sandboxes the route created can be touched. Sandboxes stop after 5–45 minutes (your choice), use 2 vCPUs (4 optional) and are billed to the Vercel team. Ports 3000, 5173 and 8000 are exposed for dev-server previews, at unguessable public URLs.
+
+A sandbox is throwaway by default. Tick **Keep my cloud desktop** (Terminal → Settings) to save its disk between sessions, so the desktop is installed once and your files survive. Vercel bills that snapshot storage; the last snapshot is kept for up to 14 days unused, and **Delete the kept desktop** removes it.
 
 Without the cloud bridge, the web app still works fully with browser-reachable providers (OpenRouter, Anthropic, OpenAI, Gemini, Groq, Mistral, xAI, Together, DeepSeek, Moonshot), using keys stored in that browser.
 
@@ -220,7 +224,8 @@ app/renderer/        the SWARM OS harness (single HTML file) + web-app manifest,
 bridge/              the local bridge: proxy, credential discovery, CLI agents, Continue, local servers
 api/bridge.js        the cloud bridge (Vercel function)
 api/sandbox.js       the cloud Linux sandbox (Vercel function + Vercel Sandbox)
-bridge/pfterm.py     PTY + file server for any Linux (local, cloud, remote)
+bridge/pfterm.py     PTY + file server and VNC tunnel for any Linux (local, cloud, remote)
+bridge/swarm-desktop.sh  installs and starts the XFCE desktop agents drive
 scripts/             web build, icon renderer, embedded-bridge sync
 test/                node:test suites and the Electron smoke runner
 ```

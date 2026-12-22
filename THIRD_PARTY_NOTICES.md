@@ -16,6 +16,8 @@ The Elephant–Goldfish workflow (`WORKFLOWS.egm` and `GOLDFISH` in `app/rendere
 
 - **unkernel** 0.3.0 (pithings/unkernel) — MIT for its JavaScript, GPL-2.0-only for the Linux kernel image it boots. SWARM OS does not ship it: the page imports it from jsDelivr only when you choose *Linux in this browser*, and its source is at https://github.com/pithings/unkernel.
 - **WebLLM** 0.2.89 (mlc-ai/web-llm) — Apache-2.0. Imported from jsDelivr only after you turn on *Run a model in this tab*. Model weights come from their publishers under their own licenses.
+- **noVNC** 1.7.0 (`@novnc/novnc`) — MPL-2.0. Imported from jsDelivr only when you open the live desktop; its source is at https://github.com/novnc/noVNC.
+- **Desktop packages** (XFCE, Xvfb, x11vnc, xdotool, ImageMagick, Google Chrome or Epiphany) — not shipped. `bridge/swarm-desktop.sh` installs them on your Linux from its distribution (Chrome from Google), each under its own license.
 - **@vercel/sandbox** 5.3.1 — Apache-2.0. Installed at deploy time for `api/sandbox.js` on Vercel; not part of the Mac app.
 
 ## Reimplemented from (no code included)

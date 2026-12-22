@@ -3,16 +3,23 @@
  *
  * POST /api/sandbox {action, ...}
  *   unlock {code}          → sets a signed, HttpOnly cookie for 12 hours
- *   create {minutes}       → {name, bridge, bridgeToken, timeoutMs}
+ *   create {minutes, keep, vcpus}
+ *                          → {name, bridge, bridgeToken, ports, keep, timeoutMs}
+ *   resume {name, minutes} → same shape; restarts a kept sandbox
  *   status {name}          → {status}            (fails unless it is running)
  *   shell  {name}          → {url, token}        (Vercel's PTY WebSocket)
  *   extend {name, minutes} → {remainingMs}
- *   stop   {name}          → {}
+ *   stop   {name}          → {}             (a kept sandbox saves its disk)
+ *   destroy {name}         → {}             (deletes it and its snapshots)
  *
  * create starts a Vercel Sandbox (Firecracker microVM), writes pfterm.py into
  * it and runs it on an exposed port with a fresh random token, so the page
  * talks to it exactly as it talks to a local pfterm: PTY over WebSocket/SSE
- * plus /fs/* confined to /vercel/sandbox/project.
+ * plus /fs/* confined to /vercel/sandbox/project, and /vnc for the desktop
+ * (VNC itself listens on loopback inside the machine, never on a public port).
+ *
+ * Vercel sandboxes keep their disk by default, which bills for snapshot
+ * storage, so a sandbox is throwaway unless the user asked to keep it.
  *
  * Who may use it: anyone holding SWARM_SANDBOX_CODE (or SWARM_BRIDGE_TOKEN
  * when no separate code is set). The code is checked once, then a cookie
@@ -24,6 +31,8 @@ const fs = require("node:fs");
 const path = require("node:path");
 
 const PORT = 8080;
+const PORTS = [PORT, 3000, 5173, 8000];          // the bridge, then dev-server previews
+const KEEP_MS = 14 * 86400000;                    // a kept disk expires after two weeks unused
 const ROOT = "/vercel/sandbox/project";
 const PREFIX = "swarmos-";
 const COOKIE = "swarm_sbx";
@@ -77,6 +86,37 @@ function createSandboxHandler(opts = {}) {
   const creates = new Map();           // ip → [timestamps]
 
   const ipOf = (req) => String(req.headers["x-forwarded-for"] || req.socket?.remoteAddress || "?").split(",")[0].trim();
+  const domainOf = (box, port) => { const d = String(box.domain(port)); return (/^https?:\/\//.test(d) ? d : "https://" + d).replace(/\/+$/, ""); };
+
+  // Start pfterm with a fresh token and wait until it is that pfterm answering.
+  const startBridge = async (box) => {
+    const bridgeToken = crypto.randomBytes(24).toString("base64url");
+    await box.runCommand({ cmd: "mkdir", args: ["-p", ROOT] });
+    await box.writeFiles([{ path: "/vercel/sandbox/pfterm.py", content: Buffer.from(pftermSource()) }]);
+    // A sandbox that is already running still holds the port with the old token.
+    await box.runCommand({ cmd: "sh", args: ["-c", "pkill -f '[p]fterm\\.py' && sleep 0.5 || true"] });
+    await box.runCommand({ cmd: "python3", args: ["/vercel/sandbox/pfterm.py", "--host", "0.0.0.0", "--port", String(PORT), "--root", ROOT], cwd: ROOT, env: { PFTERM_TOKEN: bridgeToken }, detached: true });
+    const bridge = domainOf(box, PORT);
+    const deadline = now() + healthWaitMs;
+    for (;;) {
+      const ok = await fetchImpl(bridge + "/fs/list?max=1", { headers: { "x-pfterm-token": bridgeToken } }).then((r) => r.ok).catch(() => false);
+      if (ok) break;
+      if (now() > deadline) throw new Error("The sandbox started but its terminal server did not answer.");
+      await new Promise((r) => setTimeout(r, 500));
+    }
+    const ports = {};
+    for (const p of PORTS) { try { ports[p] = domainOf(box, p); } catch { /* port not routed */ } }
+    return { bridge, bridgeToken, ports };
+  };
+
+  // Creating and resuming both start a machine that bills.
+  const startAllowed = (ip) => {
+    const recent = (creates.get(ip) || []).filter((t) => t > now() - 3600000);
+    if (recent.length >= 10) return false;
+    creates.set(ip, [...recent, now()]);
+    return true;
+  };
+
   const getBox = async (Sandbox, name) => {
     if (typeof name !== "string" || !name.startsWith(PREFIX) || !/^[a-z0-9-]{9,64}$/.test(name)) throw Object.assign(new Error("Unknown sandbox."), { code: 404 });
     try { return await Sandbox.get({ name }); } catch { throw Object.assign(new Error("That sandbox no longer exists."), { code: 404 }); }
@@ -122,29 +162,36 @@ function createSandboxHandler(opts = {}) {
       const { Sandbox } = await loadSdk();
       switch (action) {
         case "create": {
-          const recent = (creates.get(ip) || []).filter((t) => t > now() - 3600000);
-          if (recent.length >= 6) return send(429, { ok: false, error: "Six sandboxes in an hour is the limit. Reuse or stop one first." });
-          creates.set(ip, [...recent, now()]);
+          if (!startAllowed(ip)) return send(429, { ok: false, error: "Ten sandbox starts in an hour is the limit. Reuse or stop one first." });
           const minutes = clampMinutes(body.minutes, 30);
-          const bridgeToken = crypto.randomBytes(24).toString("base64url");
+          const keep = body.keep === true;
           const name = PREFIX + crypto.randomBytes(8).toString("hex");
-          const box = await Sandbox.create({ name, ports: [PORT], timeout: minutes * 60000, resources: { vcpus: 2 } });
+          const box = await Sandbox.create({
+            name, ports: PORTS, timeout: minutes * 60000, resources: { vcpus: body.vcpus === 4 ? 4 : 2 }, persistent: keep,
+            ...(keep ? { snapshotExpiration: KEEP_MS, keepLastSnapshots: { count: 1, expiration: KEEP_MS, deleteEvicted: true } } : {}),
+          });
           try {
-            await box.runCommand({ cmd: "mkdir", args: ["-p", ROOT] });
-            await box.writeFiles([{ path: "/vercel/sandbox/pfterm.py", content: Buffer.from(pftermSource()) }]);
-            await box.runCommand({ cmd: "python3", args: ["/vercel/sandbox/pfterm.py", "--host", "0.0.0.0", "--port", String(PORT), "--root", ROOT], cwd: ROOT, env: { PFTERM_TOKEN: bridgeToken }, detached: true });
-            let bridge = String(box.domain(PORT));
-            if (!/^https?:\/\//.test(bridge)) bridge = "https://" + bridge;
-            bridge = bridge.replace(/\/+$/, "");
-            const deadline = now() + healthWaitMs;
-            for (;;) {
-              const ok = await fetchImpl(bridge + "/health").then((r) => r.ok).catch(() => false);
-              if (ok) break;
-              if (now() > deadline) throw new Error("The sandbox started but its terminal server did not answer.");
-              await new Promise((r) => setTimeout(r, 500));
-            }
-            return send(200, { ok: true, name, bridge, bridgeToken, timeoutMs: minutes * 60000 });
+            return send(200, { ok: true, name, keep, ...(await startBridge(box)), timeoutMs: minutes * 60000 });
           } catch (e) {
+            // Nothing of value is on it yet: stop the billing and leave no disk behind.
+            await Promise.resolve(box.stop()).catch(() => {});
+            await Promise.resolve(box.delete?.({ deleteOrphanSnapshots: true })).catch(() => {});
+            throw e;
+          }
+        }
+        case "resume": {
+          const box = await getBox(Sandbox, body.name);
+          const running = box.status === "running";
+          if (!running && !box.persistent) return send(410, { ok: false, error: "That sandbox was not kept, so its disk is gone." });
+          if (!running && !startAllowed(ip)) return send(429, { ok: false, error: "Ten sandbox starts in an hour is the limit. Try again later." });
+          const minutes = clampMinutes(body.minutes, 30);
+          if (!running) await box.update({ timeout: minutes * 60000, resources: { vcpus: body.vcpus === 4 ? 4 : 2 } });
+          try {
+            const started = await startBridge(box);
+            const left = box.expiresAt ? new Date(box.expiresAt).getTime() - now() : 0;
+            return send(200, { ok: true, name: body.name, keep: !!box.persistent, ...started, timeoutMs: left > 0 ? left : minutes * 60000 });
+          } catch (e) {
+            // The disk is the user's work: stop (which saves it), never delete.
             await Promise.resolve(box.stop()).catch(() => {});
             throw e;
           }
@@ -152,23 +199,27 @@ function createSandboxHandler(opts = {}) {
         case "status": {
           const box = await getBox(Sandbox, body.name);
           const status = String(box.status || "unknown");
-          if (status !== "running") return send(410, { ok: false, status, error: "The sandbox is " + status + "." });
-          return send(200, { ok: true, status });
+          if (status !== "running") return send(410, { ok: false, status, keep: !!box.persistent, error: "The sandbox is " + status + "." });
+          return send(200, { ok: true, status, keep: !!box.persistent });
         }
-        case "shell": {
-          const box = await getBox(Sandbox, body.name);
-          const { url, token } = await box.openInteractive();
-          return send(200, { ok: true, url, token });
-        }
+        case "shell":
         case "extend": {
           const box = await getBox(Sandbox, body.name);
+          // Calling into a stopped kept sandbox would silently start (and bill) it again.
+          if (box.status !== "running") return send(410, { ok: false, error: "The sandbox is " + String(box.status || "gone") + "." });
+          if (action === "shell") { const { url, token } = await box.openInteractive(); return send(200, { ok: true, url, token }); }
           const ms = clampMinutes(body.minutes, 15) * 60000;
           await box.extendTimeout(ms);
           return send(200, { ok: true, remainingMs: ms });
         }
         case "stop": {
           const box = await getBox(Sandbox, body.name);
-          await box.stop();
+          if (box.status === "running") await box.stop();
+          return send(200, { ok: true });
+        }
+        case "destroy": {
+          const box = await getBox(Sandbox, body.name);
+          await box.delete({ deleteOrphanSnapshots: true });
           return send(200, { ok: true });
         }
         default:

@@ -17,7 +17,8 @@ const htmlPath = path.join(root, "app", "renderer", "swarm-os.html");
 const BLOCKS = [
   { id: "bridgeSource", file: "bridge/swarm-bridge.mjs" },
   { id: "agentBrowserSource", file: "bridge/agent-browser.mjs" },
-  { id: "pftermSource", file: "bridge/pfterm.py" }
+  { id: "pftermSource", file: "bridge/pfterm.py" },
+  { id: "desktopSource", file: "bridge/swarm-desktop.sh" }
 ];
 
 const html = fs.readFileSync(htmlPath, "utf8");

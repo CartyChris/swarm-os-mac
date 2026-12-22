@@ -14,6 +14,8 @@ import os from "node:os";
 import path from "node:path";
 import http from "node:http";
 import { fileURLToPath } from "node:url";
+import { spawn, spawnSync } from "node:child_process";
+import net from "node:net";
 import { chromium } from "playwright-core";
 import { startBridge } from "../bridge/swarm-bridge.mjs";
 
@@ -150,6 +152,9 @@ const mcp = http.createServer((req, res) => {
 });
 
 let bridge, browser, page, skip = null;
+// The desktop tests start a real X server and session, which outlive the bridge: note what was already running.
+const desktopPids = () => (spawnSync("pgrep", ["-f", "^(\\S*/)?(Xvfb :99|x11vnc -display :99|xfce4-session)"], { encoding: "utf8" }).stdout || "").split("\n").filter(Boolean).map(Number);
+const alreadyRunning = new Set(desktopPids());
 const errors = [];
 const home = fs.mkdtempSync(path.join(os.tmpdir(), "swarm-e2e-home-"));
 
@@ -177,6 +182,7 @@ before(async () => {
   await page.evaluate(() => { SWARM.state.settings.memoryExtract = false; });
 });
 after(async () => {
+  for (const pid of desktopPids()) if (!alreadyRunning.has(pid)) { try { process.kill(pid); } catch { /* already gone */ } }
   await browser?.close();
   await bridge?.close();
   await new Promise((r) => ollama.close(() => r()));
@@ -991,6 +997,148 @@ test("computer use: a Linux desktop starts, takes screenshots, and agents click 
   const note = await page.evaluate(() => SWARM.imageMessage(["data:image/jpeg;base64,AA"], "ollama:llama3.2:3b"));
   assert.match(note.content, /cannot see images/);
   await page.evaluate(() => SWARM.computeTool("run_command", { command: "pkill -f 'xterm -title swarm-e2e' || true" }));
+});
+
+/* Serve noVNC from node_modules where the page expects the CDN. */
+async function routeNovnc() {
+  const dir = path.join(root, "node_modules", "@novnc", "novnc");
+  await page.route(/cdn\.jsdelivr\.net\/npm\/@novnc\/novnc@[^/]+\/(.+)$/, (r) => {
+    const rel = decodeURIComponent(new URL(r.request().url()).pathname.replace(/^\/npm\/@novnc\/novnc@[^/]+\//, ""));
+    const file = path.join(dir, rel);
+    if (!file.startsWith(dir + path.sep) || !fs.existsSync(file)) return r.fulfill({ status: 404, body: "" });
+    return r.fulfill({ status: 200, contentType: "text/javascript", headers: { "Access-Control-Allow-Origin": "*" }, body: fs.readFileSync(file) });
+  });
+}
+
+test("full desktop: XFCE streams live over VNC through pfterm, view only until you take control, Cua actions drive it", async (t) => {
+  if (skip) return t.skip(skip);
+  const have = (b) => process.env.PATH.split(path.delimiter).some((d) => fs.existsSync(path.join(d, b)));
+  if (process.platform !== "linux" || !have("x11vnc") || !have("xfwm4") || !have("xdotool")) return t.skip("needs Linux with the desktop installed (bash bridge/swarm-desktop.sh install)");
+  await routeNovnc();
+  await page.evaluate(() => { SWARM.state.settings.computeApproval = "never"; SWARM.DESKTOP.ready = false; });
+  const cua = await page.evaluate(async () => {
+    const T = (a) => SWARM.computeTool("computer", a);
+    const setup = await T({ action: "setup" });
+    const size = await T({ action: "screen_size" });
+    const moved = await T({ action: "move", x: 321, y: 234 });
+    const pos = await T({ action: "cursor_position" });
+    const launch = await T({ action: "launch", command: "mousepad --disable-server" });
+    await T({ action: "wait", duration: 1.5 });
+    const wins = await T({ action: "windows" });
+    const focus = await T({ action: "focus_window", name: "Mousepad" });
+    const typed = await T({ action: "type", text: "hello from the swarm", screenshot: true });
+    const bad = await T({ action: "key", keys: "ctrl+l; rm -rf /" });
+    const unknown = await T({ action: "teleport" });
+    return { setup, size, moved: moved.ok, pos, launch: launch.ok, wins: wins.output, focus: focus.ok, typed: typed.ok && /^data:image\/jpeg/.test(typed.__image || ""), bad, unknown };
+  });
+  assert.equal(cua.setup.ready, true, JSON.stringify(cua.setup));
+  assert.equal(cua.setup.live, true, "x11vnc should be running: " + JSON.stringify(cua.setup));
+  assert.deepEqual([cua.size.width, cua.size.height], [1280, 800]);
+  assert.ok(cua.moved);
+  assert.deepEqual([cua.pos.x, cua.pos.y], [321, 234], JSON.stringify(cua.pos));
+  assert.ok(cua.launch && cua.focus, JSON.stringify(cua).slice(0, 500));
+  assert.match(cua.wins, /Mousepad/i, "the launched app is listed among the windows");
+  assert.ok(cua.typed, "an action with screenshot: true returns the screen");
+  assert.equal(cua.bad.ok, false, "a key string with shell characters is refused");
+  assert.equal(cua.unknown.ok, false);
+  // The live view: "Full desktop" works from the computer-use view with nothing connected:
+  // it connects a Linux, shows the Linux OS view and opens noVNC on the real screen.
+  await page.evaluate(async () => { for (const [, w] of SWARM.OSUI.wins) if (w.app === "desktop") w.win.querySelector(".os-x").click(); await SWARM.computeDisconnect(); SWARM.state.layout = "advanced"; SWARM.state.view = "desktop"; SWARM.render(); });
+  await page.click('.hero [data-action="os-desktop"], [data-action="os-desktop"]');
+  assert.equal(await page.evaluate(() => SWARM.state.view), "linuxos");
+  await page.waitForFunction(() => SWARM.VNCV.status === "live", null, { timeout: 30000 }).catch(async (e) => { throw new Error("live view: " + JSON.stringify(await page.evaluate(() => ({ st: SWARM.VNCV.status, err: SWARM.VNCV.error, d: SWARM.DESKTOP.phase })))) });
+  const pix = await page.waitForFunction(() => {
+    const c = document.querySelector(".live-screen canvas"); if (!c || c.width < 600) return false;
+    const d = c.getContext("2d").getImageData(0, 0, c.width, c.height).data; const seen = new Set();
+    for (let i = 0; i < d.length; i += 4 * 997) seen.add(d[i] >> 4 << 8 | d[i + 1] >> 4 << 4 | d[i + 2] >> 4);
+    return seen.size > 12 ? { w: c.width, h: c.height, colours: seen.size } : false;
+  }, null, { timeout: 20000 }).then((h) => h.jsonValue());
+  assert.deepEqual([pix.w, pix.h], [1280, 800], "noVNC draws the whole 1280x800 desktop");
+  assert.equal(await page.evaluate(() => SWARM.VNCV.rfb.viewOnly), true, "view only until you take control");
+  // Take control: the mouse goes through noVNC, the tunnel and x11vnc to the real X server.
+  await page.check('.os-live-bar [data-l="ctl"]');
+  assert.equal(await page.evaluate(() => SWARM.VNCV.rfb.viewOnly), false);
+  const box = await page.locator(".live-screen canvas").boundingBox();
+  await page.mouse.move(box.x + box.width * 0.25, box.y + box.height * 0.75);
+  await page.mouse.move(box.x + box.width * 0.5, box.y + box.height * 0.5, { steps: 4 });
+  await page.waitForTimeout(600);
+  const after = await page.evaluate(() => SWARM.computeTool("computer", { action: "cursor_position" }));
+  assert.ok(Math.abs(after.x - 640) <= 12 && Math.abs(after.y - 400) <= 12, "the pointer moved on the Linux screen: " + JSON.stringify(after));
+  await page.screenshot({ path: path.join(outDir, "linux-desktop-live.png") });
+  await page.uncheck('.os-live-bar [data-l="ctl"]');
+  await page.evaluate(() => { for (const [id, w] of SWARM.OSUI.wins) if (w.app === "desktop") w.win.querySelector(".os-x").click(); });
+  assert.equal(await page.evaluate(() => SWARM.VNCV.rfb), null, "closing the window closes the VNC connection");
+  await page.evaluate(() => SWARM.computeTool("run_command", { command: "pkill -f 'mousepad --disable-server' || true" }));
+});
+
+test("cloud sandbox: commands run in the workspace without a function call each, and a kept desktop is stopped, resumed and deleted", async (t) => {
+  if (skip) return t.skip(skip);
+  if (process.platform === "win32") return t.skip("pfterm needs a POSIX host");
+  // A local pfterm plays the sandbox; only the /api/sandbox function is faked.
+  const port = await new Promise((r) => { const sv = net.createServer(); sv.listen(0, "127.0.0.1", () => { const p = sv.address().port; sv.close(() => r(p)); }); });
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "swarm-fake-sbx-")), token = "e2e-sandbox-token-0123456789";
+  const pf = spawn("python3", [path.join(root, "bridge", "pfterm.py"), "--host", "127.0.0.1", "--port", String(port), "--root", dir], { env: { ...process.env, PFTERM_TOKEN: token }, stdio: "ignore" });
+  const calls = [], starts = []; let n = 0, resumeStatus = 200;
+  const box = (name, keep) => ({ ok: true, name, keep, bridge: "http://127.0.0.1:" + port, bridgeToken: token, ports: {}, timeoutMs: 1800000 });
+  await page.route("**/api/sandbox", (r) => {
+    const b = JSON.parse(r.request().postData() || "{}"); calls.push(b);
+    const reply = (status, j) => r.fulfill({ status, contentType: "application/json", body: JSON.stringify(j) });
+    if (b.action === "create") return reply(200, box("swarmos-" + String(++n).padStart(16, "0"), !!b.keep));
+    if (b.action === "resume") return resumeStatus === 200 ? reply(200, box(b.name, true)) : reply(resumeStatus, { ok: false, error: "resume failed " + resumeStatus });
+    if (b.action === "shell") return reply(500, { ok: false, error: "no Vercel PTY here" });
+    return reply(200, { ok: true });
+  });
+  page.on("websocket", (ws) => ws.on("framesent", (f) => { if (ws.url().includes(":" + port + "/pty") && typeof f.payload === "string") starts.push(JSON.parse(f.payload)); }));
+  const onDialog = (d) => d.accept();
+  page.on("dialog", onDialog);
+  try {
+    for (let i = 0; i < 100 && !(await fetch("http://127.0.0.1:" + port + "/health").then((r) => r.ok, () => false)); i++) await new Promise((r) => setTimeout(r, 50));
+    const first = await page.evaluate(async () => {
+      SWARM.state.settings.computeApproval = "never"; SWARM.state.settings.sandboxKeep = true;
+      localStorage.removeItem("swarmos.sandbox.kept"); sessionStorage.removeItem("swarmos.sandbox");
+      const ok = await SWARM.computeConnect("cloud");
+      await SWARM.computeTool("write_files", { files: [{ path: "note.txt", content: "kept-work" }] });
+      const run = await SWARM.computeTool("run_command", { command: "cat note.txt" });
+      return { ok, out: run.output, kept: localStorage.getItem("swarmos.sandbox.kept") };
+    });
+    assert.ok(first.ok, "cloud did not connect");
+    assert.match(first.out, /kept-work/);
+    assert.equal(first.kept, "swarmos-0000000000000001");
+    assert.deepEqual([calls[0].action, calls[0].keep, calls[0].vcpus], ["create", true, 2]);
+    assert.ok(!calls.some((c) => c.action === "shell"), "a command must not cost a function call");
+    assert.equal(starts.at(-1).cwd, "/vercel/sandbox/project", "commands start in the folder the file API writes to");
+
+    // A new tab or session (nothing in sessionStorage): the kept machine is woken, not replaced.
+    const again = async () => page.evaluate(async () => { sessionStorage.removeItem("swarmos.sandbox"); const ok = await SWARM.computeConnect("cloud"); return { ok, err: SWARM.COMPUTE.error, kept: localStorage.getItem("swarmos.sandbox.kept") }; });
+    calls.length = 0;
+    assert.ok((await again()).ok);
+    assert.deepEqual(calls.map((c) => c.action + ":" + c.name), ["resume:swarmos-0000000000000001"]);
+
+    // A passing failure must not start a second machine or forget the kept one.
+    resumeStatus = 502; calls.length = 0;
+    const failed = await again();
+    assert.deepEqual([failed.ok, failed.kept], [false, "swarmos-0000000000000001"]);
+    assert.ok(!calls.some((c) => c.action === "create"));
+
+    // Gone for good: make a new one.
+    resumeStatus = 410; calls.length = 0;
+    const gone = await again();
+    assert.deepEqual([gone.ok, gone.kept], [true, "swarmos-0000000000000002"]);
+    assert.deepEqual(calls.map((c) => c.action), ["resume", "create"]);
+
+    await page.evaluate(() => { SWARM.state.layout = "advanced"; SWARM.state.view = "terminal"; SWARM.render(); });
+    calls.length = 0;
+    await page.click('details:has([data-action="sandbox-delete"]) > summary');
+    await page.click('[data-action="sandbox-delete"]');
+    await page.waitForFunction(() => !localStorage.getItem("swarmos.sandbox.kept") && SWARM.COMPUTE.status === "idle", null, { timeout: 10000 });
+    assert.deepEqual(calls.filter((c) => c.action !== "shell").map((c) => c.action + ":" + c.name), ["destroy:swarmos-0000000000000002"]);
+  } finally {
+    page.off("dialog", onDialog);
+    await page.unroute("**/api/sandbox");
+    await page.evaluate(async () => { SWARM.state.settings.sandboxKeep = false; sessionStorage.removeItem("swarmos.sandbox"); await SWARM.computeConnect("local"); }).catch(() => {});
+    pf.kill();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test("agent browser through the tool: open, snapshot with numbered elements, screenshot as an image", async (t) => {
