@@ -187,7 +187,7 @@ after(async () => {
   await bridge?.close();
   await new Promise((r) => ollama.close(() => r()));
   mcp.close();
-  fs.rmSync(home, { recursive: true, force: true });
+  fs.rmSync(home, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
 });
 
 test("pairs with the built-in bridge without a pasted token", { skip: false }, async (t) => {

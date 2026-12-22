@@ -44,7 +44,7 @@ before(async () => {
   // redirect from a public-looking host to 127.0.0.1 can be exercised offline.
   on = await startBridge({ port: 0, token: "browser-test-token", home, env, quiet: true, allowBrowser: true, chromeArgs: ["--host-resolver-rules=MAP public.test 127.0.0.1"] });
 });
-after(async () => { await on?.close(); await off?.close(); server?.close(); fs.rmSync(tmp, { recursive: true, force: true }); });
+after(async () => { await on?.close(); await off?.close(); server?.close(); fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }); });   // Chrome may still be writing its profile
 
 const call = (b, body) => fetch(b.url + "/v1/browser", { method: "POST", headers: { "X-Swarm-Token": "browser-test-token", "Content-Type": "application/json" }, body: JSON.stringify(body) }).then(async (r) => ({ status: r.status, ...(await r.json()) }));
 const act = (action, args) => call(on, { op: "act", action, args });
@@ -122,5 +122,9 @@ test("a remote CDP endpoint (http /json/version) connects the same way; stop clo
     assert.equal((await act("open", { url: "http://127.0.0.1:" + port + "/" })).result.title, "Agent test");
     assert.equal((await call(on, { op: "stop" })).stopped, true);
     assert.equal((await act("info")).status, 409);
-  } finally { try { remote.proc.kill("SIGKILL"); } catch { /* gone */ } }
+  } finally {
+    const gone = remote.proc.exitCode !== null || remote.proc.signalCode !== null ? null : new Promise((r) => remote.proc.once("exit", r));
+    try { remote.proc.kill("SIGKILL"); } catch { /* gone */ }
+    await gone;   // its profile is deleted with the test folder
+  }
 });
