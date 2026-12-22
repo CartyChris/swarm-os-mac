@@ -152,22 +152,28 @@ test("deleting a session never lets it swallow the next request (its descriptor 
   await fetch(term.url + "/fs/write" + q, { method: "POST", body: JSON.stringify({ files: [], delete: ["reuse.bin"] }) });
 });
 
-test("a large paste into the shell arrives complete (input and output flow together)", async () => {
-  // Writing all the input before reading any output deadlocked: the shell could not echo, so it stopped reading.
-  const lines = Array.from({ length: 1500 }, (_, i) => "line " + i + " " + "y".repeat(60));
-  const file = path.join(root, "paste.txt");
+test("a large paste arrives complete while the program echoes it back (input and output flow together)", async () => {
+  // Writing all the input before reading any output deadlocked: the program could not echo, so it stopped reading.
+  // A raw-mode reader, because how a shell's line editor copes with a flood differs between systems.
+  const data = Buffer.from(Array.from({ length: 1500 }, (_, i) => "line " + i + " " + "y".repeat(60)).join("\n"));
+  const reader = "import os,tty\ntty.setraw(0); os.write(1,b'READY'); got=b''\n" +
+    "while len(got)<" + data.length + ":\n d=os.read(0,4096); got+=d; os.write(1,d)\nopen('paste.bin','wb').write(got)";
+  const file = path.join(root, "paste.bin");
   await new Promise((resolve, reject) => {
     const ws = new WebSocket(term.url.replace(/^http/, "ws") + "/pty?token=" + encodeURIComponent(term.token));
     ws.binaryType = "arraybuffer";
+    let seen = "", sent = false;
     const t = setTimeout(() => { ws.close(); reject(new Error("the paste stalled")); }, 20000);
-    ws.onopen = () => {
-      ws.send(JSON.stringify({ type: "start", command: "bash", args: ["--noprofile", "--norc", "-i"], cols: 100, rows: 30 }));
-      ws.send(new TextEncoder().encode("cat > paste.txt <<'END'\n" + lines.join("\n") + "\nEND\nexit 0\n"));
+    ws.onopen = () => ws.send(JSON.stringify({ type: "start", command: "python3", args: ["-c", reader], cols: 100, rows: 30 }));
+    ws.onmessage = (ev) => {
+      if (typeof ev.data === "string") { if (ev.data.includes('"exit"')) { clearTimeout(t); ws.close(); resolve(); } return; }
+      if (!sent && (seen += new TextDecoder().decode(ev.data)).includes("READY")) { sent = true; ws.send(data); }
     };
-    ws.onmessage = (ev) => { if (typeof ev.data === "string" && ev.data.includes('"exit"')) { clearTimeout(t); ws.close(); resolve(); } };
     ws.onerror = () => { clearTimeout(t); reject(new Error("ws error")); };
   });
-  assert.equal(fs.readFileSync(file, "utf8"), lines.join("\n") + "\n");
+  const got = fs.readFileSync(file);
+  assert.equal(got.length, data.length);
+  assert.ok(got.equals(data), "the bytes arrived unchanged and in order");
   fs.rmSync(file);
 });
 
