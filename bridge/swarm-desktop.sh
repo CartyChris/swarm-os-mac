@@ -9,7 +9,8 @@
 # VNC listens on loopback only: the browser reaches it through pfterm's token-checked /vnc tunnel.
 # Agents drive the same screen with xdotool and see it with ImageMagick's import.
 #
-# Prints "STEP ..." lines as it goes and ends with DESKTOP_READY or DESKTOP_FAILED <why>.
+# Prints "STEP ..." lines as it goes and ends with DESKTOP_READY or DESKTOP_FAILED <why>
+# (install on its own starts nothing, and ends with DESKTOP_INSTALLED).
 # Usage: bash swarm-desktop.sh [install|start|status]   (default: install then start)
 set -u
 DISP="${SWARM_DISPLAY:-99}"; W="${SWARM_W:-1280}"; H="${SWARM_H:-800}"; VNC_PORT="${SWARM_VNC_PORT:-5999}"   # 5900 + display, clear of a VNC server you already run
@@ -129,7 +130,10 @@ status() {
 }
 
 case "${1:-all}" in
-  install) install_pkgs; install_browser; write_launchers; status ;;
+  install)
+    install_pkgs; install_browser; write_launchers; status
+    have Xvfb && have xdotool && have import || fail "the X server or tools are missing"
+    echo DESKTOP_INSTALLED; exit 0 ;;
   start) start_desktop; status ;;
   status) status; exit 0 ;;
   all|*) install_pkgs; install_browser; write_launchers; start_desktop; status ;;

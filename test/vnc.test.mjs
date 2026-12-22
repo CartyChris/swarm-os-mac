@@ -1,7 +1,7 @@
 // pfterm's /vnc tunnel: WebSocket <-> the desktop's loopback VNC port, behind the same token.
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import net from "node:net";
 import fs from "node:fs";
 import os from "node:os";
@@ -79,4 +79,18 @@ test("against a real x11vnc on :5999 (when one is running here), the RFB greetin
     assert.match(new TextDecoder().decode(await nextMessage(ws)), /^RFB 003\.00\d\n$/);
     ws.close();
   } finally { real.proc.kill("SIGKILL"); }
+});
+
+test("swarm-desktop.sh install succeeds without an X server running (it starts nothing)", { skip: process.platform !== "linux" }, () => {
+  // Stand-ins for every tool it looks for, so nothing real is installed or started.
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "desk-install-"));
+  const bin = path.join(tmp, "bin");
+  fs.mkdirSync(bin);
+  for (const n of ["Xvfb", "x11vnc", "xdotool", "import", "xprop", "xfwm4", "xfce4-terminal", "dpkg", "chromium", "xdg-mime", "gio"]) fs.writeFileSync(path.join(bin, n), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+  for (const n of ["apt-get", "sudo"]) fs.writeFileSync(path.join(bin, n), "#!/bin/sh\necho 'the test must not install' >&2; exit 9\n", { mode: 0o755 });
+  const script = path.join(path.dirname(PFTERM), "swarm-desktop.sh");
+  const r = spawnSync("bash", [script, "install"], { env: { PATH: bin + path.delimiter + "/usr/bin:/bin", HOME: tmp, SWARM_DISPLAY: "57" }, encoding: "utf8", timeout: 30000 });
+  fs.rmSync(tmp, { recursive: true, force: true });
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.match(r.stdout, /DESKTOP_INSTALLED\s*$/);
 });
