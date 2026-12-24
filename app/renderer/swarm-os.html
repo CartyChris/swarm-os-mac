@@ -754,7 +754,7 @@ html[data-theme=paper] .rt-chart,html[data-theme=light] .rt-chart,html[data-them
 .insight-cols{display:block;width:100%;height:92px;border-bottom:1px solid var(--line2)}
 .insight-cols .b{fill:var(--accent)}.insight-cols .h{fill:transparent}.insight-cols g:hover .h{fill:var(--panel3)}
 .insight-axis{display:flex;justify-content:space-between;font-size:10.5px;color:var(--muted);margin-top:5px;font-family:var(--mono)}
-.insight-bars{display:grid;gap:7px}.insight-bar{display:grid;grid-template-columns:minmax(76px,32%) minmax(0,1fr) auto;gap:9px;align-items:center;font-size:12px}
+.insight-bars{display:grid;gap:7px}.insight-bar{display:grid;grid-template-columns:minmax(76px,30%) minmax(0,1fr) 84px;gap:9px;align-items:center;font-size:12px}
 .insight-bar>span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.insight-bar svg{display:block;width:100%;height:9px}
 .insight-bar .n{font-family:var(--mono);font-size:11px;color:var(--soft);white-space:nowrap}
 .insight-key{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;margin-top:9px}.insight-key i{display:inline-block;width:9px;height:9px;border-radius:3px;margin-right:6px}
@@ -770,6 +770,9 @@ html[data-theme=paper] .rt-chart,html[data-theme=light] .rt-chart,html[data-them
 .insight-detail dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:3px 14px;margin:0 0 9px}.insight-detail dt{color:var(--muted)}.insight-detail dd{margin:0;overflow-wrap:anywhere}
 @media(max-width:620px){.insight-span{grid-template-columns:minmax(0,1fr) 30% 52px;gap:7px}}
 @media(prefers-reduced-motion:reduce){.insight-tw svg{transition:none}}
+.insight-group{margin:14px 0 4px;font-size:12.5px;font-weight:650}.insight-group .subtle{font-weight:400;margin-left:8px}
+.insight-cmp th:first-child{width:22%}.insight-cmp td{overflow-wrap:anywhere}.insight-best{color:var(--green);font-weight:650}
+.insight-dupe{border:1px solid var(--line2);border-radius:var(--r3);padding:10px 12px;margin-bottom:8px;font-size:12.5px}.insight-dupe p{margin:0 0 6px}
 /* [/slot:css:insight] */
 
 </style>
@@ -3821,7 +3824,8 @@ const DEFAULT_SETTINGS = {
   /* [/slot:settings:chat] */
 
   /* [slot:settings:insight] */
-  /* [/slot:settings:insight] */
+    insightFilters: [],
+/* [/slot:settings:insight] */
 };
 
 const state = {
@@ -7484,8 +7488,10 @@ function renderMemory() {
   const counts = {}; state.memories.forEach(m => counts[m.kind || "fact"] = (counts[m.kind || "fact"] || 0) + 1);
   return `<div class="grid">
     ${hero("Long-term memory", "Core memory rides along in every prompt. Archival memories are recalled by relevance to each request. Facts are extracted after every turn, near-duplicates are merged, and runs that miss their criteria leave a lesson.",
-      `<button class="btn" data-nav="dreams">☾ Dreaming</button>
-       <button class="btn" data-action="mem-export">Export</button>
+      `<button class="btn" data-nav="dreams">${I.moon} Dreaming</button>
+       <button class="btn" data-action="insight-mem-dupes">${I.copy} Find duplicates</button>
+       <label class="btn" style="margin:0" tabindex="0">Import<input id="insightMemFile" type="file" accept=".json,application/json" hidden></label>
+       <button class="btn" data-action="mem-export">${I.download} Export</button>
        <button class="btn ghost" data-action="clear-memories">Forget all</button>`)}
     <div class="cols2">
       <div class="panel">
@@ -7504,7 +7510,7 @@ function renderMemory() {
           <input id="memQuery" placeholder="Search memories…" value="${esc(state.memQuery || "")}" style="flex:1;min-width:140px">
           <div class="chips">${["", "fact", "preference", "lesson"].map(k => `<button class="chip ${kindF === k ? "active" : ""}" data-action="mem-kind" data-kind="${k}">${k || "all"}${k ? " " + (counts[k] || 0) : ""}</button>`).join("")}</div>
         </div>
-        <div class="scroll" style="max-height:min(52dvh,520px)">${list.map(memoryRow).join("") || `<div class="empty">Nothing yet. Tell the orchestrator about yourself, or type above.</div>`}</div>
+        <div class="scroll" style="max-height:min(52dvh,520px)">${insightDupes()}${list.map(insightMemRow).join("") || `<div class="empty">${q || kindF ? "No memory matches this search." : "Nothing yet."} Tell the orchestrator about yourself, or type above.</div>`}</div>
       </div>
     </div>
     <details class="panel">
@@ -10029,11 +10035,12 @@ function renderActivity() {
         <div class="chips">
           <button class="chip ${!f.kind && !f.level ? "active" : ""}" data-action="audit-kind" data-kind="">All ${fmtNum(state.events.length)}</button>
           ${AUDIT_KINDS.filter(k => counts[k]).map(k => `<button class="chip ${f.kind === k ? "active" : ""}" data-action="audit-kind" data-kind="${k}">${k} ${fmtNum(counts[k])}</button>`).join("")}
-          ${f.level ? `<button class="chip active" data-action="audit-level" data-level="">problems only ✕</button>` : ""}
-          ${f.ref ? `<button class="chip active" data-action="audit-ref-clear" title="Showing one item's activity">${esc(refLabel)} ✕</button>` : ""}
+          ${f.level ? `<button class="chip active" data-action="audit-level" data-level="">Problems only ${I.x}</button>` : ""}
+          ${f.ref ? `<button class="chip active" data-action="audit-ref-clear" title="Showing one item's activity">${esc(refLabel)} ${I.x}</button>` : ""}
         </div>
       </div>
-      ${shown.length ? `<div class="audit">${shown.map(e => `
+      ${insightFilterBar()}
+      ${shown.length ? `<div class="audit">${insightGroups(shown).map(g => (g.title ? `<h4 class="insight-group">${esc(g.title)} <span class="subtle">${g.rows.length} events${g.failed ? `, ${g.failed} failed` : ""}${g.cost ? ", " + fmtMoney(g.cost) : ""}</span></h4>` : "") + g.rows.map(e => `
         <details class="audit-row lvl-${esc(e.level || "info")}" data-keep="a-${e.id}" ${keepOpen("a-" + e.id)}>
           <summary>
             <time datetime="${esc(e.created)}" title="${esc(e.created)}${e.started ? " · started " + esc(e.started) : ""}">${esc(clock(e.created))}</time>
@@ -10043,7 +10050,7 @@ function renderActivity() {
             <span class="audit-ms">${e.ms != null ? fmtMs(e.ms) : ""}${e.cost ? " · " + fmtMoney(e.cost) : ""}</span>
           </summary>
           <pre class="audit-detail">${esc(JSON.stringify({ id: e.id, at: e.created, started: e.started, ms: e.ms, ok: e.ok, model: e.model, provider: e.provider, tool: e.tool, url: e.url, tokens: e.tokens, cost: e.cost, error: e.error, refs: e.refs, detail: e.detail }, (k, v) => v === undefined ? undefined : v, 2))}</pre>
-        </details>`).join("")}</div>
+        </details>`).join("")).join("")}</div>
         ${rows.length > shown.length ? `<button class="btn small" style="margin-top:10px" data-action="audit-more">Show more (${rows.length - shown.length} older)</button>` : ""}`
       : `<div class="empty">Nothing matches. Every action the swarm takes appears here as it happens.</div>`}
     </div>
@@ -13689,24 +13696,10 @@ function renderHistory() {
     ${hero("History", "Every swarm and every lane run is kept. Open one to read its agents, or replay it against a different model line-up.",
       `<label class="btn" style="margin:0">Import a run<input id="importRun" type="file" accept=".json,application/json" hidden></label>
        <button class="btn danger" data-action="clear-history">Clear history</button>`)}
-    <div class="panel">
-      <div class="panel-title"><div><h3>Swarm runs</h3><p>${state.swarms.length} recorded.</p></div></div>
-      ${state.swarms.length ? `<table class="data"><thead><tr><th>When</th><th>Objective</th><th>Agents</th><th>Hops</th><th>Cost</th><th>DoD</th><th>Status</th><th></th></tr></thead><tbody>
-        ${state.swarms.slice(0, 60).map(x => {
-          const unmet = x.dod ? x.dod.criteria.filter(c => c.status === "unmet").length : null;
-          return `<tr>
-            <td>${fmtTime(x.created)}</td>
-            <td style="max-width:340px">${esc(x.objective.slice(0, 130))}</td>
-            <td>${x.agents.length}</td><td>${x.hops}</td><td>${fmtMoney(x.metrics?.cost)}</td>
-            <td>${x.dod ? (unmet ? `<span class="pill bad">${unmet} unmet</span>` : `<span class="pill ok">clean</span>`) : `<span class="pill">none</span>`}</td>
-            <td><span class="pill ${x.status === "complete" ? "ok" : x.status === "failed" ? "bad" : ""}">${esc(x.status)}</span></td>
-            <td class="row"><button class="btn tiny" data-open-swarm="${x.id}">open</button><button class="btn tiny" data-replay-swarm="${x.id}">replay</button></td>
-          </tr>`;
-        }).join("")}</tbody></table>` : `<div class="empty">No runs yet.</div>`}
-    </div>
+    ${insightHistory()}
     <div class="panel">
       <div class="panel-title"><div><h3>Ops lane runs</h3><p>${state.runs.length} recorded.</p></div></div>
-      ${state.runs.length ? `<div class="scroll" style="max-height:400px">${state.runs.slice(0, 50).map(r => `<div class="rowitem"><span class="ico">${OPS.find(o => o.key === r.laneKey)?.icon || "▦"}</span><div class="info"><b>${esc(r.title)}</b><p>${esc((r.input || "").slice(0, 90))} · ${fmtTime(r.created)}</p></div><span class="pill ${r.status === "complete" ? "ok" : r.status === "failed" ? "bad" : ""}">${esc(r.status)}</span><button class="btn tiny" data-open-run="${r.id}">open</button></div>`).join("")}</div>` : `<div class="empty">No lane runs yet.</div>`}
+      ${state.runs.length ? `<div class="scroll" style="max-height:400px">${state.runs.slice(0, 50).map(r => `<div class="rowitem"><span class="ico">${OPS.find(o => o.key === r.laneKey)?.icon || I.layers}</span><div class="info"><b>${esc(r.title)}</b><p>${esc((r.input || "").slice(0, 90))} · ${fmtTime(r.created)}</p></div><span class="pill ${r.status === "complete" ? "ok" : r.status === "failed" ? "bad" : ""}">${esc(r.status)}</span><button class="btn tiny" data-open-run="${r.id}">open</button></div>`).join("")}</div>` : `<div class="empty">No lane runs yet.</div>`}
       ${state.selectedRun ? (() => { const r = state.runs.find(x => x.id === state.selectedRun); return r ? `<hr class="hr"><div class="panel-title"><div><h3>${esc(r.title)}</h3><p>${esc(r.model)} · ${fmtTime(r.created)}</p></div><button class="btn small" data-action="close-run">Close</button></div>${md(r.output || "")}` : "" })() : ""}
     </div>
   </div>`;
@@ -14816,6 +14809,16 @@ async function doAction(action, el) {
     case "insight-span": { const u = insightUi(); u.sel = u.sel === el.dataset.id ? "" : el.dataset.id; return render() }
     case "insight-zoom": { const u = insightUi(); u.zoom = el.dataset.id || ""; return render() }
     case "insight-errs": { const u = insightUi(); u.errs = !u.errs; return render() }
+    case "insight-cmp-clear": { insightUi().cmp = []; return render() }
+    case "insight-group": { const u = insightUi(); u.group = !u.group; return render() }
+    case "insight-filter-save": { const f = state.auditFilter || {}, name = [f.level && "Problems", f.kind, f.q && `"${f.q}"`].filter(Boolean).join(" ").slice(0, 40); state.settings.insightFilters = [...(state.settings.insightFilters || []).filter(x => x.name !== name), { name, q: f.q || "", kind: f.kind || "", level: f.level || "" }].slice(-12); await saveSettings(); toast("Filter saved: " + name); return render() }
+    case "insight-filter-use": { const x = (state.settings.insightFilters || [])[+el.dataset.i]; if (x) state.auditFilter = { q: x.q, kind: x.kind, level: x.level }; return render() }
+    case "insight-filter-del": { state.settings.insightFilters = (state.settings.insightFilters || []).filter((x, i) => i !== +el.dataset.i); await saveSettings(); return render() }
+    case "insight-mem-edit": { insightUi().edit = el.dataset.id || ""; render(); $("#insightMemText")?.focus(); return }
+    case "insight-mem-save": { const m = state.memories.find(x => x.id === el.dataset.id), text = ($("#insightMemText")?.value || "").trim(); if (text.length < 6) return toast("A memory needs at least 6 characters."); if (m && text !== m.text) { m.revisions = [...(m.revisions || []), { text: m.text, at: ts() }].slice(-5); m.text = text; m.updated = ts(); await DB.put("memories", m) } insightUi().edit = ""; return render() }
+    case "insight-mem-dupes": { const u = insightUi(); u.dupes = u.dupes ? null : {}; return render() }
+    case "insight-mem-skip": { (insightUi().dupes ||= {})[el.dataset.id] = 1; return render() }
+    case "insight-mem-merge": { const k = state.memories.find(x => x.id === el.dataset.id), d = state.memories.find(x => x.id === el.dataset.drop); if (k && d) { insightMerge(k, d); await DB.put("memories", k); await DB.del("memories", d.id); toast("Merged. The other wording is kept in this memory's history.") } return render() }
 /* [/slot:actions:insight] */
 
     default: console.warn("Unhandled action:", action);
@@ -15342,6 +15345,13 @@ function selfTest() {
     const sp = [{ id: "a", kind: "agent", label: "A" }, { id: "b", parent: "a", kind: "model", label: "B", ok: false }, { id: "c", parent: "a", kind: "model", label: "C", ok: true }], ids = u => insightTraceRows(sp, { shut: {}, ...u }).map(r => r.s.id).join("");
     return ids({}) === "abc" && ids({ errs: true }) === "ab" && ids({ shut: { a: true } }) === "a" && ids({ zoom: "b" }) === "b" ? true : [ids({}), ids({ errs: true }), ids({ shut: { a: true } }), ids({ zoom: "b" })].join("|");
   });
+  check("history search, sort and comparison use saved run numbers", () => {
+    const keep = state.swarms, mk = (id, o, cost, met) => ({ id, objective: o, created: "2026-01-0" + id + "T00:00:00Z", status: "complete", agents: [], metrics: { cost, tokens: 5 }, dod: { criteria: [{ status: met ? "met" : "unmet" }] } });
+    try { state.swarms = [mk("1", "alpha", 3, true), mk("2", "beta", 9, false)]; const ids = u => insightRunList({ hq: "", hsort: "new", ...u }).map(r => r.id).join(""), r = insightRun(state.swarms[0]); return ids({}) === "21" && ids({ hsort: "score" }) === "12" && ids({ hq: "BETA" }) === "2" && r.score === 1 && r.ms === null ? true : [ids({}), ids({ hsort: "score" }), r.score, r.ms].join("|") } finally { state.swarms = keep }
+  });
+  check("memory merge keeps one entry and its history", () => {
+    const keep = state.memories; try { const a = { id: "x1", text: "Prefers TypeScript strict mode always", uses: 1 }, b = { id: "x2", text: "Always prefers TypeScript strict mode", uses: 2, pinned: true }; state.memories = [a, b]; const n = insightDupePairs(state.memories).length; insightMerge(a, b); return n === 1 && state.memories.length === 1 && a.uses === 3 && a.pinned && a.revisions[0].text === b.text ? true : "pairs " + n + ", left " + state.memories.length } finally { state.memories = keep }
+  });
 /* [/slot:selftest:insight] */
 
   return { pass, fail, results };
@@ -15568,6 +15578,7 @@ function insightTraceView() {
   };
   return `<div class="grid">${hero("Trace", "Every model call, agent, search and CLI spawn in this run, placed on one timeline and nested by who called whom.", `<button class="btn" data-action="export-trace">${I.download} Export trace</button><button class="btn" data-action="clear-trace">${I.trash2} Clear</button>`)}
     <div class="metrics">${[[m.calls, "Model calls"], [m.agents, "Agents"], [m.toolCalls, "Tool calls"], [m.searches, "Searches"], [m.fetches, "Pages read"], [m.cacheHits, "Cache hits"], [fmtNum(m.tokens), "Tokens"], [fmtMoney(m.cost), "Metered cost"]].map(([v, l]) => `<div class="metric"><b>${v}</b><span>${l}</span></div>`).join("")}</div>
+    ${insightSpend()}
     <div class="panel"><div class="panel-title"><div><h3>Waterfall</h3><p>${spans.length ? `${spans.length} spans over ${fmtMs(w)}, ${bad} failed.` : "Nothing recorded yet."}</p></div></div>
       <div class="insight-tools"><input id="insightTq" data-insight-in="tq" placeholder="Find a span" aria-label="Find a span" value="${esc(ui.tq)}"><button class="chip ${ui.errs ? "active" : ""}" aria-pressed="${ui.errs}" data-action="insight-errs">Failed only (${bad})</button>${z ? `<button class="btn small" data-action="insight-zoom" data-id="">${I.x} Leave zoom: ${esc(z.label.slice(0, 40))}</button>` : ""}</div>
       ${rows.length ? `<div class="insight-wf">${rows.map(row).join("")}</div><div class="insight-axis"><span>0</span><span>${fmtMs(w / 2)}</span><span>${fmtMs(w)}</span></div>` : `<div class="empty">${spans.length ? "No span matches these filters." : state.settings.traceEnabled ? "Nothing recorded yet. Run a swarm and its calls appear here live." : "Tracing is off. Turn it on in Settings to record spans."}</div>`}
@@ -15583,6 +15594,73 @@ function insightTip(target, x, y) {
 document.addEventListener("pointermove", e => insightTip(e.target, e.clientX, e.clientY), { passive: true });
 document.addEventListener("input", e => { const k = e.target?.dataset?.insightIn; if (k) { insightUi()[k] = e.target.value; scheduleRender(120) } });
 document.addEventListener("change", e => { const k = e.target?.dataset?.insightSel; if (k) { insightUi()[k] = e.target.value; render() } });
+function insightSpend() {
+  const prov = Object.entries(RUN.metrics.byProvider || {}).sort((a, b) => b[1].calls - a[1].calls);
+  return prov.length ? `<div class="panel"><div class="panel-title"><div><h3>Spend by provider</h3><p>Providers on a subscription are marked. Their usage counts against that plan, not the dollar total.</p></div></div><table class="data"><thead><tr><th>Provider</th><th>Calls</th><th>Tokens</th><th>Cost</th></tr></thead><tbody>${prov.map(([pid, v]) => `<tr><td>${esc(providerCfg(pid)?.label || pid)} ${v.subscription ? `<span class="pill accent">plan</span>` : ""}</td><td>${v.calls}</td><td>${fmtNum(v.tokens)}</td><td>${v.subscription && !v.cost ? "on plan" : fmtMoney(v.cost)}</td></tr>`).join("")}</tbody></table></div>` : "";
+}
+/* One saved run as comparable numbers. Anything not recorded stays null and is shown as such. */
+function insightRun(sw) {
+  const t0 = Date.parse(sw.created), ends = state.events.filter(e => e.refs?.swarm === sw.id).map(e => Date.parse(e.created)).concat((sw.agents || []).flatMap(a => [a.finished, a.ended, a.completed, a.finishedAt].map(x => typeof x === "number" ? x : Date.parse(x)))).filter(n => n >= t0);
+  const cr = sw.dod?.criteria || [], met = cr.filter(c => c.status === "met").length;
+  return { id: sw.id, objective: sw.objective || "", created: sw.created, status: sw.status, agents: (sw.agents || []).length, failed: (sw.agents || []).filter(a => a.status === "failed").length, ms: ends.length && sw.status !== "running" ? Math.max(...ends) - t0 : null, cost: Number(sw.metrics?.cost) || 0, tokens: Number(sw.metrics?.tokens) || 0, met, criteria: cr.length, score: cr.length ? met / cr.length : null, models: [...new Set((sw.agents || []).map(a => a.model).filter(Boolean))] };
+}
+function insightRunList(ui) {
+  const q = ui.hq.toLowerCase().trim(), rows = state.swarms.map(insightRun).filter(r => !q || (r.objective + " " + r.status + " " + r.models.join(" ")).toLowerCase().includes(q));
+  const by = { new: (a, b) => String(b.created).localeCompare(String(a.created)), old: (a, b) => String(a.created).localeCompare(String(b.created)), cost: (a, b) => b.cost - a.cost, tokens: (a, b) => b.tokens - a.tokens, time: (a, b) => (b.ms ?? -1) - (a.ms ?? -1), score: (a, b) => (b.score ?? -1) - (a.score ?? -1) };
+  return rows.sort(by[ui.hsort] || by.new);
+}
+function insightHistory() {
+  const ui = insightUi(), rows = insightRunList(ui); ui.cmp = ui.cmp.filter(id => state.swarms.some(x => x.id === id));
+  const [a, b] = ui.cmp.map(id => insightRun(state.swarms.find(x => x.id === id))), pill = r => `<span class="pill ${r.status === "complete" ? "ok" : r.status === "failed" ? "bad" : ""}">${esc(r.status)}</span>`, sc = r => r.score == null ? "No criteria set" : `${r.met} of ${r.criteria} met`;
+  const line = (label, f, v, low) => { const x = v?.(a), y = v?.(b), w = x == null || y == null || x === y ? "" : (x < y) === low ? "a" : "b"; return `<tr><th scope="row">${label}</th>${[[a, "a"], [b, "b"]].map(([r, k]) => `<td class="${w === k ? "insight-best" : ""}">${f(r)}${w === k ? " (better)" : ""}</td>`).join("")}</tr>` };
+  return `${a && b ? `<section class="panel"><div class="panel-title"><div><h3>Side by side</h3><p>Better values are marked where one run clearly wins.</p></div><button class="btn small" data-action="insight-cmp-clear">${I.x} Close comparison</button></div><table class="data insight-cmp"><thead><tr><th></th><th>Run A</th><th>Run B</th></tr></thead><tbody>
+    ${line("Objective", r => esc(r.objective))}${line("Started", r => esc(fmtTime(r.created)))}${line("Outcome", pill)}${line("Criteria", sc, r => r.score, false)}${line("Time", r => r.ms == null ? "Not recorded" : fmtMs(r.ms), r => r.ms, true)}${line("Cost", r => fmtMoney(r.cost), r => r.cost, true)}${line("Tokens", r => fmtNum(r.tokens), r => r.tokens, true)}${line("Agents", r => `${r.agents}${r.failed ? `, ${r.failed} failed` : ""}`)}${line("Models", r => esc(r.models.join(", ") || "Not recorded"))}
+    <tr><th scope="row"></th>${[a, b].map(r => `<td><button class="btn tiny" data-open-swarm="${r.id}">Open</button> <button class="btn tiny" data-replay-swarm="${r.id}">Run again</button></td>`).join("")}</tr></tbody></table></section>` : ""}
+  <div class="panel"><div class="panel-title"><div><h3>Swarm runs</h3><p>${state.swarms.length} recorded. ${ui.cmp.length === 1 ? "Pick one more run to compare." : "Tick two runs to compare them."}</p></div></div>
+    <div class="insight-tools"><input id="insightHq" data-insight-in="hq" placeholder="Search objective, model or status" aria-label="Search runs" value="${esc(ui.hq)}"><select id="insightHsort" data-insight-sel="hsort" aria-label="Sort runs">${[["new", "Newest first"], ["old", "Oldest first"], ["cost", "Highest cost"], ["tokens", "Most tokens"], ["time", "Longest"], ["score", "Best score"]].map(([k, l]) => `<option value="${k}" ${ui.hsort === k ? "selected" : ""}>${l}</option>`).join("")}</select></div>
+    ${rows.length ? `<table class="data"><thead><tr><th>Compare</th><th>When</th><th>Objective</th><th>Agents</th><th>Time</th><th>Tokens</th><th>Cost</th><th>Criteria</th><th>Status</th><th></th></tr></thead><tbody>${rows.slice(0, 100).map(r => `<tr><td><input type="checkbox" data-insight-cmp="${r.id}" aria-label="Compare ${esc(r.objective.slice(0, 60))}" ${ui.cmp.includes(r.id) ? "checked" : ""}></td><td>${esc(fmtTime(r.created))}</td><td style="max-width:340px">${esc(r.objective.slice(0, 130))}</td><td>${r.agents}</td><td>${r.ms == null ? "" : fmtMs(r.ms)}</td><td>${fmtNum(r.tokens)}</td><td>${fmtMoney(r.cost)}</td><td>${sc(r)}</td><td>${pill(r)}</td><td class="row"><button class="btn tiny" data-open-swarm="${r.id}">Open</button><button class="btn tiny" data-replay-swarm="${r.id}">Run again</button></td></tr>`).join("")}</tbody></table>${rows.length > 100 ? `<p class="subtle">Showing 100 of ${rows.length}. Search to narrow the list.</p>` : ""}` : `<div class="empty">${state.swarms.length ? "No run matches this search." : "No runs yet."}</div>`}</div>`;
+}
+/* Memory: edit in place, confirmed merges, import. */
+function insightMemRow(m) {
+  if (insightUi().edit !== m.id) return memoryRow(m).replace('<div class="row" style="gap:4px;flex:none">', `<div class="row" style="gap:4px;flex:none"><button class="btn tiny" data-action="insight-mem-edit" data-id="${m.id}">${I.pencil} Edit</button>`);
+  return `<div class="rowitem" data-mem="${m.id}" style="display:block"><textarea id="insightMemText" rows="3" maxlength="600" aria-label="Memory text">${esc(m.text)}</textarea><div class="row" style="margin-top:7px"><button class="btn tiny primary" data-action="insight-mem-save" data-id="${m.id}">Save</button><button class="btn tiny" data-action="insight-mem-edit" data-id="">Cancel</button></div></div>`;
+}
+function insightDupePairs(list, min = .5) {
+  const out = []; for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++) { const score = similarity(list[i].text, list[j].text); if (score >= min) out.push({ a: list[i], b: list[j], score }) }
+  return out.sort((x, y) => y.score - x.score);
+}
+function insightDupes() {
+  const ui = insightUi(); if (!ui.dupes) return "";
+  const pairs = insightDupePairs(state.memories.filter(m => m.kind !== "dream").slice(0, 400)).filter(p => !ui.dupes[p.a.id + p.b.id]).slice(0, 12);
+  return `<div class="insight-dupe"><div class="row" style="justify-content:space-between"><b>${pairs.length ? "Possible duplicates" : "No duplicates found"}</b><button class="btn tiny" data-action="insight-mem-dupes">Close</button></div></div>${pairs.map(p => `<div class="insight-dupe"><p class="subtle">${Math.round(p.score * 100)}% alike</p><p>${esc(p.a.text)}</p><p>${esc(p.b.text)}</p><div class="row"><button class="btn tiny" data-action="insight-mem-merge" data-id="${p.a.id}" data-drop="${p.b.id}">Keep the first</button><button class="btn tiny" data-action="insight-mem-merge" data-id="${p.b.id}" data-drop="${p.a.id}">Keep the second</button><button class="btn tiny ghost" data-action="insight-mem-skip" data-id="${p.a.id + p.b.id}">Keep both</button></div></div>`).join("")}`;
+}
+function insightMerge(keep, drop) {
+  keep.revisions = [...(keep.revisions || []), { text: drop.text, at: ts() }].slice(-5); keep.uses = (keep.uses || 0) + (drop.uses || 0); keep.pinned = !!(keep.pinned || drop.pinned); keep.updated = ts();
+  state.memories = state.memories.filter(m => m.id !== drop.id); return keep;
+}
+async function insightImport(file) {
+  try {
+    const j = JSON.parse(await file.text()), list = Array.isArray(j) ? j : j.memories; if (!Array.isArray(list)) throw new Error("it has no list of memories");
+    let added = 0, skipped = 0; for (const m of list) { const r = await saveMemory(typeof m === "string" ? m : m?.text, { kind: m?.kind, tag: m?.tag, source: "import", pinned: m?.pinned }); r.op === "add" || r.op === "update" ? added++ : skipped++ }
+    toast(`Imported ${added} memories. ${skipped} skipped as empty or already known.`);
+  } catch (e) { toast("Could not import that file: " + e.message) }
+  render();
+}
+/* Activity: saved filters and grouping. */
+function insightFilterBar() {
+  const list = state.settings.insightFilters || [], f = state.auditFilter || {}, on = f.q || f.kind || f.level;
+  return `<div class="insight-tools"><button class="chip ${insightUi().group ? "active" : ""}" aria-pressed="${insightUi().group}" data-action="insight-group">Group by run</button>${list.map((x, i) => `<span class="row" style="gap:2px"><button class="chip" data-action="insight-filter-use" data-i="${i}">${esc(x.name)}</button><button class="btn tiny ghost" data-action="insight-filter-del" data-i="${i}" aria-label="Delete saved filter ${esc(x.name)}">${I.x}</button></span>`).join("")}${on ? `<button class="btn tiny" data-action="insight-filter-save">${I.plus} Save this filter</button>` : ""}<span class="subtle">Export saves exactly what the filter shows.</span></div>`;
+}
+function insightGroups(rows) {
+  if (!insightUi().group) return [{ rows }];
+  const g = new Map(); for (const e of rows) { const k = e.refs?.swarm || ""; (g.get(k) || g.set(k, []).get(k)).push(e) }
+  return [...g].map(([k, r]) => ({ title: k ? (state.swarms.find(s => s.id === k)?.objective || "Deleted run " + k.slice(-6)).slice(0, 110) : "Outside a swarm run", rows: r, failed: r.filter(e => e.ok === false || e.level === "error").length, cost: r.reduce((n, e) => n + (Number(e.cost) || 0), 0) }));
+}
+document.addEventListener("change", e => {
+  const t = e.target, u = insightUi();
+  if (t?.dataset?.insightCmp) { const id = t.dataset.insightCmp; u.cmp = t.checked ? [...u.cmp.filter(x => x !== id), id].slice(-2) : u.cmp.filter(x => x !== id); render() }
+  if (t?.id === "insightMemFile" && t.files[0]) insightImport(t.files[0]);
+});
 /* [/slot:js:insight] */
 
 
