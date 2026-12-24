@@ -730,6 +730,72 @@ html[data-theme=paper] .rt-chart,html[data-theme=light] .rt-chart,html[data-them
 /* [/slot:css:runs] */
 
 /* [slot:css:board] */
+
+.board-bar{display:grid;gap:8px}
+.board-row{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.board-search{position:relative;flex:1 1 220px;max-width:360px}
+.board-search .i{position:absolute;left:10px;top:50%;margin-top:-7px;width:14px;height:14px;color:var(--muted);pointer-events:none}
+.board-search input{width:100%;padding-left:32px}
+.board-chip{display:inline-flex;align-items:center;gap:5px;border:1px solid var(--line);border-radius:999px;background:var(--panel2);color:var(--soft);font-size:12px;line-height:1;padding:6px 10px;cursor:pointer}
+.board-chip .i{width:13px;height:13px}
+.board-chip small{color:var(--muted);font-size:11px;font-variant-numeric:tabular-nums}
+.board-chip:hover{border-color:var(--line2);color:var(--text)}
+.board-chip[aria-pressed=true]{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 16%,var(--panel2));color:var(--text)}
+.board-sep{width:1px;height:18px;background:var(--line);margin:0 2px}
+.board-sum{margin-left:auto;font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
+.board-seg button{display:inline-flex;align-items:center;gap:5px}.board-seg .i{width:14px;height:14px}
+.board-lanehint{margin:-4px 4px 8px;font-size:11.5px}
+.board-ic{display:flex;align-items:center;gap:6px;min-width:0}.board-ic .i{width:14px;height:14px;flex:none;color:var(--soft)}
+.board-kanban .kb-card{cursor:pointer}.board-kanban .kb-card .spread{flex-wrap:nowrap;gap:6px}.board-kanban .kb-card .pill{flex:none}
+.board-kanban .kb-card:hover{border-color:var(--line2)}
+.board-kanban .kb-card:focus-visible,.board-node:focus-visible,.board-chip:focus-visible,.board-wrap:focus-visible,.board-table tbody tr:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.board-task{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;line-height:1.4;color:var(--text)}
+.board-facts{display:flex;flex-wrap:wrap;gap:2px 9px;font-size:11.5px;color:var(--muted);font-variant-numeric:tabular-nums}
+.board-tool{display:flex;align-items:center;gap:5px;font-size:11.5px;color:var(--muted);min-width:0}.board-tool .i{width:12px;height:12px;flex:none}
+.board-pulse{height:3px;border-radius:3px;background:var(--line);overflow:hidden;margin-top:7px}
+.board-pulse i{display:block;height:100%;border-radius:3px;background:var(--green);transition:width .9s linear}
+.board-pulse i.slow{background:var(--amber)}.board-pulse i.quiet{background:var(--red)}
+.board-dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--muted);margin-right:5px;vertical-align:1px}
+.board-dot.st-run{background:var(--blue)}.board-dot.st-ok{background:var(--green)}.board-dot.st-bad{background:var(--red)}.board-dot.st-wait{background:var(--amber)}
+.board-node{grid-template-columns:auto minmax(0,1fr);gap:10px;align-items:center;align-content:center}
+.board-node-ic{display:grid;place-items:center;width:32px;height:32px;border-radius:10px;background:var(--panel3);color:var(--soft)}
+.board-node-ic .i{width:16px;height:16px}
+.board-node.st-run .board-node-ic{background:color-mix(in srgb,var(--blue) 20%,transparent);color:var(--blue)}
+.board-node.st-ok .board-node-ic{background:color-mix(in srgb,var(--green) 16%,transparent);color:var(--green)}
+.board-node.st-bad .board-node-ic{background:color-mix(in srgb,var(--red) 16%,transparent);color:var(--red)}
+.board-node.st-wait .board-node-ic{background:color-mix(in srgb,var(--amber) 18%,transparent);color:var(--amber)}
+.board-node-body{display:grid;gap:2px;min-width:0}
+.board-node .nb-meta{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.board-wrap .board-node.st-run{border-color:var(--blue)}.board-wrap .board-node.st-ok{border-color:color-mix(in srgb,var(--green) 55%,transparent)}.board-wrap .board-node.st-bad{border-color:color-mix(in srgb,var(--red) 65%,transparent)}.board-wrap .board-node.st-wait{border-color:var(--amber)}
+.board-dim{opacity:.3}
+.board-wrap:active{cursor:grabbing}
+.board-zoompct{min-width:38px;font-variant-numeric:tabular-nums}
+.board-edge-live{stroke:var(--blue)!important;stroke-dasharray:7 6;animation:boardFlow .8s linear infinite}
+@keyframes boardFlow{to{stroke-dashoffset:-13}}
+.board-mini{position:absolute;right:8px;bottom:8px;z-index:3;border:1px solid var(--line);border-radius:10px;background:color-mix(in srgb,var(--panel) 90%,transparent);cursor:pointer}
+.board-mini rect{fill:var(--muted)}.board-mini rect.st-run{fill:var(--blue)}.board-mini rect.st-ok{fill:var(--green)}.board-mini rect.st-bad{fill:var(--red)}.board-mini rect.st-wait{fill:var(--amber)}
+.board-mini rect.board-mini-view{fill:color-mix(in srgb,var(--accent) 14%,transparent);stroke:var(--accent);stroke-width:1.5}
+.board-hint{position:absolute;left:10px;bottom:6px;margin:0;font-size:11.5px;pointer-events:none;max-width:calc(100% - 180px)}
+.board-tablewrap{overflow-x:auto;border:1px solid var(--line);border-radius:var(--r2);background:var(--panel)}
+.board-table{width:100%;min-width:820px;border-collapse:collapse;font-size:12.5px}
+.board-table th{text-align:left;padding:0;border-bottom:1px solid var(--line);white-space:nowrap}
+.board-table th button{display:inline-flex;align-items:center;gap:4px;width:100%;background:none;border:0;color:var(--muted);font:inherit;font-weight:600;padding:9px 10px;cursor:pointer}
+.board-table th button:hover,.board-table th[aria-sort] button{color:var(--text)}.board-table th .i{width:12px;height:12px}
+.board-table td{padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:middle}
+.board-table tbody tr{cursor:pointer}.board-table tbody tr:hover{background:var(--panel2)}
+.board-table .num{text-align:right;font-variant-numeric:tabular-nums}.board-table th.num button{justify-content:flex-end}
+.board-table td.board-tasktd{max-width:300px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.board-drawer{position:fixed;top:0;right:0;bottom:0;width:min(480px,100vw);z-index:900;overflow:auto;overscroll-behavior:contain;background:var(--panel);background-color:var(--bg);border-left:1px solid var(--line2);box-shadow:-24px 0 60px rgba(0,0,0,.35);padding:16px;display:grid;gap:14px;align-content:start}
+.board-drawer h4{margin:0 0 4px;font-size:12px;color:var(--muted);font-weight:600}
+.board-drawer section{min-width:0}
+.board-drawer .board-out{max-height:46dvh;overflow:auto;border:1px solid var(--line);border-radius:12px;background:var(--panel2);padding:10px 12px;font-size:13px;overflow-wrap:anywhere}
+.board-kv{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.board-kv div{border:1px solid var(--line);border-radius:10px;padding:7px 9px;background:var(--panel2);min-width:0}
+.board-kv b{display:block;font-size:13px;font-variant-numeric:tabular-nums;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.board-kv span{font-size:11px;color:var(--muted)}
+.board-chain{display:flex;flex-wrap:wrap;gap:6px;align-items:center}.board-chain>.i{width:13px;height:13px;color:var(--muted)}
+.board-empty{display:grid;justify-items:center;gap:10px;text-align:center;padding:44px 16px}.board-empty>.i{width:28px;height:28px;color:var(--muted)}
+@media(max-width:640px){.board-sum{margin-left:0;width:100%}.board-search{max-width:none;flex-basis:100%}.board-hint{display:none}.board-mini{width:110px;height:68px}}
+@media(prefers-reduced-motion:reduce){.board-edge-live,.board-node.st-run{animation:none}.board-pulse i{transition:none}}
 /* [/slot:css:board] */
 
 /* [slot:css:auto] */
@@ -8843,7 +8909,7 @@ const KANBAN_LANES = [
   { id: "waiting", label: "Needs you", hint: "approvals waiting" },
   { id: "review", label: "Review", hint: "done, judge unsure or rejected" },
   { id: "done", label: "Done", hint: "finished and admitted" },
-  { id: "stopped", label: "Stopped", hint: "failed or interrupted — drag to Working to resume" }
+  { id: "stopped", label: "Stopped", hint: "failed or interrupted, drag to Working to resume" }
 ];
 function agentLane(a, sw) {
   if (a.status === "running") return "working";
@@ -8858,16 +8924,19 @@ function boardScene(sw) {
   const nodes = [], edges = [];
   if (!sw) return { nodes, edges };
   nodes.push({ id: "orch", kind: "orchestrator", label: "Orchestrator", sub: refLabel(state.settings.orchestratorModel), status: RUN.active && state.currentSwarmId === sw.id ? "running" : sw.status || "done", col: 0 });
-  const agents = sw.agents || [];
+  const agents = sw.agents || [], byId = new Map(agents.map((a) => [a.id, a]));
+  const depth = (a) => { let d = 1; const seen = new Set([a.id]); while (a.resumeOf && byId.has(a.resumeOf) && !seen.has(a.resumeOf)) { a = byId.get(a.resumeOf); seen.add(a.id); d++ } return d };
+  let deepest = 1;
   agents.forEach((a, i) => {
-    nodes.push({ id: a.id, kind: "agent", agent: a, label: ROLES[a.role]?.label || a.role, icon: ROLES[a.role]?.icon || "◆", sub: a.ref || a.model, status: a.status, col: a.resumeOf ? 2 : 1, i, cost: a.cost, ms: a.ms, tools: (a.toolCalls || []).length });
-    edges.push({ from: a.resumeOf || "orch", to: a.id, kind: a.resumeOf ? "handoff" : "spawn" });
+    const col = depth(a); deepest = Math.max(deepest, col);
+    nodes.push({ id: a.id, kind: "agent", agent: a, label: ROLES[a.role]?.label || a.role, sub: a.ref || a.model, status: a.status, col, i, cost: a.cost, ms: a.ms, tools: (a.toolCalls || []).length });
+    edges.push({ from: byId.has(a.resumeOf) ? a.resumeOf : "orch", to: a.id, kind: a.resumeOf ? "handoff" : "spawn", live: a.status === "running" });
   });
   for (const art of state.artifacts.filter((x) => x.swarmId === sw.id).slice(0, 24)) {
-    nodes.push({ id: art.id, kind: "artifact", label: art.name, sub: art.language + " · v" + art.version, status: "done", col: 3, artifact: art });
-    edges.push({ from: art.agentId && agents.some((a) => a.id === art.agentId) ? art.agentId : "orch", to: art.id, kind: "output" });
+    nodes.push({ id: art.id, kind: "artifact", label: art.name, sub: art.language + " · v" + art.version, status: "done", col: deepest + 1, artifact: art });
+    edges.push({ from: art.agentId && byId.has(art.agentId) ? art.agentId : "orch", to: art.id, kind: "output" });
   }
-  for (const q of state.approvalQueue) nodes.push({ id: q.id, kind: "approval", label: "Approve: " + q.tool, sub: q.agent, status: "waiting", col: 1 });
+  for (const q of state.approvalQueue) { nodes.push({ id: q.id, kind: "approval", label: "Approve: " + q.tool, sub: q.agent, status: "waiting", col: 1 }); edges.push({ from: "orch", to: q.id, kind: "spawn" }) }
   return { nodes, edges };
 }
 function pipelineScene(run) {
@@ -8901,36 +8970,38 @@ const STATUS_CLASS = (s) => ({ running: "run", working: "run", waiting: "wait", 
 function renderNodeBoard(scene) {
   const L = layoutScene(scene), z = state.nbZoom || 1, px = state.nbPan?.x || 0, py = state.nbPan?.y || 0;
   const path = (a, b) => { const x1 = a.x + L.W, y1 = a.y + L.H / 2, x2 = b.x, y2 = b.y + L.H / 2; if (x2 <= x1) { return `M${a.x + L.W / 2} ${a.y + L.H} C ${a.x + L.W / 2} ${b.y - 30}, ${b.x + 20} ${b.y - 30}, ${b.x + 20} ${b.y}` } const dx = Math.max(40, (x2 - x1) / 2); return `M${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}` };
-  return `<div class="nb-wrap" id="nbWrap" data-action="nb-pan">
-    <div class="nb-tools"><button class="btn tiny" data-action="nb-zoom" data-z="1.2">＋</button><button class="btn tiny" data-action="nb-zoom" data-z="0.83">－</button><button class="btn tiny" data-action="nb-zoom" data-z="0">fit</button><span class="subtle">${scene.nodes.length} nodes · drag the canvas to pan</span></div>
-    <div class="nb-canvas" style="width:${L.width}px;height:${L.height}px;transform:translate(${px}px,${py}px) scale(${z})">
-      <svg class="nb-edges" width="${L.width}" height="${L.height}" aria-hidden="true">${scene.edges.filter((e) => L.pos[e.from] && L.pos[e.to]).map((e) => `<path class="nb-edge ${e.kind}" d="${path(L.pos[e.from], L.pos[e.to])}"/>`).join("")}</svg>
-      ${scene.nodes.map((n) => { const p = L.pos[n.id]; return `<button class="nb-node ${n.kind} st-${STATUS_CLASS(n.status)} ${state.nbSel === n.id ? "sel" : ""}" style="left:${p.x}px;top:${p.y}px;width:${L.W}px;${n.kind === "reviewer" ? "height:64px" : `height:${L.H}px`}" data-action="nb-select" data-id="${esc(n.id)}">
+  const status = new Map(scene.nodes.map((n) => [n.id, n.status]));
+  const live = (e) => e.live || (e.kind === "flow" && status.get(e.to) === "running");
+  const ms = Math.min(150 / L.width, 92 / L.height);
+  return `<div class="nb-wrap board-wrap" id="boardWrap" tabindex="0" role="group" aria-label="Agent graph. Drag to move, plus and minus to zoom, zero to fit.">
+    <div class="nb-tools"><button class="btn tiny" data-action="board-zoom" data-z="1.25" aria-label="Zoom in" title="Zoom in">${I.plus}</button><button class="btn tiny" data-action="board-zoom" data-z="0.8" aria-label="Zoom out" title="Zoom out">${I.minus}</button><button class="btn tiny" data-action="board-zoom" data-z="0" title="Fit the whole graph">${I.maximize} Fit</button><span class="subtle board-zoompct" id="boardPct">${Math.round(z * 100)}%</span></div>
+    <div class="nb-canvas" id="boardCanvas" style="width:${L.width}px;height:${L.height}px;transform:translate(${px}px,${py}px) scale(${z})">
+      <svg class="nb-edges" width="${L.width}" height="${L.height}" aria-hidden="true">${scene.edges.filter((e) => L.pos[e.from] && L.pos[e.to]).map((e) => `<path class="nb-edge ${e.kind}${live(e) ? " board-edge-live" : ""}" d="${path(L.pos[e.from], L.pos[e.to])}"/>`).join("")}</svg>
+      ${scene.nodes.map((n) => { const p = L.pos[n.id], a = n.agent, dim = a && !boardMatch(a); return `<button class="nb-node board-node ${n.kind} st-${STATUS_CLASS(n.status)} ${state.nbSel === n.id ? "sel" : ""} ${dim ? "board-dim" : ""}" style="left:${p.x}px;top:${p.y}px;width:${L.W}px;${n.kind === "reviewer" ? "height:64px" : `height:${L.H}px`}" data-action="board-node" data-id="${esc(n.id)}" title="${esc(a ? a.task || "" : n.label)}">
         <span class="nb-port in"></span><span class="nb-port out"></span>
-        <b class="nowrap">${n.icon ? n.icon + " " : n.kind === "orchestrator" ? "◈ " : n.kind === "artifact" ? "◇ " : n.kind === "approval" ? "⏸ " : ""}${esc(n.label)}</b>
-        <span class="nowrap subtle">${esc(n.sub || "")}</span>
-        ${n.kind === "agent" ? `<span class="nb-meta">${esc(n.status)} · ${fmtMs(n.ms)} · ${fmtMoney(n.cost)}${n.tools ? " · " + n.tools + " tools" : ""}</span>` : n.kind !== "reviewer" ? `<span class="nb-meta">${esc(n.status || "")}</span>` : ""}
+        <span class="board-node-ic">${boardNodeIcon(n)}</span>
+        <span class="board-node-body"><b class="nowrap">${esc(n.label)}</b>
+        <span class="nowrap subtle">${esc(a ? boardModel(a) : n.sub || "")}</span>
+        ${a ? `<span class="nb-meta"><i class="board-dot st-${STATUS_CLASS(a.status)}"></i>${esc(a.status)} · <span data-board-time="${esc(a.id)}">${boardDur(boardElapsed(a))}</span> · ${fmtMoney(a.cost)}${n.tools ? ` · ${n.tools} tool${n.tools === 1 ? "" : "s"}` : ""}</span>` : n.kind !== "reviewer" ? `<span class="nb-meta"><i class="board-dot st-${STATUS_CLASS(n.status)}"></i>${esc(n.status || "")}</span>` : ""}</span>
       </button>` }).join("")}
     </div>
+    <svg class="board-mini" id="boardMini" width="150" height="92" data-scale="${ms}" aria-hidden="true">${scene.nodes.map((n) => { const p = L.pos[n.id]; return `<rect class="st-${STATUS_CLASS(n.status)}" x="${p.x * ms}" y="${p.y * ms}" width="${L.W * ms}" height="${L.H * ms}" rx="1.5"/>` }).join("")}<rect class="board-mini-view" id="boardMiniView"/></svg>
+    <p class="board-hint subtle">Drag or scroll to move. Ctrl or Cmd and scroll to zoom. Double-click a node for details.</p>
   </div>`;
 }
 function renderKanban(sw) {
-  const agents = sw?.agents || [];
-  const lanes = Object.fromEntries(KANBAN_LANES.map((l) => [l.id, []]));
+  const agents = (sw?.agents || []).filter(boardMatch), all = sw?.agents || [];
+  const lanes = Object.fromEntries(KANBAN_LANES.map((l) => [l.id, []])), totals = {};
+  for (const a of all) totals[agentLane(a, sw)] = (totals[agentLane(a, sw)] || 0) + 1;
   for (const a of agents) lanes[agentLane(a, sw)].push(a);
   const waiting = state.approvalQueue;
-  return `<div class="kanban">${KANBAN_LANES.map((l) => `<div class="board-col" data-lane="${l.id}" ondragover="event.preventDefault();this.classList.add('over')" ondragleave="this.classList.remove('over')" ondrop="this.classList.remove('over');SWARM.kanbanDrop(event,'${l.id}')">
-      <div class="board-h"><span>${esc(l.label)}</span><span class="pill">${l.id === "waiting" ? waiting.length : lanes[l.id].length}</span></div>
-      <p class="subtle" style="margin:-4px 4px 8px">${esc(l.hint)}</p>
-      ${l.id === "waiting" ? waiting.map((q) => `<div class="kb-card st-wait"><b>⏸ ${esc(q.tool)}</b><p class="subtle">${esc(q.agent)}</p><div class="row" style="gap:4px"><button class="btn tiny primary" data-approve="${q.id}">Approve</button><button class="btn tiny" data-deny="${q.id}">Deny</button></div></div>`).join("")
-        : lanes[l.id].map((a) => `<div class="kb-card st-${STATUS_CLASS(a.status)}" draggable="true" ondragstart="event.dataTransfer.setData('text/plain','${a.id}')">
-            <div class="spread"><b class="nowrap">${ROLES[a.role]?.icon || "◆"} ${esc(ROLES[a.role]?.label || a.role)}</b><span class="pill ${a.status === "done" ? "ok" : a.status === "running" ? "info" : a.status === "failed" || a.status === "interrupted" ? "bad" : ""}">${esc(a.status)}</span></div>
-            <p class="subtle nowrap" title="${esc(a.task)}">${esc((a.task || "").slice(0, 90))}</p>
-            <p class="subtle mono nowrap">${esc(a.ref || a.model)} · ${fmtMs(a.ms)} · ${fmtMoney(a.cost)}${(a.toolCalls || []).length ? " · " + a.toolCalls.length + " tools" : ""}${a.resumeOf ? " · resumed" : ""}</p>
-            ${a.status === "running" ? `<div class="progress"><i style="width:${clamp((a.output || "").length / 40, 4, 96)}%"></i></div>` : ""}
-            <div class="row" style="gap:4px;margin-top:6px"><a class="xref" data-goto="agent:${sw.id}:${a.id}">open</a><a class="xref" data-goto="audit:agent:${a.id}">activity</a>${a.status === "failed" || a.status === "interrupted" ? `<button class="btn tiny" data-action="agent-resume" data-id="${a.id}">Resume</button>` : ""}</div>
-          </div>`).join("") || `<div class="kb-empty">—</div>`}
-    </div>`).join("")}</div>`;
+  const empty = { working: "Nothing is running.", waiting: "No approvals waiting.", review: "Nothing to review.", done: "Nothing finished yet.", stopped: "No failures." };
+  return `<div class="kanban board-kanban">${KANBAN_LANES.map((l) => { const n = lanes[l.id].length, t = totals[l.id] || 0; return `<section class="board-col" data-lane="${l.id}" aria-label="${esc(l.label)}" ondragover="event.preventDefault();this.classList.add('over')" ondragleave="this.classList.remove('over')" ondrop="this.classList.remove('over');SWARM.kanbanDrop(event,'${l.id}')">
+      <div class="board-h"><span>${esc(l.label)}</span><span class="pill">${l.id === "waiting" ? waiting.length : n === t ? t : n + " of " + t}</span></div>
+      <p class="subtle board-lanehint">${esc(l.hint)}</p>
+      ${l.id === "waiting" ? waiting.map((q) => `<div class="kb-card st-wait"><b class="board-ic">${I.pause} ${esc(q.tool)}</b><p class="subtle">${esc(q.agent)}</p><div class="row" style="gap:4px"><button class="btn tiny primary" data-approve="${esc(q.id)}">Approve</button><button class="btn tiny" data-deny="${esc(q.id)}">Deny</button></div></div>`).join("") || `<div class="kb-empty">${empty.waiting}</div>`
+        : lanes[l.id].map((a) => boardCard(a)).join("") || `<div class="kb-empty">${t ? "Hidden by your filters." : empty[l.id]}</div>`}
+    </section>` }).join("")}</div>`;
 }
 async function kanbanDrop(ev, lane) {
   ev.preventDefault();
@@ -8941,22 +9012,22 @@ async function kanbanDrop(ev, lane) {
   toast("Cards move themselves as agents work. Drag a stopped card to Working to resume it.");
 }
 function renderBoardView() {
-  const mode = state.boardMode || "kanban", src = state.boardSource || "swarm";
+  const src = state.boardSource || "swarm", mode = src === "workflow" ? "nodes" : boardMode();
   const sw = boardSwarm(), run = (state.pipelines || []).find((p) => p.id === state.selectedPipeline) || (state.pipelines || [])[0];
-  const scene = src === "workflow" ? pipelineScene(run) : boardScene(sw);
-  const sel = scene.nodes.find((n) => n.id === state.nbSel);
-  return `<div class="grid">
-    ${hero("Swarm board", "Watch and audit the swarm live — as a Kanban whose cards move themselves, or as an n8n-style node graph of who spawned whom, every handoff and every artifact.",
-      `<div class="seg"><button class="${mode === "kanban" ? "active" : ""}" data-action="board-mode" data-m="kanban">Kanban</button><button class="${mode === "nodes" ? "active" : ""}" data-action="board-mode" data-m="nodes">Nodes</button></div>
-       <div class="seg"><button class="${src === "swarm" ? "active" : ""}" data-action="board-src" data-s="swarm">Swarm</button><button class="${src === "workflow" ? "active" : ""}" data-action="board-src" data-s="workflow" ${run ? "" : "disabled"}>Workflow</button><button class="${src === "room" ? "active" : ""}" data-action="board-src" data-s="room" title="Swarms other people in your room are sharing">Room${MP.peers.size ? " · " + MP.peers.size : ""}</button></div>
-       ${state.swarms.length > 1 && src === "swarm" ? `<select data-action-change="board-swarm" style="width:auto;max-width:240px">${state.swarms.slice(0, 30).map((x) => `<option value="${x.id}" ${x.id === sw?.id ? "selected" : ""}>${esc((x.objective || "run").slice(0, 40))} · ${x.agents.length}</option>`).join("")}</select>` : ""}`)}
-    ${src === "room" ? renderRoomBoard() : !sw && src === "swarm" ? `<div class="empty">No swarm yet. Ask the orchestrator for something that needs several agents and they appear here live.</div>`
-      : mode === "kanban" && src === "swarm" ? renderKanban(sw)
-      : `<div class="nb-layout">${renderNodeBoard(scene)}${sel ? `<aside class="panel nb-inspect"><div class="spread"><b>${esc(sel.label)}</b><button class="btn tiny" data-action="nb-select" data-id="">✕</button></div>
-          <p class="subtle">${esc(sel.kind)} · ${esc(sel.status || "")} · ${esc(sel.sub || "")}</p>
-          ${sel.agent ? `<pre class="nb-out">${esc((sel.agent.output || sel.agent.error || "…").slice(-3000))}</pre><div class="row"><a class="xref" data-goto="agent:${sw.id}:${sel.id}">open agent</a><a class="xref" data-goto="audit:agent:${sel.id}">activity</a></div>` : ""}
-          ${sel.artifact ? `<div class="row"><a class="xref" data-goto="artifact:${sel.id}">open artifact</a></div>` : ""}
-        </aside>` : ""}</div>`}
+  const scene = src === "workflow" ? pipelineScene(run) : mode === "nodes" ? boardScene(sw) : { nodes: [], edges: [] };
+  boardKeep();
+  if (mode === "nodes") queueMicrotask(() => boardAfterNodes(src + ":" + (src === "workflow" ? run?.id : sw?.id)));
+  const tab = (id, icon, label) => `<button class="${mode === id ? "active" : ""}" aria-pressed="${mode === id}" data-action="board-show" data-m="${id}">${icon} ${label}</button>`;
+  const hasAgents = !!sw?.agents?.length || state.approvalQueue.length > 0;
+  return `<div class="grid board-view">
+    ${hero("Swarm board", "See who is working, on which model, at what cost, and what they handed over.",
+      `${src === "swarm" ? `<div class="seg board-seg">${tab("kanban", I.squareKanban, "Kanban")}${tab("nodes", I.network, "Graph")}${tab("table", I.table, "Table")}</div>` : ""}
+       <div class="seg"><button class="${src === "swarm" ? "active" : ""}" data-action="board-src" data-s="swarm">Swarm</button><button class="${src === "workflow" ? "active" : ""}" data-action="board-src" data-s="workflow" ${run ? "" : `disabled title="Run a workflow first"`}>Workflow</button><button class="${src === "room" ? "active" : ""}" data-action="board-src" data-s="room" title="Swarms other people in your room are sharing">Room${MP.peers.size ? " · " + MP.peers.size : ""}</button></div>
+       ${state.swarms.length > 1 && src === "swarm" ? `<select data-action-change="board-swarm" aria-label="Swarm to show" style="width:auto;max-width:240px">${state.swarms.slice(0, 30).map((x) => `<option value="${esc(x.id)}" ${x.id === sw?.id ? "selected" : ""}>${esc((x.objective || "run").slice(0, 40))} · ${x.agents.length}</option>`).join("")}</select>` : ""}`)}
+    ${src === "room" ? renderRoomBoard()
+      : src === "swarm" && !hasAgents ? boardEmpty(sw)
+      : `${src === "swarm" ? boardFilterBar(sw) : ""}${mode === "kanban" ? renderKanban(sw) : mode === "table" ? boardTable(sw) : renderNodeBoard(scene)}`}
+    ${boardDrawer(sw, run, src)}
   </div>`;
 }
 function nbPanStart(ev) {
@@ -12695,7 +12766,7 @@ function renderBoard(sw) {
       <div class="row" style="gap:6px"><button class="btn small" data-action="board-gen">${cards.length ? "Rebuild" : "Build"} from the answer</button>${cards.length ? `<button class="btn small" data-action="board-export">Export JSON</button>` : ""}</div></div>
     ${cards.length ? `<div class="board">${BOARD_LANES.map(l => { const list = cards.filter(c => c.lane === l); return `<div class="board-lane"><div class="board-h">${l} <span>${list.length}</span></div>
       ${list.map(c => `<div class="board-card"><div>${esc(c.text)}</div>${c.group ? `<div class="subtle" style="font-size:11px;margin-top:4px">${esc(c.group)}</div>` : ""}
-        <div class="row" style="gap:4px;margin-top:6px">${l !== BOARD_LANES[0] ? `<button class="btn tiny" data-action="board-move" data-card="${c.id}" data-dir="-1">◀</button>` : ""}${l !== BOARD_LANES[BOARD_LANES.length - 1] ? `<button class="btn tiny" data-action="board-move" data-card="${c.id}" data-dir="1">▶</button>` : ""}</div></div>`).join("") || `<div class="subtle" style="font-size:12px;padding:6px">—</div>`}</div>` }).join("")}</div>`
+        <div class="row" style="gap:4px;margin-top:6px">${l !== BOARD_LANES[0] ? `<button class="btn tiny" data-action="board-move" data-card="${c.id}" data-dir="-1" aria-label="Move back one lane" title="Move back">${I.arrowLeft}</button>` : ""}${l !== BOARD_LANES[BOARD_LANES.length - 1] ? `<button class="btn tiny" data-action="board-move" data-card="${c.id}" data-dir="1" aria-label="Move forward one lane" title="Move forward">${I.arrowRight}</button>` : ""}</div></div>`).join("") || `<div class="subtle" style="font-size:12px;padding:6px">—</div>`}</div>` }).join("")}</div>`
       : `<div class="empty">${sw.finalText ? "No task lists found yet — Build looks for checkboxes and for lists under headings like “Next steps” or “Tasks”." : "Available once the run has an answer."}</div>`}
   </div>`;
 }
@@ -14890,6 +14961,21 @@ async function doAction(action, el) {
     /* [/slot:actions:runs] */
 
     /* [slot:actions:board] */
+
+    case "board-show": { state.boardMode = el?.dataset.m; boardSave({ mode: state.boardMode }); return render() }
+    case "board-chip": { const k = el.dataset.kind, v = el.dataset.v, l = boardPrefs()[k]; boardSave({ [k]: l.includes(v) ? l.filter((x) => x !== v) : [...l, v] }); return render() }
+    case "board-clear": { boardSave({ q: "", roles: [], statuses: [] }); if ($("#boardSearch")) { $("#boardSearch").value = ""; $("#boardSearch").blur() } return render() }
+    case "board-sort": { const k = el.dataset.k, p = boardPrefs(); boardSave(p.sort === k ? { dir: -p.dir } : { sort: k, dir: ["time", "tokens", "cost", "score"].includes(k) ? -1 : 1 }); return render() }
+    case "board-open": return boardOpen(el.dataset.id);
+    case "board-close": return boardClose();
+    case "board-copy": { const a = boardSwarm()?.agents.find((x) => x.id === el.dataset.id); return copyText(a?.output || "") }
+    case "board-zoom": { const z = Number(el.dataset.z); return z ? boardZoomAt(z) : boardFit() }
+    case "board-node": {
+      const id = el.dataset.id, again = state.nbSel === id && Date.now() - (state.boardClickAt || 0) < 450;
+      state.nbSel = id; state.boardClickAt = Date.now();
+      if (again || state.boardOpen) return boardOpen(id);
+      $$(".board-node.sel").forEach((x) => x.classList.remove("sel")); el.classList.add("sel"); return;
+    }
     /* [/slot:actions:board] */
 
     /* [slot:actions:auto] */
@@ -15454,6 +15540,29 @@ function selfTest() {
   /* [/slot:selftest:runs] */
 
   /* [slot:selftest:board] */
+
+  check("board: search and chips filter agents", () => {
+    const keep = state.boardPrefs; try {
+      state.boardPrefs = { mode: "kanban", q: "qdrant", roles: [], statuses: [], sort: "cost", dir: -1 };
+      const a = { role: "researcher", status: "running", task: "Benchmark Qdrant" }, b = { role: "coder", status: "done", task: "Load test" };
+      if (!boardMatch(a) || boardMatch(b)) return "search does not filter";
+      state.boardPrefs.q = ""; state.boardPrefs.roles = ["coder"]; if (boardMatch(a) || !boardMatch(b)) return "role chip does not filter";
+      state.boardPrefs.roles = []; state.boardPrefs.statuses = ["running"]; return boardMatch(a) && !boardMatch(b) ? true : "status chip does not filter";
+    } finally { state.boardPrefs = keep }
+  });
+  check("board: table sorts by the chosen column", () => {
+    const keep = state.boardPrefs; try {
+      state.boardPrefs = { mode: "table", q: "", roles: [], statuses: [], sort: "cost", dir: -1 };
+      const o = boardSorted([{ id: "a", cost: 1 }, { id: "b", cost: 3 }, { id: "c", cost: 2 }]).map((x) => x.id).join(""); return o === "bca" ? true : "order was " + o;
+    } finally { state.boardPrefs = keep }
+  });
+  check("board: handoff chain and graph depth follow every resume", () => {
+    const ag = (id, resumeOf) => ({ id, resumeOf, role: "coder", status: id === "c" ? "running" : "failed", model: "m", task: "t" }), sw = { id: "bt", agents: [ag("a"), ag("b", "a"), ag("c", "b")] };
+    const chain = boardChain(sw, sw.agents[1]).map((x) => x.id).join(""), sc = boardScene(sw), c = sc.nodes.find((n) => n.id === "c");
+    if (chain !== "abc") return "chain was " + chain; if (c.col !== 3) return "column was " + c.col;
+    return sc.edges.filter((e) => e.live).length === 1 ? true : "only edges into running agents should animate";
+  });
+  check("board: card text is escaped", () => boardCard({ id: "x", role: "coder", status: "done", model: "m", task: "<img src=x onerror=alert(1)>" }).includes("<img") ? "raw HTML in a card" : true);
   /* [/slot:selftest:board] */
 
   /* [slot:selftest:auto] */
@@ -15914,6 +16023,197 @@ async function engineRefine(args, swarm) {
 
 
 /* [slot:js:board] */
+
+/* ---- Board view: prefs, filters, cards, graph camera, table, drawer ---- */
+function boardPrefs() {
+  if (!state.boardPrefs) {
+    let p = {}; try { p = JSON.parse(LS.get("swarmos.board", "{}")) || {} } catch {}
+    state.boardPrefs = { mode: ["kanban", "nodes", "table"].includes(p.mode) ? p.mode : "kanban", q: String(p.q || ""), roles: Array.isArray(p.roles) ? p.roles : [], statuses: Array.isArray(p.statuses) ? p.statuses : [], sort: p.sort || "status", dir: p.dir === -1 ? -1 : 1 };
+  }
+  return state.boardPrefs;
+}
+function boardSave(patch) { Object.assign(boardPrefs(), patch); LS.set("swarmos.board", JSON.stringify(boardPrefs())) }
+function boardMode() { return state.boardMode || boardPrefs().mode }
+function boardMatch(a) {
+  const p = boardPrefs(), q = p.q.trim().toLowerCase();
+  if (p.roles.length && !p.roles.includes(a.role)) return false;
+  if (p.statuses.length && !p.statuses.includes(a.status)) return false;
+  return !q || [a.task, a.role, ROLES[a.role]?.label, a.ref, a.model, a.status, a.output, a.error].some((v) => String(v || "").toLowerCase().includes(q));
+}
+function boardRoleIcon(role) {
+  const m = { researcher: "search", coder: "codeXml", architect: "draftingCompass", critic: "swords", security: "shield", qa: "listChecks", product: "target", designer: "palette", planner: "clipboardList", judge: "scale", synthesizer: "gitMerge", redteam: "flame", blueteam: "shieldCheck", analyst: "chartColumn", writer: "penLine" };
+  return I[m[role]] || I.bot;
+}
+function boardNodeIcon(n) { return n.agent ? boardRoleIcon(n.agent.role) : I[{ orchestrator: "brain", artifact: "fileText", approval: "pause", stage: "workflow", reviewer: "eye" }[n.kind]] || I.circle }
+function boardElapsed(a) {
+  const st = Date.parse(a.started || "");
+  if (a.status === "running") return isNaN(st) ? null : Math.max(0, Date.now() - st);
+  return a.ms || (a.finished && !isNaN(st) ? Date.parse(a.finished) - st : null);
+}
+function boardDur(ms) {
+  if (ms == null || isNaN(ms)) return "no time yet";
+  const s = Math.round(ms / 1000);
+  return ms < 1000 ? "under 1s" : s < 60 ? s + "s" : s < 3600 ? Math.floor(s / 60) + "m " + (s % 60) + "s" : Math.floor(s / 3600) + "h " + Math.floor(s % 3600 / 60) + "m";
+}
+/* Seconds since an agent last produced text or called a tool. */
+function boardQuiet(a) {
+  const seen = state.boardSeen || (state.boardSeen = new Map());
+  const size = (a.output || "").length + (a.reasoning || "").length + (a.toolCalls || []).length, last = seen.get(a.id);
+  if (!last) seen.set(a.id, { size, at: Math.max(Date.parse(a.toolCalls?.at(-1)?.at || "") || 0, Date.parse(a.started || "") || 0) || Date.now() });
+  else if (last.size !== size) { last.size = size; last.at = Date.now() }
+  return Math.max(0, (Date.now() - seen.get(a.id).at) / 1000);
+}
+function boardPulse(a) { const q = boardQuiet(a); return { w: clamp(100 - q / 1.2, 6, 100), cls: q > 90 ? "quiet" : q > 30 ? "slow" : "", text: q < 3 ? "Active now" : "Last activity " + boardDur(q * 1000) + " ago" } }
+function boardPill(st) { return `<span class="pill ${{ run: "info", ok: "ok", bad: "bad", wait: "warn" }[STATUS_CLASS(st)] || ""}">${esc(st)}</span>` }
+function boardModel(a) { return String(modelLabel(a.ref || a.model) || a.model || "").replace(/^:+/, "") }
+function boardCard(a) {
+  const tool = a.toolCalls?.at(-1), p = a.status === "running" ? boardPulse(a) : null, label = ROLES[a.role]?.label || a.role, stopped = a.status === "failed" || a.status === "interrupted";
+  return `<div class="kb-card st-${STATUS_CLASS(a.status)}" tabindex="0" role="button" aria-label="${esc(label + ", " + a.status + ". " + (a.task || ""))}" draggable="true" ondragstart="event.dataTransfer.setData('text/plain',this.dataset.id)" data-board-card="${esc(a.id)}" data-action="board-open" data-id="${esc(a.id)}">
+    <div class="spread"><b class="board-ic">${boardRoleIcon(a.role)}<span class="nowrap">${esc(label)}</span></b>${boardPill(a.status)}</div>
+    <p class="board-task">${esc((a.task || "").slice(0, 200))}</p>
+    <p class="subtle nowrap" title="${esc(a.ref || a.model)}">${esc(boardModel(a))}</p>
+    <div class="board-facts"><span data-board-time="${esc(a.id)}">${boardDur(boardElapsed(a))}</span><span>${fmtNum(a.tokens)} tokens</span><span>${fmtMoney(a.cost)}</span>${a.verdict ? `<span>score ${esc(a.verdict.score)}</span>` : ""}${a.resumeOf ? "<span>took over</span>" : ""}</div>
+    ${tool ? `<p class="board-tool">${I.wrench}<span class="nowrap">${esc(tool.name)}${tool.ok === false ? " (failed)" : ""}${a.toolCalls.length > 1 ? " · " + a.toolCalls.length + " calls" : ""}</span></p>` : ""}
+    ${p ? `<div class="board-pulse" title="${esc(p.text)}"><i class="${p.cls}" data-board-pulse="${esc(a.id)}" style="width:${p.w}%"></i></div><p class="subtle" style="font-size:11px" data-board-quiet="${esc(a.id)}">${esc(p.text)}</p>` : ""}
+    ${stopped ? `<p class="subtle nowrap" title="${esc(a.error || "")}">${esc(a.error || "Stopped before it finished")}</p><button class="btn tiny" data-action="agent-resume" data-id="${esc(a.id)}">${I.rotateCw} Resume on another model</button>` : ""}
+  </div>`;
+}
+function boardFilterBar(sw) {
+  const p = boardPrefs(), agents = sw?.agents || [], count = (k) => agents.reduce((m, a) => (m[a[k]] = (m[a[k]] || 0) + 1, m), {});
+  const roles = count("role"), st = count("status"), on = p.q || p.roles.length || p.statuses.length, shown = agents.filter(boardMatch).length;
+  for (const r of p.roles) roles[r] = roles[r] || 0; for (const x of p.statuses) st[x] = st[x] || 0;
+  const chip = (kind, v, label, icon, n) => `<button class="board-chip" aria-pressed="${p[kind].includes(v)}" data-action="board-chip" data-kind="${kind}" data-v="${esc(v)}">${icon}${esc(label)} <small>${n}</small></button>`;
+  return `<div class="board-bar"><div class="board-row"><label class="board-search">${I.search}<input id="boardSearch" type="search" data-board-search placeholder="Search tasks, models and output" aria-label="Search agents" value="${esc(p.q)}"></label>
+      ${on ? `<button class="btn small" data-action="board-clear">${I.x} Clear filters</button>` : ""}
+      <span class="board-sum" role="status">${on ? shown + " of " : ""}${agents.length} agent${agents.length === 1 ? "" : "s"} · ${st.running || 0} running · ${fmtNum(agents.reduce((n, a) => n + (a.tokens || 0), 0))} tokens · ${fmtMoney(agents.reduce((n, a) => n + (a.cost || 0), 0))}</span></div>
+    <div class="board-row">${Object.entries(st).map(([v, n]) => chip("statuses", v, v[0].toUpperCase() + v.slice(1), `<i class="board-dot st-${STATUS_CLASS(v)}" style="margin:0"></i>`, n)).join("")}<span class="board-sep"></span>${Object.entries(roles).map(([v, n]) => chip("roles", v, ROLES[v]?.label || v, boardRoleIcon(v), n)).join("")}</div></div>`;
+}
+function boardCols() {
+  return [["role", "Agent", (a) => ROLES[a.role]?.label || a.role], ["status", "Status", (a) => ({ running: 0, failed: 1, interrupted: 2, done: 3 }[a.status] ?? 4)], ["task", "Task", (a) => (a.task || "").toLowerCase()], ["model", "Model", (a) => boardModel(a).toLowerCase()],
+    ["time", "Time", (a) => boardElapsed(a) || 0, 1], ["tokens", "Tokens", (a) => a.tokens || 0, 1], ["cost", "Cost", (a) => a.cost || 0, 1], ["score", "Score", (a) => a.verdict?.score ?? -1, 1]];
+}
+function boardSorted(agents) {
+  const p = boardPrefs(), get = (boardCols().find((c) => c[0] === p.sort) || boardCols()[1])[2];
+  return agents.map((a, i) => ({ a, i, v: get(a) })).sort((x, y) => (x.v < y.v ? -1 : x.v > y.v ? 1 : 0) * p.dir || x.i - y.i).map((x) => x.a);
+}
+function boardTable(sw) {
+  const p = boardPrefs(), rows = boardSorted((sw?.agents || []).filter(boardMatch));
+  if (!rows.length) return `<div class="empty board-empty">${I.funnel}<div>No agent matches these filters.</div><button class="btn" data-action="board-clear">Clear filters</button></div>`;
+  return `<div class="board-tablewrap"><table class="board-table"><thead><tr>${boardCols().map(([id, label, , num]) => `<th class="${num ? "num" : ""}" ${p.sort === id ? `aria-sort="${p.dir === 1 ? "ascending" : "descending"}"` : ""}><button data-action="board-sort" data-k="${id}">${label}${p.sort === id ? (p.dir === 1 ? I.arrowUp : I.arrowDown) : ""}</button></th>`).join("")}</tr></thead>
+    <tbody>${rows.map((a) => `<tr tabindex="0" data-board-card="${esc(a.id)}" data-action="board-open" data-id="${esc(a.id)}"><td><b class="board-ic">${boardRoleIcon(a.role)}${esc(ROLES[a.role]?.label || a.role)}</b></td><td>${boardPill(a.status)}</td><td class="board-tasktd" title="${esc(a.task)}">${esc(a.task)}</td><td class="nowrap" title="${esc(a.ref || a.model)}">${esc(boardModel(a))}</td><td class="num" data-board-time="${esc(a.id)}">${boardDur(boardElapsed(a))}</td><td class="num">${fmtNum(a.tokens)}</td><td class="num">${fmtMoney(a.cost)}</td><td class="num">${a.verdict ? esc(a.verdict.score) : "Not judged"}</td></tr>`).join("")}</tbody></table></div>`;
+}
+function boardEmpty(sw) {
+  return `<div class="empty board-empty">${I.squareKanban}<div><b>${sw ? "This run has no agents yet" : "No swarm yet"}</b><p class="subtle">Give the orchestrator a job that needs several agents. Each one appears here as soon as it starts.</p></div><button class="btn primary" data-nav="orchestrator">${I.play} Start a swarm</button></div>`;
+}
+function boardChain(sw, a) {
+  const out = [a], seen = new Set([a.id]), find = (f) => (sw.agents || []).find((x) => !seen.has(x.id) && f(x));
+  for (let x; (x = find((y) => y.id === out[0].resumeOf));) { seen.add(x.id); out.unshift(x) }
+  for (let x; (x = find((y) => y.resumeOf === out.at(-1).id));) { seen.add(x.id); out.push(x) }
+  return out;
+}
+function boardDrawer(sw, run, src) {
+  const id = state.boardOpen; if (!id || src === "room") return "";
+  const head = (icon, title, status) => `<div class="spread"><b class="board-ic" style="font-size:15px">${icon}${esc(title)}</b><span class="row" style="gap:6px">${status ? boardPill(status) : ""}<button class="btn tiny" data-action="board-close" aria-label="Close details" title="Close (Esc)">${I.x}</button></span></div>`;
+  const wrap = (label, body) => `<aside class="board-drawer" id="boardDrawer" role="dialog" aria-label="${esc(label)}" tabindex="-1">${body}</aside>`;
+  const a = src === "swarm" && (sw?.agents || []).find((x) => x.id === id);
+  if (!a) {
+    const n = (src === "workflow" ? pipelineScene(run) : boardScene(sw)).nodes.find((x) => x.id === id); if (!n) return "";
+    const st = n.kind === "stage" && run?.stages.find((x) => "st_" + x.id === id), text = n.artifact ? n.artifact.content : n.kind === "orchestrator" ? sw?.finalText : st ? (st.outputs || []).map((o) => o.text || o.output || o.content || "").filter(Boolean).join("\n\n") : "";
+    return wrap(n.label, `${head(boardNodeIcon(n), n.label, n.status)}<p class="subtle">${esc(n.sub || n.kind)}</p>${n.kind === "orchestrator" ? `<section><h4>Goal</h4><div>${esc(sw?.objective || "")}</div></section>` : ""}
+      ${n.kind === "approval" ? `<div class="row"><button class="btn primary" data-approve="${esc(n.id)}">Approve</button><button class="btn" data-deny="${esc(n.id)}">Deny</button></div>` : `<section><h4>Output</h4><pre class="board-out nb-out">${esc(String(text || "Nothing written yet.").slice(0, 8000))}</pre></section>`}
+      ${n.artifact ? `<div class="row"><button class="btn small" data-goto="artifact:${esc(n.id)}">${I.externalLink} Open artifact</button></div>` : ""}`);
+  }
+  const label = ROLES[a.role]?.label || a.role, chain = boardChain(sw, a), finds = (sw.blackboard || []).filter((b) => (b.agent === a.role || b.agent === label) && (!b.model || b.model === a.model || b.model === a.ref)), kv = (k, v) => `<div><b title="${esc(v)}">${esc(v)}</b><span>${k}</span></div>`;
+  return wrap(label + " details", `${head(boardRoleIcon(a.role), label, a.status)}
+    <div class="board-kv">${kv("Model", boardModel(a))}${kv("Time", boardDur(boardElapsed(a)))}${kv("Tokens", fmtNum(a.tokens))}${kv("Cost", fmtMoney(a.cost))}${kv("Tool calls", String((a.toolCalls || []).length))}${kv("Judge score", a.verdict ? String(a.verdict.score) : "Not judged")}</div>
+    <section><h4>Task</h4><div>${esc(a.task)}</div>${a.doneCriteria?.length ? `<ul class="subtle" style="margin:6px 0 0;padding-left:18px">${a.doneCriteria.map((c) => `<li>${esc(typeof c === "string" ? c : c.text || "")}</li>`).join("")}</ul>` : ""}</section>
+    ${a.error ? `<section><h4>What went wrong</h4><div class="banner warn"><div>${esc(a.error)}</div></div></section>` : ""}
+    ${chain.length > 1 ? `<section><h4>Handoff chain</h4><div class="board-chain">${chain.map((x) => `<button class="board-chip" aria-pressed="${x.id === a.id}" data-action="board-open" data-id="${esc(x.id)}">${boardRoleIcon(x.role)}${esc(ROLES[x.role]?.label || x.role)} <small>${esc(x.status)}</small></button>`).join(I.arrowRight)}</div></section>` : ""}
+    <section><h4>Output</h4>${a.output ? `<div class="board-out md">${md(a.output.slice(0, 20000))}</div>` : `<p class="subtle">${a.status === "running" ? "Working. Text appears here as it is written." : "This agent did not write anything."}</p>`}</section>
+    ${a.verdict?.reason ? `<section><h4>Judge</h4><div>${esc(a.verdict.reason)}</div></section>` : ""}
+    ${finds.length ? `<section><h4>Findings shared by the ${esc(label)} role</h4><ul style="margin:0;padding-left:18px">${finds.slice(-8).map((b) => `<li>${esc(b.finding)} <span class="subtle">${esc(b.confidence || "")}</span></li>`).join("")}</ul></section>` : ""}
+    ${a.toolCalls?.length ? `<section><h4>Last tools</h4>${a.toolCalls.slice(-6).reverse().map((t) => `<p class="board-tool">${t.ok === false ? I.circleX : I.wrench}<span class="nowrap">${esc(t.name)} ${esc(JSON.stringify(t.args || {}).slice(0, 120))}</span></p>`).join("")}</section>` : ""}
+    <div class="row" style="gap:6px"><button class="btn small primary" data-goto="agent:${esc(sw.id)}:${esc(a.id)}">${I.externalLink} Open agent</button><button class="btn small" data-goto="audit:agent:${esc(a.id)}">${I.activity} Activity</button>${a.output ? `<button class="btn small" data-action="board-copy" data-id="${esc(a.id)}">${I.copy} Copy output</button>` : ""}${a.status === "failed" || a.status === "interrupted" ? `<button class="btn small" data-action="agent-resume" data-id="${esc(a.id)}">${I.rotateCw} Resume</button>` : ""}</div>`);
+}
+/* A live swarm re-renders often: keep the focused card and scroll positions. */
+function boardKeep() {
+  const f = document.activeElement?.closest?.("[data-board-card],.board-node,#boardWrap,#boardDrawer"), sel = !f ? "" : f.id ? "#" + f.id : f.dataset.boardCard ? `[data-board-card="${safeCss(f.dataset.boardCard)}"]` : `.board-node[data-id="${safeCss(f.dataset.id)}"]`;
+  const pos = ["#boardDrawer", "#boardDrawer .board-out", ".board-kanban", ".board-tablewrap"].map((q) => [q, $(q)?.scrollTop || 0, $(q)?.scrollLeft || 0]);
+  queueMicrotask(() => { pos.forEach(([q, t, l]) => { const el = $(q); if (el && (t || l)) { el.scrollTop = t; el.scrollLeft = l } }); if (sel && (!document.activeElement || document.activeElement === document.body)) $(sel)?.focus({ preventScroll: true }) });
+}
+function boardCamera(z, x, y) {
+  state.nbZoom = clamp(z, 0.2, 2.5); state.nbPan = { x, y };
+  const c = $("#boardCanvas"), w = $("#boardWrap"), v = $("#boardMiniView"), k = Number($("#boardMini")?.dataset.scale) || 0;
+  if (c) c.style.transform = `translate(${x}px,${y}px) scale(${state.nbZoom})`;
+  if ($("#boardPct")) $("#boardPct").textContent = Math.round(state.nbZoom * 100) + "%";
+  if (v && w) { const s = k / state.nbZoom; v.setAttribute("x", -x * s); v.setAttribute("y", -y * s); v.setAttribute("width", w.clientWidth * s); v.setAttribute("height", w.clientHeight * s) }
+}
+function boardZoomAt(f, cx, cy) {
+  const w = $("#boardWrap"); if (!w) return;
+  const z = state.nbZoom || 1, n = clamp(z * f, 0.2, 2.5), p = state.nbPan || { x: 0, y: 0 };
+  cx = cx ?? w.clientWidth / 2; cy = cy ?? w.clientHeight / 2;
+  boardCamera(n, cx - (cx - p.x) * n / z, cy - (cy - p.y) * n / z);
+}
+function boardFit() {
+  const w = $("#boardWrap"), ns = $$("#boardCanvas .nb-node"); if (!w || !ns.length) return;
+  const x0 = Math.min(...ns.map((n) => n.offsetLeft)), y0 = Math.min(...ns.map((n) => n.offsetTop)), x1 = Math.max(...ns.map((n) => n.offsetLeft + n.offsetWidth)), y1 = Math.max(...ns.map((n) => n.offsetTop + n.offsetHeight));
+  const z = clamp(Math.min((w.clientWidth - 48) / (x1 - x0), (w.clientHeight - 90) / (y1 - y0)), 0.2, 1.15);
+  boardCamera(z, (w.clientWidth - (x1 - x0) * z) / 2 - x0 * z, (w.clientHeight - (y1 - y0) * z) / 2 - y0 * z);
+}
+function boardAfterNodes(key) { if (!$("#boardWrap")) return; if (state.boardFitKey !== key) { state.boardFitKey = key; boardFit() } else boardCamera(state.nbZoom || 1, state.nbPan?.x || 0, state.nbPan?.y || 0) }
+function boardOpen(id) { state.boardOpen = id; render(); $("#boardDrawer")?.focus({ preventScroll: true }) }
+function boardClose() { const id = state.boardOpen; state.boardOpen = null; render(); if (id) $(`[data-board-card="${safeCss(id)}"],.board-node[data-id="${safeCss(id)}"]`)?.focus({ preventScroll: true }) }
+function boardMove(card, key) {
+  const rows = $$("tr[data-board-card]"); if (rows.length) { const i = rows.indexOf(card) + (key === "ArrowDown" ? 1 : key === "ArrowUp" ? -1 : 0); return rows[clamp(i, 0, rows.length - 1)] }
+  const lanes = $$(".board-kanban .board-col").map((c) => $$("[data-board-card]", c)).filter((l) => l.length), li = lanes.findIndex((l) => l.includes(card)); if (li < 0) return card;
+  const i = lanes[li].indexOf(card);
+  if (key === "ArrowDown" || key === "ArrowUp") return lanes[li][clamp(i + (key === "ArrowDown" ? 1 : -1), 0, lanes[li].length - 1)];
+  const to = lanes[clamp(li + (key === "ArrowRight" ? 1 : -1), 0, lanes.length - 1)]; return to[Math.min(i, to.length - 1)];
+}
+if (typeof document !== "undefined") {
+  document.addEventListener("input", (e) => { if (e.target.matches?.("[data-board-search]")) { boardSave({ q: e.target.value }); scheduleRender(120) } });
+  document.addEventListener("keydown", (e) => {
+    if (state.view !== "board" || e.defaultPrevented) return;
+    if (e.key === "Escape" && state.boardOpen) { e.preventDefault(); return boardClose() }
+    const t = e.target, card = t.matches?.("[data-board-card]") ? t : null;
+    if (card && /^Arrow/.test(e.key)) { e.preventDefault(); return boardMove(card, e.key)?.focus() }
+    if ((card || t.matches?.(".board-node")) && (e.key === "Enter" || (card && e.key === " "))) { e.preventDefault(); return boardOpen(t.dataset.id) }
+    if (t.closest?.("#boardWrap") && !e.ctrlKey && !e.metaKey) {
+      const p = state.nbPan || { x: 0, y: 0 }, d = { ArrowLeft: [60, 0], ArrowRight: [-60, 0], ArrowUp: [0, 60], ArrowDown: [0, -60] }[e.key];
+      if (d) { e.preventDefault(); boardCamera(state.nbZoom || 1, p.x + d[0], p.y + d[1]) } else if (e.key === "+" || e.key === "=") boardZoomAt(1.25); else if (e.key === "-") boardZoomAt(0.8); else if (e.key === "0") boardFit();
+    }
+  });
+  document.addEventListener("wheel", (e) => {
+    const w = e.target.closest?.("#boardWrap"); if (!w) return; e.preventDefault();
+    const r = w.getBoundingClientRect(), p = state.nbPan || { x: 0, y: 0 };
+    if (e.ctrlKey || e.metaKey) boardZoomAt(Math.exp(-clamp(e.deltaY, -60, 60) * 0.008), e.clientX - r.left, e.clientY - r.top); else boardCamera(state.nbZoom || 1, p.x - e.deltaX, p.y - e.deltaY);
+  }, { passive: false });
+  const pts = new Map(); let gap = 0;
+  document.addEventListener("pointerdown", (e) => {
+    const mini = e.target.closest?.("#boardMini"), w = e.target.closest?.("#boardWrap"); if (!w || e.button) return;
+    if (mini) { const r = mini.getBoundingClientRect(), k = Number(mini.dataset.scale) * r.width / 150, z = state.nbZoom || 1; return boardCamera(z, w.clientWidth / 2 - (e.clientX - r.left) / k * z, w.clientHeight / 2 - (e.clientY - r.top) / k * z) }
+    if (e.target.closest(".nb-tools") || (e.target.closest(".board-node") && e.pointerType === "mouse")) return;
+    pts.set(e.pointerId, { x: e.clientX, y: e.clientY }); gap = 0;
+  });
+  document.addEventListener("pointermove", (e) => {
+    const o = pts.get(e.pointerId); if (!o) return;
+    const w = $("#boardWrap"); if (!w) return pts.clear();
+    const dx = e.clientX - o.x, dy = e.clientY - o.y; o.x = e.clientX; o.y = e.clientY;
+    if (pts.size === 1) { const p = state.nbPan || { x: 0, y: 0 }; return boardCamera(state.nbZoom || 1, p.x + dx, p.y + dy) }
+    const [a, b] = [...pts.values()], d = Math.hypot(a.x - b.x, a.y - b.y), r = w.getBoundingClientRect();
+    if (gap) boardZoomAt(d / gap, (a.x + b.x) / 2 - r.left, (a.y + b.y) / 2 - r.top); gap = d;
+  });
+  ["pointerup", "pointercancel"].forEach((n) => document.addEventListener(n, (e) => { pts.delete(e.pointerId); gap = 0 }));
+  setInterval(() => {
+    if (state.view !== "board" || document.hidden) return;
+    for (const a of boardSwarm()?.agents || []) if (a.status === "running") {
+      const id = safeCss(a.id), p = boardPulse(a);
+      $$(`[data-board-time="${id}"]`).forEach((el) => { el.textContent = boardDur(boardElapsed(a)) });
+      $$(`[data-board-pulse="${id}"]`).forEach((el) => { el.style.width = p.w + "%"; el.className = p.cls });
+      $$(`[data-board-quiet="${id}"]`).forEach((el) => { el.textContent = p.text });
+    }
+  }, 1000);
+}
 /* [/slot:js:board] */
 
 
@@ -16325,6 +16625,7 @@ Object.assign(window.SWARM, {
   /* [/slot:exports:runs] */
 
   /* [slot:exports:board] */
+  boardPrefs, boardMatch, boardFit, boardOpen, boardClose, boardMove, renderBoardView,
   /* [/slot:exports:board] */
 
   /* [slot:exports:auto] */
