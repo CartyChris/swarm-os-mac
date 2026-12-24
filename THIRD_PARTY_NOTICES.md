@@ -11,6 +11,7 @@ The Elephant–Goldfish workflow (`WORKFLOWS.egm` and `GOLDFISH` in `app/rendere
 ## Bundled in the app
 
 - **xterm.js** (`@xterm/xterm` 6.0.0, `@xterm/addon-fit` 0.11.0) — MIT, Copyright The xterm.js authors. Vendored into the page by `scripts/vendor.mjs` for the terminal views.
+- **Lucide** (`lucide-static` 0.545.0) — ISC, Copyright Lucide Contributors; portions MIT, Copyright Cole Bemis (Feather). The interface icons (`ICONS` in `app/renderer/swarm-os.html`) are a subset of its SVG paths.
 
 ## Loaded at runtime, not bundled
 

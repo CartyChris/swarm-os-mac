@@ -13,7 +13,7 @@ Seven sections instead of twenty-six tabs: **Chat, Swarm, Build, Memory, Activit
 - **A menu that gets out of the way.** Collapse it to icons with « or **⌘B / Ctrl+B**, and expand it the same way. While a run is working it tucks itself away and comes back when the run ends (Settings → Themes → *Tuck the menu away while a run is working*). Jump straight to a section with **⌘1–⌘7**. On a phone it becomes a drawer behind a bottom bar.
 - **Live highlighting.** Every action pulses the section it belongs to: a model call lights Chat, an agent lights Swarm, an artifact lights Build, a page fetch lights Activity. Sections you are not looking at count what you missed. The latest action is always in the top bar; click it for the log.
 - **Everything links.** An audit entry links to its session, agent, artifact, workflow and the site it touched. An agent card links to its activity and to the artifacts it wrote. A memory links to the session it came from.
-- **Themes that work.** Every theme is a full palette, and each swatch shows its own colours. Picking one repaints the whole app (it used to change only a hidden attribute, which the Studio's own colours overrode). **◐** in the menu cycles through them.
+- **Themes that work.** Every theme is a full palette, and each swatch shows its own colours. Picking one repaints the whole app (it used to change only a hidden attribute, which the Studio's own colours overrode). The theme button in the menu cycles through them.
 
 ## What it does
 
@@ -37,13 +37,13 @@ Memory follows [Letta](https://github.com/letta-ai/letta) and [mem0](https://git
 
 | Workflow | Stages | After |
 |---|---|---|
-| 🐘 **Elephant–Goldfish design review** | Brainstorm (no code) → Goldfish lenses on the concept → design doc → six fresh-context Goldfish reviewers (comprehension explain-back, structural, hostile design critic, implementation readiness, zoom-out, **security**) → synthesizer → go / no-go Goldfish | [google/elephant-goldfish-model](https://github.com/google/elephant-goldfish-model) |
-| 🏭 **Software factory** | Triage → bounded spec → implement → cold verifier → code review → **your decision** (it never merges on its own) | [addyosmani/factory](https://github.com/addyosmani/factory), [awesome-software-factories](https://github.com/varun1505/awesome-software-factories) |
-| 🔎 **Local research agent** | Plan sub-questions → search → read the best pages → answer citing only what was read → citation check | [outputlayer/local-research-agent](https://github.com/outputlayer/local-research-agent) |
-| 👥 **Crew** | Researcher → writer → editor, each with a role, goal and expected output | [crewAI](https://github.com/crewAIInc/crewAI) |
-| ⟳ **Critique loop** | Draft ⇄ critic until it passes (max 3 rounds) | LangGraph-style state loop |
-| 💬 **Group chat debate** | Optimist, skeptic and pragmatist, round robin × 2 → moderator decision | AutoGen-style group chat |
-| ⚙ **Coder + tester pair** | Coder → tester (fresh) → coder fixes | — |
+| **Elephant–Goldfish design review** | Brainstorm (no code) → Goldfish lenses on the concept → design doc → six fresh-context Goldfish reviewers (comprehension explain-back, structural, hostile design critic, implementation readiness, zoom-out, **security**) → synthesizer → go / no-go Goldfish | [google/elephant-goldfish-model](https://github.com/google/elephant-goldfish-model) |
+| **Software factory** | Triage → bounded spec → implement → cold verifier → code review → **your decision** (it never merges on its own) | [addyosmani/factory](https://github.com/addyosmani/factory), [awesome-software-factories](https://github.com/varun1505/awesome-software-factories) |
+| **Local research agent** | Plan sub-questions → search → read the best pages → answer citing only what was read → citation check | [outputlayer/local-research-agent](https://github.com/outputlayer/local-research-agent) |
+| **Crew** | Researcher → writer → editor, each with a role, goal and expected output | [crewAI](https://github.com/crewAIInc/crewAI) |
+| **Critique loop** | Draft and critique until it passes (max 3 rounds) | LangGraph-style state loop |
+| **Group chat debate** | Optimist, skeptic and pragmatist, round robin × 2 → moderator decision | AutoGen-style group chat |
+| **Coder + tester pair** | Coder → tester (fresh) → coder fixes | — |
 
 "Fresh context" is the Goldfish idea: that reviewer receives only the document, with no chat history and no earlier stages, so it cannot fill gaps from context a real reader will not have. The test suite checks this. The Security Goldfish is SWARM OS's addition; EGM's default panel has none.
 
@@ -72,8 +72,8 @@ When the swarm writes an app, a game, a web page, a React component, a Mermaid d
 ### Chat, the way Open WebUI does it
 
 - **Chats drawer.** Search titles and message text; pin, rename, archive and delete chats. Export a chat as Markdown, JSON or a standalone web page you can share. Import chats (Open WebUI exports too). Temporary chats are never stored.
-- **Message actions.** Edit and resend; regenerate, with every earlier answer kept as a version; continue; read aloud; 👍/👎; delete. Follow-up suggestions appear after each reply.
-- **Dictation.** Uses the browser's speech recognition; in the Mac app, macOS Dictation. Math renders with KaTeX. JavaScript and Python code blocks get a **▶ Run** button, running in a sandbox (Python via Pyodide).
+- **Message actions.** Edit and resend; regenerate, with every earlier answer kept as a version; continue; read aloud; rate it up or down; delete. Follow-up suggestions appear after each reply.
+- **Dictation.** Uses the browser's speech recognition; in the Mac app, macOS Dictation. Math renders with KaTeX. JavaScript and Python code blocks get a **Run** button, running in a sandbox (Python via Pyodide).
 - **Library.** Model presets: a base model plus its own instructions, usable anywhere a model is chosen. A prompt library that appears when you type `/`, with `{{CURRENT_DATE}}`, `{{CLIPBOARD}}` and other variables. A personal leaderboard built from your ratings.
 
 ### Free AI, honestly
@@ -113,7 +113,7 @@ Agents get a real Linux to work in, the same one you can watch:
 | **Remote host** | Any machine running `pfterm.py` | Its URL and token |
 
 - **Tools.** `run_command`, `write_files` and `read_files` work on whichever Linux is connected. `computer` drives the full desktop below with screenshots, mouse and keyboard. `browser` drives Chromium over CDP, live or headless, and returns numbered page elements; private and loopback addresses are blocked.
-- **Full desktop.** **🖥 Full desktop** (in *Linux OS* or *Desktop*) shows a real XFCE desktop with panel, dock, file manager, terminal and web browser, live. You watch while agents work; tick **Take control** to use it yourself. The first start installs it (`bridge/swarm-desktop.sh`, apt, dnf or apk), which takes a few minutes. It needs the cloud sandbox, a Linux computer or a remote host, because macOS and the in-browser Linux have no X server. The picture travels over VNC, which listens only on loopback and is reached through `pfterm`'s token-checked `/vnc` tunnel.
+- **Full desktop.** The **Full desktop** button (in *Linux OS* or *Desktop*) shows a real XFCE desktop with panel, dock, file manager, terminal and web browser, live. You watch while agents work; tick **Take control** to use it yourself. The first start installs it (`bridge/swarm-desktop.sh`, apt, dnf or apk), which takes a few minutes. It needs the cloud sandbox, a Linux computer or a remote host, because macOS and the in-browser Linux have no X server. The picture travels over VNC, which listens only on loopback and is reached through `pfterm`'s token-checked `/vnc` tunnel.
 - **Computer use.** The `computer` tool uses a Cua-style set of actions: screenshot, click, double-click, right-click, move, drag, type, key, scroll, cursor position, window list and focus, open URL, launch, wait and clipboard. Any action can return the screen it leaves behind.
 - **Linux OS view.** A desktop with a dock: Terminal (xterm), Files, System, Agent activity, the agent's Browser, the Full desktop, the Screen, and unkernel.dev's own desktop. On a phone each window fills the screen.
 - **Never lose work.** Agents save progress notes as they go. When one hits a usage limit, another model picks up from its notes and partial output, and the handoff is drawn on the board. Notes are also written to `~/.swarm-os/progress.jsonl`, where coding CLIs read them through MCP.
