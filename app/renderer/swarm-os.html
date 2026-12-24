@@ -15860,6 +15860,7 @@ function shellKey(e) {
     return;
   }
   if (state.cmdkOpen) {
+    if (e.key === "?" && !$("#cmdkInput").value) { e.preventDefault(); e.stopPropagation(); return shellKeysOpen() }
     const n = (state._cmdkMatches || []).length; if (!n) return;
     const step = { ArrowDown: 1, ArrowUp: -1, PageDown: 8, PageUp: -8 }[e.key] || (e.key === "Tab" ? (e.shiftKey ? -1 : 1) : 0);
     if (!step) return;
