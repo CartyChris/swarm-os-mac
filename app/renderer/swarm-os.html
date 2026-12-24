@@ -733,6 +733,19 @@ html[data-theme=paper] .rt-chart,html[data-theme=light] .rt-chart,html[data-them
 /* [/slot:css:board] */
 
 /* [slot:css:auto] */
+.auto-gallery{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(230px,100%),1fr));gap:8px}
+.auto-card{display:grid;gap:4px;align-content:start;text-align:left;padding:12px;border:1px solid var(--line);border-radius:var(--r2);background:var(--panel);color:var(--text);cursor:pointer;font:inherit;font-size:13px}
+.auto-card:hover{border-color:var(--accent)}.auto-card span{color:var(--muted);font-size:12px;line-height:1.45}
+.auto-card:focus-visible,.auto-run-row:focus-visible,.auto-port:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.auto-kinds{display:flex;gap:6px;margin-top:4px}
+.auto-notes ul{margin:4px 0 8px;padding-left:18px}.auto-notes{margin:8px 0}
+.auto-port.auto-done{background:var(--blue)}
+.auto-policy{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;align-items:end;margin-top:12px;padding-top:4px;border-top:1px solid var(--line)}
+.auto-links{display:grid;gap:4px;margin-top:12px;font-size:12px}.auto-links .row{justify-content:space-between}
+.auto-runs{display:grid;gap:4px;max-height:168px;overflow:auto;margin-bottom:10px}
+.auto-run-row{display:grid;grid-template-columns:auto auto minmax(0,1fr) auto;gap:8px;align-items:center;padding:5px 8px;border:1px solid transparent;border-radius:var(--r2);background:var(--panel2);color:var(--text);font:inherit;font-size:12px;text-align:left;cursor:pointer}
+.auto-run-row.sel{border-color:var(--accent)}
+.auto-err{color:var(--red);font-size:12px;margin:6px 0}
 /* [/slot:css:auto] */
 
 /* [slot:css:desk] */
@@ -8948,47 +8961,48 @@ function renderAutomations() {
   const W = 200, H = 70;
   const pos = (id) => au.nodes.find((x) => x.id === id);
   const edgePath = (a, b) => { const x1 = a.x + W, y1 = a.y + H / 2, x2 = b.x, y2 = b.y + H / 2, dx = Math.max(40, Math.abs(x2 - x1) / 2); return `M${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}` };
-  const lastRun = au?.runs?.[0];
+  const lastRun = au?.runs?.find((x) => x.id === state.autoRunSel) || au?.runs?.[0], problems = au ? autoValidate(au) : [];
   return `<div class="grid">
-    ${hero("Automations", "Node workflows like n8n — a trigger, then agents, shell commands, web pages, conditions and outputs — run on demand or on a schedule while SWARM OS is open, the way Nod runs its scheduled checks.",
-      `<button class="btn" data-action="auto-new" data-t="blank">＋ New</button><button class="btn" data-action="auto-new" data-t="price">Price watch</button><button class="btn" data-action="auto-new" data-t="brief">Daily brief</button><button class="btn" data-action="auto-new" data-t="tests">Test runner</button>`)}
-    ${list.length ? `<div class="row" style="gap:6px">${list.map((x) => `<button class="chip ${x.id === au?.id ? "active" : ""}" data-action="auto-sel" data-id="${x.id}">${AUTO.running.has(x.id) ? "⏳ " : x.enabled ? "⏱ " : ""}${esc(x.name)}</button>`).join("")}</div>` : `<div class="empty">No automations yet — start from a template above.</div>`}
+    ${hero("Automations", "Link a trigger to agents, swarms, commands, web pages and logic. Run it by hand, or on a schedule while SWARM OS is open.",
+      `<button class="btn primary" data-action="auto-new" data-t="blank">${I.plus} New</button><button class="btn" data-action="auto-gallery" aria-expanded="${!!state.autoGallery}">${I.layers} Templates</button><button class="btn" data-action="auto-import">${I.upload} Import</button>`)}
+    ${state.autoGallery || !list.length ? `<div class="auto-gallery">${AUTO_GALLERY.map(([k, name, text]) => `<button class="auto-card" data-action="auto-use" data-t="${k}"><b>${esc(name)}</b><span>${esc(text)}</span><span class="auto-kinds">${[...new Set(autoTemplate(k).nodes.map((x) => x.type))].map((t) => AUTO_NODE_TYPES[t].icon).join("")}</span></button>`).join("")}</div>` : ""}
+    ${list.length ? `<div class="row" style="gap:6px">${list.map((x) => `<button class="chip ${x.id === au?.id ? "active" : ""}" data-action="auto-sel" data-id="${x.id}">${AUTO.running.has(x.id) ? I.hourglass + " " : x.enabled ? I.clock + " " : ""}${esc(x.name)}</button>`).join("")}</div>` : `<div class="empty">No automations yet. Pick a template above, or start with New.</div>`}
     ${au ? `<div class="panel" style="padding:12px">
       <div class="row" style="gap:8px">
         <input id="autoName" value="${esc(au.name)}" style="max-width:260px">
         <label class="check" style="padding:6px 9px"><input type="checkbox" data-action-change="auto-toggle" ${au.enabled ? "checked" : ""}>Enabled (schedules run)</label>
         <span style="flex:1"></span>
-        ${Object.entries(AUTO_NODE_TYPES).filter(([k]) => k !== "trigger").map(([k, t]) => `<button class="btn tiny" data-action="auto-add" data-type="${k}" title="Add a ${t.label} node">${t.icon} ${t.label}</button>`).join("")}
-        <button class="btn primary small" data-action="auto-run" ${AUTO.running.has(au.id) ? "disabled" : ""}>${AUTO.running.has(au.id) ? "Running…" : "▶ Run now"}</button>
+        ${Object.entries(AUTO_NODE_TYPES).filter(([k]) => k !== "trigger").map(([k, t]) => `<button class="btn tiny" data-action="auto-add" data-type="${k}" title="Add a ${esc(t.label)} node">${t.icon} ${t.label}</button>`).join("")}
+        <span style="flex:1"></span>
+        <button class="btn small" data-action="auto-export">${I.download} Export</button>${AUTO.running.has(au.id) ? `<button class="btn small" data-action="auto-stop">${I.square} ${AUTO.stop?.has(au.id) ? "Stopping after this step" : "Stop"}</button>` : `<button class="btn primary small" data-action="auto-run">${I.play} Run now</button>`}
         <button class="btn ghost small" data-action="auto-del">Delete</button>
       </div>
-      <p class="subtle" style="margin:8px 0">${state.autoLink ? `Connecting from <b>${esc(state.autoLink.from)}</b>${state.autoLink.branch ? " (" + state.autoLink.branch + ")" : ""} — click the node it should feed. <button class="btn tiny" data-action="auto-link-cancel">cancel</button>` : "Drag nodes to arrange. Click ● on a node, then another node, to connect them. Conditions have true and false outputs."}</p>
+      <p class="subtle" style="margin:8px 0">${state.autoLink ? `Connecting from <b>${esc(state.autoLink.from)}</b>${state.autoLink.branch ? " (" + state.autoLink.branch + ")" : ""}. Click the node it should feed. <button class="btn tiny" data-action="auto-link-cancel">cancel</button>` : "Drag nodes to arrange them. To link two nodes, press the round button on the first, then click the second."}</p>
+      ${au.importNotes?.length ? `<div class="banner warn auto-notes"><span>${I.info}</span><div><b>Imported from n8n. Check these before you run it:</b><ul>${au.importNotes.map((x) => `<li>${esc(x)}</li>`).join("")}</ul><button class="btn tiny" data-action="auto-notes-clear">Dismiss</button></div></div>` : ""}
+      ${problems.length ? `<div class="banner ${problems.some((x) => x.level === "error") ? "bad" : "warn"} auto-notes" role="status"><span>${I.triangleAlert}</span><div>${problems.map((x) => `<div>${esc(x.text)}${x.node && pos(x.node) ? ` <button class="btn tiny" data-action="auto-pick" data-id="${esc(x.node)}">Show node</button>` : ""}</div>`).join("")}</div></div>` : ""}
       <div class="nb-wrap auto-canvas"><div class="nb-canvas" style="width:${Math.max(900, ...au.nodes.map((x) => x.x + W + 60))}px;height:${Math.max(360, ...au.nodes.map((x) => x.y + H + 60))}px">
         <svg class="nb-edges" width="100%" height="100%" aria-hidden="true">${au.edges.filter((e) => pos(e.from) && pos(e.to)).map((e, i) => `<path class="nb-edge ${e.branch === "false" ? "handoff" : "spawn"}" d="${edgePath(pos(e.from), pos(e.to))}"/>`).join("")}</svg>
-        ${au.nodes.map((x) => { const T = AUTO_NODE_TYPES[x.type], st = lastRun?.steps?.find((s2) => s2.node === x.id); return `<div class="nb-node auto-node ${state.autoNode === x.id ? "sel" : ""} st-${st ? STATUS_CLASS(st.status) : "idle"}" style="left:${x.x}px;top:${x.y}px;width:${W}px;height:${H}px;border-left:4px solid ${T.color}" data-auto-node="${x.id}">
+        ${au.nodes.map((x) => { const T = AUTO_NODE_TYPES[x.type] || { icon: I.triangleAlert, label: x.type, color: "var(--red)" }, st = lastRun?.steps?.findLast((s2) => s2.node === x.id); return `<div class="nb-node auto-node ${state.autoNode === x.id ? "sel" : ""} st-${st ? STATUS_CLASS(st.status) : "idle"}" style="left:${x.x}px;top:${x.y}px;width:${W}px;height:${H}px;border-left:4px solid ${T.color}" data-auto-node="${x.id}">
           <b class="nowrap">${T.icon} ${esc(T.label)} <span class="subtle mono">${esc(x.id)}</span></b>
-          <span class="nowrap subtle">${esc(x.type === "trigger" ? (x.cfg.mode === "schedule" ? "every " + x.cfg.everyMin + " min" : x.cfg.mode) : x.type === "agent" ? (x.cfg.role + ": " + x.cfg.prompt) : x.type === "command" ? x.cfg.command : x.type === "web" ? x.cfg.url : x.type === "condition" ? x.cfg.test + " " + (x.cfg.value || "") : x.cfg.kind + ": " + x.cfg.name)}</span>
-          ${st ? `<span class="nb-meta">${esc(st.status)}${st.branch ? " → " + st.branch : ""}</span>` : ""}
-          ${x.type === "condition" ? `<button class="auto-port t" data-action="auto-link" data-id="${x.id}" data-branch="true" title="true output">T</button><button class="auto-port f" data-action="auto-link" data-id="${x.id}" data-branch="false" title="false output">F</button>` : x.type !== "output" ? `<button class="auto-port" data-action="auto-link" data-id="${x.id}" title="connect output">●</button>` : ""}
+          <span class="nowrap subtle">${esc(x.type === "trigger" ? (x.cfg.mode === "schedule" ? "every " + x.cfg.everyMin + " min" : x.cfg.mode) : x.type === "agent" ? (x.cfg.role + ": " + x.cfg.prompt) : x.type === "command" ? x.cfg.command : x.type === "web" ? x.cfg.url : x.type === "condition" ? x.cfg.test + " " + (x.cfg.value || "") : autoLine(x))}</span>
+          ${st ? `<span class="nb-meta">${esc(st.status)}${st.branch ? ": " + esc(st.branch) : ""}${st.tries > 1 ? ", try " + st.tries : ""}</span>` : ""}
+          ${x.type === "condition" ? `<button class="auto-port t" data-action="auto-link" data-id="${x.id}" data-branch="true" title="true output">T</button><button class="auto-port f" data-action="auto-link" data-id="${x.id}" data-branch="false" title="false output">F</button>` : x.type === "loop" ? `<button class="auto-port t" data-action="auto-link" data-id="${x.id}" data-branch="each" title="Each item" aria-label="Link the each item output">E</button><button class="auto-port f auto-done" data-action="auto-link" data-id="${x.id}" data-branch="done" title="When done" aria-label="Link the done output">D</button>` : x.type !== "output" ? `<button class="auto-port" data-action="auto-link" data-id="${x.id}" title="Link output" aria-label="Link the output of ${x.id}">${I.plus}</button>` : ""}
         </div>` }).join("")}
       </div></div>
     </div>
     <div class="cols2">
-      <div class="panel">${node ? `<div class="spread"><h3 style="margin:0">${AUTO_NODE_TYPES[node.type].icon} ${esc(node.id)}</h3>${node.type !== "trigger" ? `<button class="btn tiny ghost" data-action="auto-node-del">Delete node</button>` : ""}</div>
+      <div class="panel">${node ? `<div class="spread"><h3 style="margin:0">${AUTO_NODE_TYPES[node.type]?.icon || I.triangleAlert} ${esc(AUTO_NODE_TYPES[node.type]?.label || node.type)} <span class="subtle mono">${esc(node.id)}</span></h3>${node.type !== "trigger" ? `<button class="btn tiny ghost" data-action="auto-node-del">Delete node</button>` : ""}</div>
         ${node.type === "trigger" ? `<label>When</label><select data-auto-cfg="mode">${["manual", "schedule", "startup"].map((m) => `<option ${node.cfg.mode === m ? "selected" : ""}>${m}</option>`).join("")}</select><label style="margin-top:8px">Every (minutes)</label><input type="number" min="1" data-auto-cfg="everyMin" value="${esc(node.cfg.everyMin)}">` : ""}
         ${node.type === "agent" ? `<label>Role</label><select data-auto-cfg="role">${ROLE_KEYS.map((r) => `<option ${node.cfg.role === r ? "selected" : ""}>${r}</option>`).join("")}</select><label style="margin-top:8px">Prompt ({{input}}, {{nodes.ID}}, {{date}})</label><textarea rows="5" data-auto-cfg="prompt">${esc(node.cfg.prompt)}</textarea><label style="margin-top:8px">Model (blank = routed)</label><select data-auto-cfg="model"><option value="">Route by role</option>${modelOptions(node.cfg.model, "default")}</select>` : ""}
         ${node.type === "command" ? `<label>Shell command (runs on the connected Linux)</label><textarea rows="3" class="mono" data-auto-cfg="command">${esc(node.cfg.command)}</textarea><label style="margin-top:8px">Timeout (s)</label><input type="number" data-auto-cfg="timeoutSec" value="${esc(node.cfg.timeoutSec)}">` : ""}
         ${node.type === "web" ? `<label>URL</label><input data-auto-cfg="url" value="${esc(node.cfg.url)}"><label style="margin-top:8px">Read with</label><select data-auto-cfg="via">${["reader", "browser"].map((m) => `<option ${node.cfg.via === m ? "selected" : ""}>${m}</option>`).join("")}</select>` : ""}
         ${node.type === "condition" ? `<label>Test</label><select data-auto-cfg="test">${["changed", "contains", "regex", "truthy"].map((m) => `<option ${node.cfg.test === m ? "selected" : ""}>${m}</option>`).join("")}</select><label style="margin-top:8px">Value</label><input data-auto-cfg="value" value="${esc(node.cfg.value)}">` : ""}
-        ${node.type === "output" ? `<label>Send to</label><select data-auto-cfg="kind">${["artifact", "memory", "notify"].map((m) => `<option ${node.cfg.kind === m ? "selected" : ""}>${m}</option>`).join("")}</select><label style="margin-top:8px">Name / message</label><input data-auto-cfg="name" value="${esc(node.cfg.name)}">` : ""}`
+        ${node.type === "output" ? `<label>Send to</label><select data-auto-cfg="kind">${["artifact", "memory", "notify"].map((m) => `<option ${node.cfg.kind === m ? "selected" : ""}>${m}</option>`).join("")}</select><label style="margin-top:8px">Name / message</label><input data-auto-cfg="name" value="${esc(node.cfg.name)}">` : ""}${autoNodeForm(au, node)}`
       : `<p class="subtle">Click a node to edit it.</p>`}</div>
-      <div class="panel"><h3 style="margin:0 0 8px">Last run ${lastRun ? `<span class="pill ${lastRun.status === "done" ? "ok" : lastRun.status === "failed" ? "bad" : "info"}">${esc(lastRun.status)}</span> <span class="subtle">${fmtTime(lastRun.at)} · ${esc(lastRun.why)}${lastRun.ms ? " · " + fmtMs(lastRun.ms) : ""}</span>` : ""}</h3>
-        ${lastRun?.error ? `<div class="banner bad"><span>✗</span><div>${esc(lastRun.error)}</div></div>` : ""}
-        ${(lastRun?.steps || []).map((st) => `<details class="wf-stage" style="margin-bottom:6px"><summary><b>${AUTO_NODE_TYPES[st.type]?.icon || ""} ${esc(st.node)}</b> <span class="pill ${st.status === "done" ? "ok" : st.status === "failed" ? "bad" : "info"}">${esc(st.status)}</span>${st.branch ? ` <span class="pill">→ ${st.branch}</span>` : ""}${st.artifact ? ` <a class="xref" data-goto="artifact:${st.artifact}">◇ artifact</a>` : ""}</summary><pre class="nb-out">${esc(st.note ? st.note + "\n" : "")}${esc(st.output || "")}</pre></details>`).join("") || `<p class="subtle">Not run yet.</p>`}
-      </div>
+      <div class="panel">${autoHistory(au, lastRun)}</div>
     </div>` : ""}
     <details class="panel"><summary style="cursor:pointer"><b>Vault</b> <span class="subtle">· ${(state.settings.vault || []).length} secret(s) · typed into websites as {{vault:name}}, never shown to a model</span></summary>
-      <div class="grid" style="gap:6px;margin-top:10px">${(state.settings.vault || []).map((v, i) => `<div class="row"><span class="mono">{{vault:${esc(v.name)}}}</span><span class="subtle">••••••</span><button class="btn tiny ghost" data-action="vault-del" data-i="${i}">remove</button></div>`).join("")}
+      <div class="grid" style="gap:6px;margin-top:10px">${(state.settings.vault || []).map((v, i) => `<div class="row"><span class="mono">{{vault:${esc(v.name)}}}</span><span class="subtle">hidden</span><button class="btn tiny ghost" data-action="vault-del" data-i="${i}">remove</button></div>`).join("")}
         <div class="row"><input id="vaultName" placeholder="name (e.g. github_password)" style="max-width:220px"><input id="vaultValue" type="password" placeholder="value" style="max-width:260px"><button class="btn small" data-action="vault-add">Add</button></div>
         <p class="subtle">Stored on this device with the rest of your settings. An agent using the browser types the placeholder; the value is filled in only at the moment of typing.</p></div>
     </details>
@@ -14808,6 +14822,24 @@ async function doAction(action, el) {
     /* [/slot:actions:board] */
 
     /* [slot:actions:auto] */
+    case "auto-gallery": state.autoGallery = !state.autoGallery; return render();
+    case "auto-use": { const au = autoTemplate(el?.dataset.t); automations().push(au); state.autoSel = au.id; state.autoNode = null; state.autoGallery = false; await saveSettings(); toast("Added " + au.name + ". Check its settings, then run it."); return render() }
+    case "auto-stop": { const au = autoCurrent(); if (au && AUTO.running.has(au.id)) (AUTO.stop = AUTO.stop || new Set()).add(au.id); return render() }
+    case "auto-pick": state.autoNode = el?.dataset.id; return render();
+    case "auto-run-pick": state.autoRunSel = el?.dataset.id; return render();
+    case "auto-notes-clear": { const au = autoCurrent(); if (au) { delete au.importNotes; await saveSettings() } return render() }
+    case "auto-unlink": { const au = autoCurrent(); if (au) { au.edges.splice(Number(el?.dataset.i), 1); await saveSettings() } return render() }
+    case "auto-export": { const au = autoCurrent(); if (au) { download((au.name || "automation").replace(/[^\w-]+/g, "-").toLowerCase() + ".json", autoExport(au)); toast("Exported " + au.name + ".") } return }
+    case "auto-rerun": {
+      const au = autoCurrent(), run = au?.runs?.find((r) => r.id === el?.dataset.run), i = Number(el?.dataset.i), st = run?.steps?.[i]; if (!st) return;
+      const out = {}; for (const x of run.steps.slice(0, i)) out[x.node] = x.output || "";
+      state.autoRunSel = null; runAutomation(au, "again from " + st.node, { id: st.node, input: st.input || "", out, item: st.item, index: st.index }); return;
+    }
+    case "auto-import": {
+      const pick = document.createElement("input"); pick.type = "file"; pick.accept = ".json,application/json";
+      pick.onchange = async () => { const f = pick.files?.[0]; if (!f) return; try { const au = autoImport(await f.text()); automations().push(au); state.autoSel = au.id; state.autoNode = null; await saveSettings(); toast("Imported " + au.name + ". It is switched off until you enable it."); render() } catch (e) { toast(String(e.message || e)) } };
+      pick.click(); return;
+    }
     /* [/slot:actions:auto] */
 
     /* [slot:actions:desk] */
@@ -15497,6 +15529,33 @@ async function boot() {
 
 
 /* [slot:js:auto] */
+function autoLine(x) {
+  const c = x.cfg || {};
+  return x.type === "swarm" ? c.objective : x.type === "set" ? ({ template: "text", json: "JSON path", regex: "match", first: "first lines" }[c.op] || c.op) + ": " + c.value : x.type === "loop" ? (c.split === "times" ? "repeat " + c.max + " times" : "each " + (c.split === "json" ? "list item" : "line") + ", up to " + c.max) : x.type === "merge" ? ({ join: "join all inputs", json: "JSON list of inputs", first: "first with text" }[c.mode] || c.mode) : x.type === "wait" ? c.seconds + " s" : x.type === "notify" ? c.message : c.kind ? c.kind + ": " + c.name : "cannot run here";
+}
+function autoNodeForm(au, node) {
+  const c = node.cfg || {}, sel = (k, label, opts) => `<label for="autoF_${k}" style="margin-top:8px">${label}</label><select id="autoF_${k}" data-auto-cfg="${k}">${opts.map(([v, t]) => `<option value="${v}" ${String(c[k] ?? opts[0][0]) === String(v) ? "selected" : ""}>${t}</option>`).join("")}</select>`;
+  const num = (k, label, min, max, def) => `<label for="autoF_${k}" style="margin-top:8px">${label}</label><input id="autoF_${k}" type="number" min="${min}" max="${max}" data-auto-cfg="${k}" value="${esc(c[k] ?? def)}">`;
+  const area = (k, label) => `<label for="autoF_${k}" style="margin-top:8px">${label}</label><textarea id="autoF_${k}" rows="4" data-auto-cfg="${k}">${esc(c[k])}</textarea>`;
+  const links = au.edges.map((e, i) => [e, i]).filter(([e]) => e.from === node.id || e.to === node.id);
+  return (node.type === "swarm" ? area("objective", "Objective for the orchestrator") : "")
+    + (node.type === "set" ? sel("op", "Do this", [["template", "Write text from a template"], ["json", "Pick a value from JSON"], ["regex", "Keep what a pattern matches"], ["first", "Keep the first lines"]]) + area("value", { json: "Path, such as items[0].title or items[*].id", regex: "Pattern (the first group, if there is one)", first: "How many lines" }[c.op] || "Text. {{input}}, {{input.a.b}}, {{nodes.ID}}, {{item}}, {{date}} and {{runs}} are filled in") : "")
+    + (node.type === "loop" ? sel("split", "Go over", [["lines", "Each line of the input"], ["json", "Each item of a JSON list"], ["times", "The same input, several times"]]) + num("max", "At most", 1, 50, 10) + `<label for="autoF_until" style="margin-top:8px">Stop early when a result contains (optional)</label><input id="autoF_until" data-auto-cfg="until" value="${esc(c.until || "")}">` : "")
+    + (node.type === "merge" ? sel("mode", "Combine inputs as", [["join", "One text"], ["json", "A JSON list"], ["first", "The first that is not empty"]]) : "")
+    + (node.type === "wait" ? num("seconds", "Seconds (up to 3600)", 0, 3600, 5) : "") + (node.type === "notify" ? area("message", "Message") : "")
+    + (node.type === "trigger" ? "" : `<div class="auto-policy">${sel("onError", "If it fails", [["stop", "Stop the automation"], ["continue", "Continue with the error text"]])}${num("retries", "Tries again", 0, 5, 0)}${num("backoffSec", "First pause (s), then doubles", 1, 300, 2)}</div>`)
+    + (links.length ? `<div class="auto-links"><b>Links</b>${links.map(([e, i]) => `<div class="row"><span class="mono">${esc(e.from)} to ${esc(e.to)}${e.branch ? " (" + esc(e.branch) + ")" : ""}</span><button class="btn tiny ghost" data-action="auto-unlink" data-i="${i}">Remove</button></div>`).join("")}</div>` : "");
+}
+function autoHistory(au, run) {
+  const tone = (s) => s === "done" ? "ok" : s === "failed" ? "bad" : "info", busy = AUTO.running.has(au.id);
+  if (!run) return `<h3 style="margin:0 0 8px">${I.history} Run history</h3><p class="subtle">Not run yet.</p>`;
+  return `<h3 style="margin:0 0 8px">${I.history} Run history</h3>
+    <div class="auto-runs">${au.runs.map((r) => `<button class="auto-run-row ${r.id === run.id ? "sel" : ""}" data-action="auto-run-pick" data-id="${esc(r.id)}" aria-pressed="${r.id === run.id}"><span class="pill ${tone(r.status)}">${esc(r.status)}</span><span>${fmtTime(r.at)}</span><span class="subtle nowrap">${esc(r.why)}</span><span class="mono">${r.ms != null ? fmtMs(r.ms) : ""}</span></button>`).join("")}</div>
+    ${run.error ? `<div class="banner bad"><span>${I.circleX}</span><div>${esc(run.error)}</div></div>` : ""}
+    ${(run.steps || []).map((st, i) => `<details class="wf-stage" style="margin-bottom:6px" ${st.status === "failed" ? "open" : ""}><summary>${AUTO_NODE_TYPES[st.type]?.icon || ""} <b>${esc(st.node)}</b> <span class="pill ${tone(st.status)}">${esc(st.status)}</span>${st.index !== undefined ? ` <span class="pill">item ${st.index + 1}</span>` : ""}${st.branch ? ` <span class="pill">${esc(st.branch)}</span>` : ""}${st.tries > 1 ? ` <span class="pill">${st.tries} tries</span>` : ""} <span class="subtle mono">${st.ms != null ? fmtMs(st.ms) : ""}</span>${st.artifact ? ` <a class="xref" data-goto="artifact:${st.artifact}">Open artifact</a>` : ""}</summary>
+      ${st.note ? `<p class="subtle">${esc(st.note)}</p>` : ""}${st.error ? `<p class="auto-err">${esc(st.error)}</p>` : ""}${st.type === "trigger" ? "" : `<b class="subtle">Input${st.inCut ? " (shortened)" : ""}</b><pre class="nb-out">${esc(st.input || "(empty)")}</pre>`}<b class="subtle">Output</b><pre class="nb-out">${esc(st.output || "(empty)")}</pre>
+      ${st.type !== "trigger" && au.nodes.some((x) => x.id === st.node) && !busy ? `<button class="btn tiny" data-action="auto-rerun" data-run="${esc(run.id)}" data-i="${i}">${I.rotateCw} Run again from this node</button>${st.inCut ? ` <span class="subtle">Uses the shortened input.</span>` : ""}` : ""}</details>`).join("")}`;
+}
 /* Automations engine: graph checks, the node walk, transforms, history and import/export. */
 const AUTO_GALLERY = [["brief", "Daily research brief", "Research a topic every day and save the brief."], ["watch", "Watch a page", "Check a page every three hours and tell you what changed."], ["triage", "Triage a folder", "Read each file and suggest keep, review or archive."], ["fix", "Test and fix loop", "Run the tests, let a coder fix them, and try again up to three times."], ["critique", "Critique and revise", "Draft, get a critique, then rewrite."], ["runs", "Summarise swarm runs", "A daily summary of what your swarms finished and what failed."], ["price", "Price watch", "Tell you when a price changes."], ["tests", "Run tests and summarise", "Run a test command and explain the failures."], ["deep", "Swarm on an objective", "Hand an objective to the full orchestrator and save the result."]];
 function autoText(v) { return v == null ? "" : typeof v === "string" ? v : JSON.stringify(v) }
