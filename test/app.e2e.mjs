@@ -44,6 +44,10 @@ const scripts = {
   },
   "helper": (b) => ({ text: "HELPED " + (/no parser for this format/.test(JSON.stringify(b.messages)) ? "knowing the blocker" : "blind") + (b.tools?.some((t) => t.function.name === "spawn_helpers") ? " CAN-SPAWN" : "") }),
   "slowpoke": () => ({ text: "slow words ".repeat(400), slow: true }),
+  // Starts a background swarm and never collects it, until its rounds run out.
+  "forgetful": (b) => !b.tools?.length ? { text: "LAST ROUND: " + (/HELPED/.test(JSON.stringify(b.messages)) ? "has the result" : "lost the result") }
+    : b.messages.some((m) => m.role === "tool") ? { call: ["swarm_status", {}] }
+    : { call: ["spawn_swarm", { background: true, agents: [{ name: "quick", role: "coder", task: "Quick part", model: "ollama:helper" }] }] },
   // Starts a background swarm, waits for one agent, stands the other down, then answers with what came back.
   "conductor": (b) => {
     const done = b.messages.filter((m) => m.role === "tool").map((m) => m.name || "");
@@ -1260,6 +1264,16 @@ test("self-unblocking: the orchestrator steers a background swarm, stands a redu
   assert.deepEqual(r.tools, ["spawn_swarm:true", "wait_for_agents:true", "stand_down_agents:true"], JSON.stringify(r));
   assert.match(r.text, /CONDUCTED.*dawdler.*stood down/s);
   assert.deepEqual(r.agents, [["quick", "done"], ["dawdler", "failed"]]); assert.equal(r.running, 0);
+});
+
+test("self-unblocking: background results nobody collected still reach the last round", async (t) => {
+  if (skip) return t.skip(skip);
+  const text = await handover(async (_sw, s) => {
+    s.selfUnblock = true; s.maxHops = 5; s.orchestratorModel = "ollama:forgetful";
+    await SWARM.runOrchestrator("Forget it");
+    return SWARM.state.sessions.flatMap((x) => x.messages).filter((x) => x.swarmId === SWARM.state.swarms[0].id).at(-1).content;
+  });
+  assert.equal(text, "LAST ROUND: has the result");
 });
 
 test("cloud sandbox: commands run in the workspace without a function call each, and a kept desktop is stopped, resumed and deleted", async (t) => {

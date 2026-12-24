@@ -11418,7 +11418,12 @@ async function runOrchestrator(userText, attachments = []) {
       assistant.streaming = true;
       // The last round is for the answer. A model that cannot call tools reads the earlier tool work as text.
       const last = RUN.hop > 1 && RUN.hop === s.maxHops, canTools = s.useTools && modelSupports(orchRef, "tools"), used = messages.some(m => m.tool_calls);
-      if (last) await unblockFinish(swarm, "the run is on its last round");
+      if (last) {
+        await unblockFinish(swarm, "the run is on its last round");
+        // Results nobody collected still belong in the answer.
+        const late = swarm.agents.filter(x => x.background && x.finished && !x.reported && !x.resumeOf);
+        if (late.length) messages.push({ role: "user", content: "YOUR BACKGROUND AGENTS RETURNED (results you had not collected yet):\n" + ctxToolText(late.map(unblockResult), Math.min(120000, ctxChars(orchRef, .4)), "background results", swarm.id) });
+      }
       const send = used && (last || !canTools) ? ctxWrapUp(messages, orchRef, last ? "You have used all your rounds. Write your final answer to the user now, from what is above. Say plainly which parts are unfinished." : "Continue from here and answer the user.", swarm.id) : messages;
       let res;
       try { res = await callOR(send, {
