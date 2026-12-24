@@ -888,6 +888,8 @@ select:not([multiple]):not([size]){background-size:6px 6px,6px 6px!important;bac
   .mobile-nav{padding-bottom:max(6px,env(safe-area-inset-bottom))}
   .mobile-nav button{min-height:48px;touch-action:manipulation}
 }
+html[data-theme] .seg button.on,html[data-theme] .seg button.active,html[data-theme] .seg .on,html[data-theme] .seg .active{color:var(--on-accent-solid,#0b0f18)}
+html[data-glass] .board-col{box-shadow:0 1px 2px rgba(0,0,0,.08)}
 /* [/slot:css:shell] */
 
 /* [slot:css:chat] */
@@ -13999,7 +14001,7 @@ function applySkin(k, save = true) {
   set("--panel3", rgba(s.text, dark ? .05 : .045));
   set("--line", rgba(s.text, s.lineStrength / 100));
   set("--line2", rgba(s.text, Math.min(.6, (s.lineStrength + 13) / 100)));
-  set("--text", s.text); set("--muted", shellReadable(s.muted, s.bg, s.text)); set("--on-accent", shellOnAccent(s.accent, s.accent2));
+  set("--text", s.text); set("--muted", shellReadable(s.muted, s.bg, s.text)); set("--on-accent", shellOnAccent(s.accent, s.accent2)); set("--on-accent-solid", shellOnAccent(s.accent, s.accent));
   set("--amber", dark ? "#f6b342" : "#8f5600"); set("--danger", dark ? "#ff6b78" : "#c21f3a"); st.colorScheme = dark ? "dark" : "light"; set("--soft", rgba(s.text, .8));
   set("--accent", s.accent); set("--accent2", s.accent2);
   set("--blue", s.blue); set("--violet", s.violet); set("--green", s.green);
