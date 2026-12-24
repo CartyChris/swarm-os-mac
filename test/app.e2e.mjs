@@ -460,7 +460,7 @@ test("follow-up suggestions appear under the latest reply and send on click", as
   await page.evaluate(() => { SWARM.state.settings.followUps = true; });
   await page.evaluate(() => SWARM.runOrchestrator("tell me about snakes"));
   await page.waitForSelector(".followups .chip", { timeout: 10000 });
-  assert.deepEqual(await page.locator(".followups .chip").allInnerTexts(), ["↳ What about mobile?", "↳ Show a code example", "↳ Make it faster"]);
+  assert.deepEqual(await page.locator(".followups .chip").allInnerTexts(), ["What about mobile?", "Show a code example", "Make it faster"]);
   await page.locator(".followups .chip").first().click();
   await page.waitForFunction(() => !SWARM.RUN.active && SWARM.currentSession().messages.some((m) => m.role === "user" && m.content === "What about mobile?"), null, { timeout: 15000 });
 });
