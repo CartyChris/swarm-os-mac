@@ -357,6 +357,7 @@ input[type=checkbox]{width:auto;accent-color:var(--accent);cursor:pointer}
 .rowitem{display:flex;gap:11px;align-items:center;padding:9px 12px;border:1px solid var(--line);border-radius:var(--r3);background:var(--panel3);min-width:0}
 .rowitem .ico{width:26px;height:26px;border-radius:9px;display:grid;place-items:center;background:var(--panel2);border:1px solid var(--line);flex:0 0 auto;font-size:13px}
 .rowitem .info{flex:1;min-width:0}
+.rowitem .pill{flex:0 0 auto}
 .rowitem b{display:block;font-size:12.5px;font-weight:650}
 .rowitem p{margin:1px 0 0;font-size:10.5px;color:var(--muted)}
 table.data{width:100%;border-collapse:collapse;font-size:12.5px}
@@ -723,10 +724,7 @@ html[data-theme=paper] .rt-chart,html[data-theme=light] .rt-chart,html[data-them
 .i{width:1em;height:1em;flex:none;display:inline-block;vertical-align:-.14em;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}
 .i.fill{fill:currentColor}.i.lg{width:1.35em;height:1.35em;vertical-align:-.28em}.i.spin{animation:osspin 1s linear infinite}
 
-/* [slot:css:engine] */
-/* [/slot:css:engine] */
 
-/* [slot:css:runs] */
 .runs-head{flex-wrap:nowrap}
 .runs-ico{width:28px;height:28px;border-radius:9px;display:grid;place-items:center;background:var(--panel2);border:1px solid var(--line);color:var(--soft);flex:0 0 auto}
 .runs-title{flex:1 1 180px;min-width:0}
@@ -762,9 +760,7 @@ html[data-theme=paper] .rt-chart,html[data-theme=light] .rt-chart,html[data-them
 .runs-key i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:5px;vertical-align:-1px}
 @media (prefers-reduced-motion:no-preference){.runs-bar.running{transition:width .9s linear}}
 @media (max-width:760px){.runs-tl{--runs-lab:104px}.runs-axis span:nth-child(2),.runs-axis span:nth-child(4){display:none}.runs-head{flex-wrap:wrap}.runs-facts{flex:1 1 100%;justify-content:flex-start}.runs-steer select{max-width:100%;flex:1 1 140px}}
-/* [/slot:css:runs] */
 
-/* [slot:css:board] */
 
 .board-bar{display:grid;gap:8px}
 .board-row{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
@@ -831,9 +827,7 @@ html[data-theme=paper] .rt-chart,html[data-theme=light] .rt-chart,html[data-them
 .board-empty{display:grid;justify-items:center;gap:10px;text-align:center;padding:44px 16px}.board-empty>.i{width:28px;height:28px;color:var(--muted)}
 @media(max-width:640px){.board-sum{margin-left:0;width:100%}.board-search{max-width:none;flex-basis:100%}.board-hint{display:none}.board-mini{width:110px;height:68px}}
 @media(prefers-reduced-motion:reduce){.board-edge-live,.board-node.st-run{animation:none}.board-pulse i{transition:none}}
-/* [/slot:css:board] */
 
-/* [slot:css:auto] */
 .auto-gallery{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(230px,100%),1fr));gap:8px}
 .auto-card{display:grid;gap:4px;align-content:start;text-align:left;padding:12px;border:1px solid var(--line);border-radius:var(--r2);background:var(--panel);color:var(--text);cursor:pointer;font:inherit;font-size:13px}
 .auto-card:hover{border-color:var(--accent)}.auto-card span{color:var(--muted);font-size:12px;line-height:1.45}
@@ -847,9 +841,7 @@ html[data-theme=paper] .rt-chart,html[data-theme=light] .rt-chart,html[data-them
 .auto-run-row{display:grid;grid-template-columns:auto auto minmax(0,1fr) auto;gap:8px;align-items:center;padding:5px 8px;border:1px solid transparent;border-radius:var(--r2);background:var(--panel2);color:var(--text);font:inherit;font-size:12px;text-align:left;cursor:pointer}
 .auto-run-row.sel{border-color:var(--accent)}
 .auto-err{color:var(--red);font-size:12px;margin:6px 0}
-/* [/slot:css:auto] */
 
-/* [slot:css:desk] */
 .os-tasks{display:flex;gap:5px;padding:5px 10px 0;overflow-x:auto;max-width:100%}.os-tasks[hidden]{display:none}
 .desk-task{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:9px;border:1px solid var(--line);background:color-mix(in srgb,var(--panel) 75%,transparent);color:var(--soft);font-size:12px;white-space:nowrap}
 .desk-task[aria-pressed=true]{border-color:var(--accent);color:var(--text);box-shadow:inset 0 -2px 0 var(--accent)}.desk-task.off{opacity:.6}
@@ -866,9 +858,7 @@ html[data-theme=paper] .rt-chart,html[data-theme=light] .rt-chart,html[data-them
 @media (max-width:640px){.desk-step{grid-template-columns:20px minmax(0,1fr)}.desk-step img{grid-column:2;width:100%;max-width:220px}.desk-wb[data-desk-wm=left],.desk-wb[data-desk-wm=right],.desk-wb[data-desk-wm=max]{display:none}}
 .desk-cmd{display:flex;gap:6px;flex-wrap:wrap;align-items:center;min-width:0}.desk-cmd input{min-width:0}.desk-cmd #deskCmd{flex:3 1 240px;font-family:var(--mono);font-size:12.5px}.desk-cmd #deskFind{flex:1 1 130px;font-size:12.5px}
 .desk-hist{display:flex;gap:5px;flex-wrap:wrap;min-width:0}.desk-hist .chip{max-width:min(320px,100%);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var(--mono);font-size:11.5px}.desk-snip{display:inline-flex;gap:2px;align-items:center;max-width:100%;min-width:0}
-/* [/slot:css:desk] */
 
-/* [slot:css:route] */
 .route-sort{all:unset;cursor:pointer;display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
 .route-sort:hover{color:var(--text)}.route-sort:focus-visible{outline:2px solid var(--accent);outline-offset:3px;border-radius:4px}
 .route-sort svg{width:12px;height:12px}
@@ -879,9 +869,7 @@ html[data-theme=paper] .rt-chart,html[data-theme=light] .rt-chart,html[data-them
 .route-model{overflow-wrap:anywhere;font-size:11.5px;margin-top:3px}
 .route-on td{background:var(--panel3)}
 .route-rest{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.route-rest>div{flex:1;min-width:160px}
-/* [/slot:css:route] */
 
-/* [slot:css:shell] */
 /* ---- type, spacing and controls: one scale for every view ---- */
 :root{--shell-ease:cubic-bezier(.2,.7,.2,1);--shell-ring:0 0 0 3px color-mix(in srgb,var(--accent) 26%,transparent);--shell-lift:0 1px 2px rgba(0,0,0,.18),0 10px 30px rgba(0,0,0,.16)}
 body{font-feature-settings:"cv05","ss03","tnum" 0;text-rendering:optimizeLegibility}
@@ -938,9 +926,6 @@ input:focus-visible,select:focus-visible,textarea:focus-visible{outline:none}
 .shell-empty-ico{display:grid;place-items:center;width:40px;height:40px;margin-bottom:6px;border-radius:12px;color:var(--accent);background:color-mix(in srgb,var(--accent) 13%,transparent);border:1px solid color-mix(in srgb,var(--accent) 28%,transparent)}
 .shell-empty-ico .i{width:20px;height:20px}
 .shell-empty-actions{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;margin-top:10px}
-.shell-skel{display:grid;gap:10px;padding:14px 2px}
-.shell-skel span{height:12px;border-radius:6px;background:linear-gradient(90deg,var(--panel3),color-mix(in srgb,var(--text) 14%,transparent),var(--panel3));background-size:220% 100%;animation:shellSkel 1.3s linear infinite}
-@keyframes shellSkel{to{background-position:-220% 0}}
 
 /* ---- toasts ---- */
 #toast.toast{left:auto;right:max(18px,env(safe-area-inset-right));bottom:calc(18px + env(safe-area-inset-bottom));transform:none;display:grid;gap:8px;justify-items:end;
@@ -1013,7 +998,7 @@ input:focus-visible,select:focus-visible,textarea:focus-visible{outline:none}
   .page-head p{-webkit-line-clamp:2}
   table.data{display:block;overflow-x:auto;-webkit-overflow-scrolling:touch}
 }
-@media (prefers-reduced-motion:reduce){.shell-toast,.cmdk-box,.shell-sheet-box,.shell-skel span{animation:none!important}}
+@media (prefers-reduced-motion:reduce){.shell-toast,.cmdk-box,.shell-sheet-box{animation:none!important}}
 
 /* ---- glass buttons and tabs, legible on every accent ---- */
 html[data-glass] .btn.primary,.btn.primary,html[data-glass] .icon-btn.send,.icon-btn.send{color:var(--on-accent,#0b0f18)}
@@ -1030,9 +1015,7 @@ select:not([multiple]):not([size]){background-size:6px 6px,6px 6px!important;bac
 }
 html[data-theme] .seg button.on,html[data-theme] .seg button.active,html[data-theme] .seg .on,html[data-theme] .seg .active{color:var(--on-accent-solid,#0b0f18)}
 html[data-glass] .board-col{box-shadow:0 1px 2px rgba(0,0,0,.08)}
-/* [/slot:css:shell] */
 
-/* [slot:css:chat] */
 .simple{height:100dvh;min-height:0}
 .chat-tray{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:11.5px;color:var(--muted)}
 .chat-tray:empty{display:none}
@@ -1061,9 +1044,7 @@ html[data-glass] .board-col{box-shadow:0 1px 2px rgba(0,0,0,.08)}
 ::highlight(chat-find){background-color:color-mix(in srgb,var(--amber) 38%,transparent)}
 ::highlight(chat-find-on){background-color:var(--amber);color:#111}
 @media(max-width:640px){.simple-input{flex-wrap:wrap}.simple-input textarea{flex:1 1 100%}.simple-actions{width:100%;justify-content:flex-end}}
-/* [/slot:css:chat] */
 
-/* [slot:css:insight] */
 .insight-cards{display:grid;gap:var(--gap);grid-template-columns:repeat(auto-fit,minmax(min(100%,330px),1fr))}
 .insight-card{min-width:0}.insight-card h3{margin:0 0 2px}.insight-big{font-size:21px;font-weight:650;letter-spacing:-.02em}
 .insight-sub{font-size:11.5px;color:var(--muted);margin:0 0 10px}
@@ -1091,7 +1072,6 @@ html[data-glass] .board-col{box-shadow:0 1px 2px rgba(0,0,0,.08)}
 .insight-group{margin:14px 0 4px;font-size:12.5px;font-weight:650}.insight-group .subtle{font-weight:400;margin-left:8px}
 .insight-cmp th:first-child{width:22%}.insight-cmp td{overflow-wrap:anywhere}.insight-best{color:var(--green);font-weight:650}
 .insight-dupe{border:1px solid var(--line2);border-radius:var(--r3);padding:10px 12px;margin-bottom:8px;font-size:12.5px}.insight-dupe p{margin:0 0 6px}
-/* [/slot:css:insight] */
 
 </style>
 </head>
@@ -3762,65 +3742,65 @@ const putKV = (id, value) => DB.put("kv", { id, value, updated: ts() });
 
 /* -------------------------------------------------------------- catalogues */
 const OPS = [
-  {"key":"cve","icon":"🔍","title":"CVE / Checkmageddon Search","desc":"Search CVEs, CPEs, affected versions, and defensive actions.","action":"Analyze","mode":"threat-intel","placeholder":"Enter CVE, product/version, dependency, or advisory text."},
-  {"key":"vuln","icon":"🔬","title":"Vulnerability Scanner","desc":"Review source/config for common vulnerability classes.","action":"Scan","mode":"code-audit","placeholder":"Paste code, config, or file summary."},
-  {"key":"dep","icon":"📦","title":"Dependency Analyzer","desc":"Analyze package manifests and lockfiles for risk.","action":"Analyze","mode":"supply-chain","placeholder":"Paste package.json, requirements.txt, pyproject, Cargo.toml, go.mod, or audit output."},
-  {"key":"con","icon":"📦","title":"Container Scanner","desc":"Review Dockerfiles, images, runtime settings, and hardening.","action":"Scan","mode":"container","placeholder":"Paste Dockerfile, image reference, compose/K8s config, or scan output."},
-  {"key":"supply","icon":"🔗","title":"Supply Chain Analyzer","desc":"Review provenance, CI/CD trust, SBOM, and signing gaps.","action":"Analyze","mode":"supply-chain","placeholder":"Describe build pipeline, package provenance, CI config, or SBOM."},
-  {"key":"api","icon":"🔐","title":"API Security Tester","desc":"Review endpoints for auth, IDOR, validation, rate limits, and abuse.","action":"Test","mode":"api","placeholder":"Paste OpenAPI, endpoint list, route code, or request examples."},
-  {"key":"web","icon":"🛡️","title":"Web Application Security","desc":"Review web app XSS, CSRF, SSRF, auth, sessions, and uploads.","action":"Analyze","mode":"web","placeholder":"Paste app code, headers, architecture, or route notes."},
-  {"key":"db","icon":"🗄️","title":"Database Security Analysis","desc":"Review schemas, roles, tenancy, encryption, and query safety.","action":"Analyze","mode":"database","placeholder":"Paste schema, queries, DB config, or access model."},
-  {"key":"net","icon":"🌐","title":"Network Security Assessment","desc":"Review segmentation, firewalls, DNS, VPN, egress, and exposure.","action":"Analyze","mode":"network","placeholder":"Paste network diagram, firewall rules, subnets, or authorized scan summary."},
-  {"key":"cloud","icon":"☁️","title":"Cloud Security Assessment","desc":"Assess IAM, storage, logging, network, K8s, and posture.","action":"Assess","mode":"cloud","placeholder":"Paste cloud config, IAM, Terraform, Kubernetes, or posture notes."},
-  {"key":"pent","icon":"🧩","title":"Penetration Test Planner","desc":"Create authorized scope, ROE, tests, evidence, and report plan.","action":"Plan","mode":"pentest","placeholder":"Describe authorized scope, constraints, systems, dates, and goals."},
-  {"key":"redteam","icon":"🎮","title":"Red Team Simulator","desc":"Lab-safe tabletop adversary simulation with blue-team detections.","action":"Simulate","mode":"redteam","placeholder":"Describe an authorized lab scenario or tabletop exercise."},
-  {"key":"blue","icon":"🔓","title":"Blue Team Response","desc":"Create response playbooks with containment and evidence steps.","action":"Playbook","mode":"blue-team","placeholder":"Describe incident, affected assets, alerts, and timeline."},
-  {"key":"policy","icon":"📋","title":"Security Policy Generator","desc":"Draft policies with scope, controls, owners, and review cadence.","action":"Generate","mode":"governance","placeholder":"Describe policy domain, org size, and requirements."},
-  {"key":"training","icon":"📚","title":"Security Training","desc":"Build role-based modules, labs, quizzes, and facilitator notes.","action":"Generate","mode":"education","placeholder":"Describe audience, topic, level, and duration."},
-  {"key":"ir","icon":"🚨","title":"Incident Response","desc":"Build incident triage, containment, comms, recovery, and validation.","action":"Playbook","mode":"incident-response","placeholder":"Describe incident scenario, severity, evidence, and constraints."},
-  {"key":"compliance","icon":"📊","title":"Compliance Audit","desc":"Map evidence and gaps to SOC2, ISO, NIST, HIPAA, PCI, or custom.","action":"Audit","mode":"compliance","placeholder":"Describe framework, scope, evidence, and goals."},
-  {"key":"metrics","icon":"📈","title":"Security Metrics","desc":"Create KPIs, KRIs, scorecards, owners, and reporting cadence.","action":"Generate","mode":"metrics","placeholder":"Describe scope, maturity, data sources, and stakeholders."},
-  {"key":"report","icon":"📄","title":"Security Report Generator","desc":"Generate executive and technical reports from findings/evidence.","action":"Generate","mode":"reporting","placeholder":"Paste findings, notes, scope, or assessment details."},
-  {"key":"arch","icon":"🔧","title":"Security Architecture Review","desc":"Review trust boundaries, data flows, identities, controls, and failure modes.","action":"Review","mode":"architecture","placeholder":"Paste architecture notes, diagram description, or data flows."},
-  {"key":"hardening","icon":"⚙️","title":"Security Hardening Guide","desc":"Produce phased hardening and verification steps.","action":"Harden","mode":"hardening","placeholder":"Describe system, baseline, constraints, and target posture."},
-  {"key":"config","icon":"🔒","title":"Configuration Review","desc":"Review platform, app, network, and IAM configuration for unsafe defaults.","action":"Review","mode":"configuration","placeholder":"Paste config, IaC, YAML, JSON, SSH, nginx, IAM, or app settings."},
-  {"key":"threat","icon":"🔮","title":"Threat Intelligence","desc":"Analyze IOCs, campaigns, ATT&CK mapping, and defensive actions.","action":"Analyze","mode":"threat-intel","placeholder":"Paste indicators, alert data, report excerpt, or observed behavior."},
-  {"key":"risk","icon":"📊","title":"Risk Assessment","desc":"Assess likelihood, impact, controls, treatment, and decision log.","action":"Assess","mode":"risk","placeholder":"Describe asset, threat, controls, business impact, and assumptions."},
-  {"key":"education","icon":"🎓","title":"Security Education","desc":"Create learner-friendly security curriculum, examples, and labs.","action":"Generate","mode":"education","placeholder":"Describe topic, learner profile, depth, and format."},
-  {"key":"awareness","icon":"📬","title":"Security Awareness","desc":"Create behavior-focused awareness campaigns and microcopy.","action":"Generate","mode":"awareness","placeholder":"Describe audience, topic, channel, tone, and target behavior."},
-  {"key":"consulting","icon":"✨","title":"Security Consulting","desc":"Plan consulting deliverables, roadmap, and stakeholder messaging.","action":"Consult","mode":"consulting","placeholder":"Describe engagement, client context, constraints, and deliverable."},
-  {"key":"arch2","icon":"🧠","title":"Security Architecture Review","desc":"Original duplicate architecture lane retained.","action":"Review","mode":"architecture","placeholder":"Enter architecture description or diagram notes."},
-  {"key":"config2","icon":"🔐","title":"Security Configuration Review","desc":"Original duplicate configuration lane retained.","action":"Review","mode":"configuration","placeholder":"Enter configuration to review."},
-  {"key":"chat_console","icon":"💬","title":"AI Chat Console","desc":"ChatGPT-like workspace with slash commands and tool chips.","action":"Open Chat","mode":"chat","placeholder":"Ask a security engineering question."},
-  {"key":"steering","icon":"🧭","title":"Prompt Steering Lab","desc":"Tune system prompts, schemas, sampling, routing, and eval rubrics.","action":"Forge","mode":"steering","placeholder":"Describe the model behavior and output contract."},
-  {"key":"battle","icon":"⚔️","title":"Model Battle / Eval Matrix","desc":"Compare selected models against a shared rubric.","action":"Compare","mode":"evaluation","placeholder":"First line may be: Models: openrouter/auto, model/slug. Then task."},
-  {"key":"workflow","icon":"🕸️","title":"Agent Workflow Builder","desc":"Design multi-step AI workflows with checkpoints and validation.","action":"Build","mode":"workflow","placeholder":"Describe the security workflow to decompose."},
-  {"key":"localdiag","icon":"🧪","title":"Local Browser Diagnostics","desc":"Collect browser-visible specs and capability hints.","action":"Collect","mode":"local","placeholder":"Optional notes to include with diagnostics."},
-  {"key":"netscripts","icon":"🛰️","title":"Authorized Network Inventory Scripts","desc":"Copy Go/Rust/Python/TypeScript private-CIDR inventory snippets.","action":"Prepare","mode":"network-tools","placeholder":"Describe private CIDR, ports, timeout, and platform."},
-  {"key":"secrets","icon":"🔎","title":"Secrets & PII Scanner","desc":"Local regex scan for credentials and sensitive data patterns.","action":"Scan Local","mode":"local-scan","placeholder":"Paste code, logs, .env, or config."},
-  {"key":"logs","icon":"📜","title":"Log Triage Analyzer","desc":"Cluster alerts, timelines, outliers, and investigation steps.","action":"Triage","mode":"logs","placeholder":"Paste logs, EDR events, auth records, or cloud trail snippets."},
-  {"key":"rules","icon":"📐","title":"Detection Rule Builder","desc":"Draft Sigma/KQL/SPL/YARA-style detection logic and tests.","action":"Build Rule","mode":"detections","placeholder":"Describe behavior, telemetry source, environment, and benign cases."},
-  {"key":"siem","icon":"🔭","title":"SIEM Query Builder","desc":"Generate KQL, SPL, SQL, CloudWatch, or BigQuery queries.","action":"Build Query","mode":"siem","placeholder":"Describe telemetry, schema fields, and SIEM dialect."},
-  {"key":"attackmap","icon":"🗺️","title":"MITRE ATT&CK Mapper","desc":"Map behavior to tactics, techniques, detections, and mitigations.","action":"Map","mode":"attack-map","placeholder":"Paste observed behavior, logs, commands, or incident narrative."},
-  {"key":"remediation","icon":"✅","title":"Remediation Tracker","desc":"Turn findings into tickets with owners and validation criteria.","action":"Create Tickets","mode":"remediation","placeholder":"Paste findings, risks, owners, or report sections."},
-  {"key":"evidence","icon":"🧾","title":"Evidence Pack Builder","desc":"Assemble evidence, assumptions, artifacts, and audit narratives.","action":"Build Pack","mode":"evidence","placeholder":"Paste notes, logs, screenshots descriptions, findings, and scope."},
-  {"key":"tabletop","icon":"🎲","title":"Tabletop Exercise Designer","desc":"Create injects, roles, objectives, success metrics, and AAR.","action":"Design","mode":"tabletop","placeholder":"Describe organization, scenario, participants, duration, goals."},
-  {"key":"surface","icon":"🌒","title":"Attack Surface Mapper","desc":"Map authorized assets, exposure, trust boundaries, and reductions.","action":"Map Surface","mode":"surface","placeholder":"Describe owned domains, accounts, ranges, repos, vendors, and constraints."},
-  {"key":"workspace_audit","icon":"🗂️","title":"Workspace App/Game Audit","desc":"Audit imported files/folders for architecture, security, maintainability, and upgrade paths.","action":"Audit","mode":"workspace","placeholder":"Choose workspace files, then describe the app/game and audit goals."},
-  {"key":"artifact_studio","icon":"🧪","title":"Artifact Studio","desc":"Generate, inspect, preview, and harden HTML/CSS/JS/TS/Python/Rust/Go artifacts.","action":"Build","mode":"artifact","placeholder":"Describe the artifact to create or paste generated code."},
-  {"key":"vision_review","icon":"👁️","title":"Vision Review Queue","desc":"Review screenshots, generated UI, diagrams, and artifact snapshots with multimodal models.","action":"Review","mode":"vision","placeholder":"Attach images or create artifact snapshots, then describe the review criteria."},
-  {"key":"monitoring_visual","icon":"📡","title":"Visual Monitoring Dashboard","desc":"Render interactive source-linked graphs from sessions, runs, files, artifacts, events, and findings.","action":"Visualize","mode":"monitoring","placeholder":"Describe what to visualize or use live harness telemetry."},
-  {"key":"attack_path_modeler","icon":"🕸️","title":"Attack Path Modeler","desc":"Model authorized attack paths as defensive graphs with controls, blast radius, and mitigations.","action":"Model","mode":"threat-model","placeholder":"Describe assets, identities, trust boundaries, and known controls."},
-  {"key":"patch_planner","icon":"🩹","title":"Patch Planner","desc":"Turn findings into safe patches, regression tests, rollout plans, and rollback notes.","action":"Plan","mode":"remediation","placeholder":"Paste findings, dependency diffs, config issues, or code snippets."},
-  {"key":"secure_upgrade","icon":"⬆️","title":"Secure Upgrade Assistant","desc":"Plan framework/runtime upgrades with breaking-change checks and security hardening.","action":"Upgrade","mode":"upgrade","placeholder":"Paste package manifests, framework version, target version, and constraints."},
-  {"key":"test_generator","icon":"✅","title":"Security Test Generator","desc":"Generate unit, integration, E2E, regression, and abuse-case tests for authorized systems.","action":"Generate","mode":"testing","placeholder":"Paste code, routes, schemas, or findings that need tests."},
-  {"key":"repo_health","icon":"🧭","title":"Repo Health Navigator","desc":"Map repo quality, hotspots, stale code, risky ownership, and modernization candidates.","action":"Map","mode":"repo-health","placeholder":"Import a folder or paste a repo tree, then set priorities."},
-  {"key":"secret_rotation","icon":"🔑","title":"Secret Rotation Planner","desc":"Create rotation playbooks for exposed or stale secrets without exposing secret values.","action":"Plan","mode":"secrets","placeholder":"Paste redacted secret findings, services, owners, and blast radius."},
-  {"key":"sbom_builder","icon":"🧾","title":"SBOM Builder / Review","desc":"Create or review SBOM-style component inventories and dependency provenance notes.","action":"Build","mode":"supply-chain","placeholder":"Paste dependency manifests, package lists, image layers, or vendor inventory."},
-  {"key":"threat_model_canvas","icon":"🏛️","title":"Threat Model Canvas","desc":"Create STRIDE/LINDDUN-style threat models with assumptions, assets, and controls.","action":"Canvas","mode":"threat-model","placeholder":"Describe system boundaries, data flows, identities, and trust zones."},
-  {"key":"game_security_audit","icon":"🎮","title":"Game Security Audit","desc":"Audit game clients, save files, leaderboards, economies, networking, modding, and anti-cheat posture.","action":"Audit","mode":"game-security","placeholder":"Describe your game stack, multiplayer model, economy, and exposed files/APIs."},
-  {"key":"mobile_security_review","icon":"📱","title":"Mobile Security Review","desc":"Review iOS/Android apps for storage, auth, transport, permissions, and release hardening.","action":"Review","mode":"mobile","placeholder":"Paste app architecture, manifest/plist, network config, or mobile code excerpts."},
-  {"key":"infra_monitoring_plan","icon":"🛰️","title":"Infrastructure Monitoring Plan","desc":"Design safe metrics, logs, traces, alerts, and dashboards for apps, games, and services.","action":"Design","mode":"monitoring","placeholder":"Describe services, SLOs, telemetry sources, and incident workflow."}
+  {"key":"cve","icon":I.search,"title":"CVE / Checkmageddon Search","desc":"Search CVEs, CPEs, affected versions, and defensive actions.","action":"Analyze","mode":"threat-intel","placeholder":"Enter CVE, product/version, dependency, or advisory text."},
+  {"key":"vuln","icon":I.microscope,"title":"Vulnerability Scanner","desc":"Review source/config for common vulnerability classes.","action":"Scan","mode":"code-audit","placeholder":"Paste code, config, or file summary."},
+  {"key":"dep","icon":I.package,"title":"Dependency Analyzer","desc":"Analyze package manifests and lockfiles for risk.","action":"Analyze","mode":"supply-chain","placeholder":"Paste package.json, requirements.txt, pyproject, Cargo.toml, go.mod, or audit output."},
+  {"key":"con","icon":I.package,"title":"Container Scanner","desc":"Review Dockerfiles, images, runtime settings, and hardening.","action":"Scan","mode":"container","placeholder":"Paste Dockerfile, image reference, compose/K8s config, or scan output."},
+  {"key":"supply","icon":I.link,"title":"Supply Chain Analyzer","desc":"Review provenance, CI/CD trust, SBOM, and signing gaps.","action":"Analyze","mode":"supply-chain","placeholder":"Describe build pipeline, package provenance, CI config, or SBOM."},
+  {"key":"api","icon":I.lockKeyhole,"title":"API Security Tester","desc":"Review endpoints for auth, IDOR, validation, rate limits, and abuse.","action":"Test","mode":"api","placeholder":"Paste OpenAPI, endpoint list, route code, or request examples."},
+  {"key":"web","icon":I.shield,"title":"Web Application Security","desc":"Review web app XSS, CSRF, SSRF, auth, sessions, and uploads.","action":"Analyze","mode":"web","placeholder":"Paste app code, headers, architecture, or route notes."},
+  {"key":"db","icon":I.database,"title":"Database Security Analysis","desc":"Review schemas, roles, tenancy, encryption, and query safety.","action":"Analyze","mode":"database","placeholder":"Paste schema, queries, DB config, or access model."},
+  {"key":"net","icon":I.globe,"title":"Network Security Assessment","desc":"Review segmentation, firewalls, DNS, VPN, egress, and exposure.","action":"Analyze","mode":"network","placeholder":"Paste network diagram, firewall rules, subnets, or authorized scan summary."},
+  {"key":"cloud","icon":I.cloud,"title":"Cloud Security Assessment","desc":"Assess IAM, storage, logging, network, K8s, and posture.","action":"Assess","mode":"cloud","placeholder":"Paste cloud config, IAM, Terraform, Kubernetes, or posture notes."},
+  {"key":"pent","icon":I.puzzle,"title":"Penetration Test Planner","desc":"Create authorized scope, ROE, tests, evidence, and report plan.","action":"Plan","mode":"pentest","placeholder":"Describe authorized scope, constraints, systems, dates, and goals."},
+  {"key":"redteam","icon":I.gamepad2,"title":"Red Team Simulator","desc":"Lab-safe tabletop adversary simulation with blue-team detections.","action":"Simulate","mode":"redteam","placeholder":"Describe an authorized lab scenario or tabletop exercise."},
+  {"key":"blue","icon":I.lockOpen,"title":"Blue Team Response","desc":"Create response playbooks with containment and evidence steps.","action":"Playbook","mode":"blue-team","placeholder":"Describe incident, affected assets, alerts, and timeline."},
+  {"key":"policy","icon":I.clipboardList,"title":"Security Policy Generator","desc":"Draft policies with scope, controls, owners, and review cadence.","action":"Generate","mode":"governance","placeholder":"Describe policy domain, org size, and requirements."},
+  {"key":"training","icon":I.library,"title":"Security Training","desc":"Build role-based modules, labs, quizzes, and facilitator notes.","action":"Generate","mode":"education","placeholder":"Describe audience, topic, level, and duration."},
+  {"key":"ir","icon":I.siren,"title":"Incident Response","desc":"Build incident triage, containment, comms, recovery, and validation.","action":"Playbook","mode":"incident-response","placeholder":"Describe incident scenario, severity, evidence, and constraints."},
+  {"key":"compliance","icon":I.chartColumn,"title":"Compliance Audit","desc":"Map evidence and gaps to SOC2, ISO, NIST, HIPAA, PCI, or custom.","action":"Audit","mode":"compliance","placeholder":"Describe framework, scope, evidence, and goals."},
+  {"key":"metrics","icon":I.chartLine,"title":"Security Metrics","desc":"Create KPIs, KRIs, scorecards, owners, and reporting cadence.","action":"Generate","mode":"metrics","placeholder":"Describe scope, maturity, data sources, and stakeholders."},
+  {"key":"report","icon":I.fileText,"title":"Security Report Generator","desc":"Generate executive and technical reports from findings/evidence.","action":"Generate","mode":"reporting","placeholder":"Paste findings, notes, scope, or assessment details."},
+  {"key":"arch","icon":I.wrench,"title":"Security Architecture Review","desc":"Review trust boundaries, data flows, identities, controls, and failure modes.","action":"Review","mode":"architecture","placeholder":"Paste architecture notes, diagram description, or data flows."},
+  {"key":"hardening","icon":I.settings,"title":"Security Hardening Guide","desc":"Produce phased hardening and verification steps.","action":"Harden","mode":"hardening","placeholder":"Describe system, baseline, constraints, and target posture."},
+  {"key":"config","icon":I.lock,"title":"Configuration Review","desc":"Review platform, app, network, and IAM configuration for unsafe defaults.","action":"Review","mode":"configuration","placeholder":"Paste config, IaC, YAML, JSON, SSH, nginx, IAM, or app settings."},
+  {"key":"threat","icon":I.radar,"title":"Threat Intelligence","desc":"Analyze IOCs, campaigns, ATT&CK mapping, and defensive actions.","action":"Analyze","mode":"threat-intel","placeholder":"Paste indicators, alert data, report excerpt, or observed behavior."},
+  {"key":"risk","icon":I.chartColumn,"title":"Risk Assessment","desc":"Assess likelihood, impact, controls, treatment, and decision log.","action":"Assess","mode":"risk","placeholder":"Describe asset, threat, controls, business impact, and assumptions."},
+  {"key":"education","icon":I.graduationCap,"title":"Security Education","desc":"Create learner-friendly security curriculum, examples, and labs.","action":"Generate","mode":"education","placeholder":"Describe topic, learner profile, depth, and format."},
+  {"key":"awareness","icon":I.mail,"title":"Security Awareness","desc":"Create behavior-focused awareness campaigns and microcopy.","action":"Generate","mode":"awareness","placeholder":"Describe audience, topic, channel, tone, and target behavior."},
+  {"key":"consulting","icon":I.sparkles,"title":"Security Consulting","desc":"Plan consulting deliverables, roadmap, and stakeholder messaging.","action":"Consult","mode":"consulting","placeholder":"Describe engagement, client context, constraints, and deliverable."},
+  {"key":"arch2","icon":I.brain,"title":"Security Architecture Review","desc":"Original duplicate architecture lane retained.","action":"Review","mode":"architecture","placeholder":"Enter architecture description or diagram notes."},
+  {"key":"config2","icon":I.lockKeyhole,"title":"Security Configuration Review","desc":"Original duplicate configuration lane retained.","action":"Review","mode":"configuration","placeholder":"Enter configuration to review."},
+  {"key":"chat_console","icon":I.messageSquare,"title":"AI Chat Console","desc":"ChatGPT-like workspace with slash commands and tool chips.","action":"Open Chat","mode":"chat","placeholder":"Ask a security engineering question."},
+  {"key":"steering","icon":I.compass,"title":"Prompt Steering Lab","desc":"Tune system prompts, schemas, sampling, routing, and eval rubrics.","action":"Forge","mode":"steering","placeholder":"Describe the model behavior and output contract."},
+  {"key":"battle","icon":I.swords,"title":"Model Battle / Eval Matrix","desc":"Compare selected models against a shared rubric.","action":"Compare","mode":"evaluation","placeholder":"First line may be: Models: openrouter/auto, model/slug. Then task."},
+  {"key":"workflow","icon":I.network,"title":"Agent Workflow Builder","desc":"Design multi-step AI workflows with checkpoints and validation.","action":"Build","mode":"workflow","placeholder":"Describe the security workflow to decompose."},
+  {"key":"localdiag","icon":I.flaskConical,"title":"Local Browser Diagnostics","desc":"Collect browser-visible specs and capability hints.","action":"Collect","mode":"local","placeholder":"Optional notes to include with diagnostics."},
+  {"key":"netscripts","icon":I.satellite,"title":"Authorized Network Inventory Scripts","desc":"Copy Go/Rust/Python/TypeScript private-CIDR inventory snippets.","action":"Prepare","mode":"network-tools","placeholder":"Describe private CIDR, ports, timeout, and platform."},
+  {"key":"secrets","icon":I.search,"title":"Secrets & PII Scanner","desc":"Local regex scan for credentials and sensitive data patterns.","action":"Scan Local","mode":"local-scan","placeholder":"Paste code, logs, .env, or config."},
+  {"key":"logs","icon":I.scrollText,"title":"Log Triage Analyzer","desc":"Cluster alerts, timelines, outliers, and investigation steps.","action":"Triage","mode":"logs","placeholder":"Paste logs, EDR events, auth records, or cloud trail snippets."},
+  {"key":"rules","icon":I.ruler,"title":"Detection Rule Builder","desc":"Draft Sigma/KQL/SPL/YARA-style detection logic and tests.","action":"Build Rule","mode":"detections","placeholder":"Describe behavior, telemetry source, environment, and benign cases."},
+  {"key":"siem","icon":I.telescope,"title":"SIEM Query Builder","desc":"Generate KQL, SPL, SQL, CloudWatch, or BigQuery queries.","action":"Build Query","mode":"siem","placeholder":"Describe telemetry, schema fields, and SIEM dialect."},
+  {"key":"attackmap","icon":I.map,"title":"MITRE ATT&CK Mapper","desc":"Map behavior to tactics, techniques, detections, and mitigations.","action":"Map","mode":"attack-map","placeholder":"Paste observed behavior, logs, commands, or incident narrative."},
+  {"key":"remediation","icon":I.circleCheck,"title":"Remediation Tracker","desc":"Turn findings into tickets with owners and validation criteria.","action":"Create Tickets","mode":"remediation","placeholder":"Paste findings, risks, owners, or report sections."},
+  {"key":"evidence","icon":I.receiptText,"title":"Evidence Pack Builder","desc":"Assemble evidence, assumptions, artifacts, and audit narratives.","action":"Build Pack","mode":"evidence","placeholder":"Paste notes, logs, screenshots descriptions, findings, and scope."},
+  {"key":"tabletop","icon":I.dices,"title":"Tabletop Exercise Designer","desc":"Create injects, roles, objectives, success metrics, and AAR.","action":"Design","mode":"tabletop","placeholder":"Describe organization, scenario, participants, duration, goals."},
+  {"key":"surface","icon":I.scan,"title":"Attack Surface Mapper","desc":"Map authorized assets, exposure, trust boundaries, and reductions.","action":"Map Surface","mode":"surface","placeholder":"Describe owned domains, accounts, ranges, repos, vendors, and constraints."},
+  {"key":"workspace_audit","icon":I.folders,"title":"Workspace App/Game Audit","desc":"Audit imported files/folders for architecture, security, maintainability, and upgrade paths.","action":"Audit","mode":"workspace","placeholder":"Choose workspace files, then describe the app/game and audit goals."},
+  {"key":"artifact_studio","icon":I.flaskConical,"title":"Artifact Studio","desc":"Generate, inspect, preview, and harden HTML/CSS/JS/TS/Python/Rust/Go artifacts.","action":"Build","mode":"artifact","placeholder":"Describe the artifact to create or paste generated code."},
+  {"key":"vision_review","icon":I.eye,"title":"Vision Review Queue","desc":"Review screenshots, generated UI, diagrams, and artifact snapshots with multimodal models.","action":"Review","mode":"vision","placeholder":"Attach images or create artifact snapshots, then describe the review criteria."},
+  {"key":"monitoring_visual","icon":I.radio,"title":"Visual Monitoring Dashboard","desc":"Render interactive source-linked graphs from sessions, runs, files, artifacts, events, and findings.","action":"Visualize","mode":"monitoring","placeholder":"Describe what to visualize or use live harness telemetry."},
+  {"key":"attack_path_modeler","icon":I.network,"title":"Attack Path Modeler","desc":"Model authorized attack paths as defensive graphs with controls, blast radius, and mitigations.","action":"Model","mode":"threat-model","placeholder":"Describe assets, identities, trust boundaries, and known controls."},
+  {"key":"patch_planner","icon":I.bandage,"title":"Patch Planner","desc":"Turn findings into safe patches, regression tests, rollout plans, and rollback notes.","action":"Plan","mode":"remediation","placeholder":"Paste findings, dependency diffs, config issues, or code snippets."},
+  {"key":"secure_upgrade","icon":I.circleArrowUp,"title":"Secure Upgrade Assistant","desc":"Plan framework/runtime upgrades with breaking-change checks and security hardening.","action":"Upgrade","mode":"upgrade","placeholder":"Paste package manifests, framework version, target version, and constraints."},
+  {"key":"test_generator","icon":I.circleCheck,"title":"Security Test Generator","desc":"Generate unit, integration, E2E, regression, and abuse-case tests for authorized systems.","action":"Generate","mode":"testing","placeholder":"Paste code, routes, schemas, or findings that need tests."},
+  {"key":"repo_health","icon":I.compass,"title":"Repo Health Navigator","desc":"Map repo quality, hotspots, stale code, risky ownership, and modernization candidates.","action":"Map","mode":"repo-health","placeholder":"Import a folder or paste a repo tree, then set priorities."},
+  {"key":"secret_rotation","icon":I.key,"title":"Secret Rotation Planner","desc":"Create rotation playbooks for exposed or stale secrets without exposing secret values.","action":"Plan","mode":"secrets","placeholder":"Paste redacted secret findings, services, owners, and blast radius."},
+  {"key":"sbom_builder","icon":I.receiptText,"title":"SBOM Builder / Review","desc":"Create or review SBOM-style component inventories and dependency provenance notes.","action":"Build","mode":"supply-chain","placeholder":"Paste dependency manifests, package lists, image layers, or vendor inventory."},
+  {"key":"threat_model_canvas","icon":I.landmark,"title":"Threat Model Canvas","desc":"Create STRIDE/LINDDUN-style threat models with assumptions, assets, and controls.","action":"Canvas","mode":"threat-model","placeholder":"Describe system boundaries, data flows, identities, and trust zones."},
+  {"key":"game_security_audit","icon":I.gamepad2,"title":"Game Security Audit","desc":"Audit game clients, save files, leaderboards, economies, networking, modding, and anti-cheat posture.","action":"Audit","mode":"game-security","placeholder":"Describe your game stack, multiplayer model, economy, and exposed files/APIs."},
+  {"key":"mobile_security_review","icon":I.smartphone,"title":"Mobile Security Review","desc":"Review iOS/Android apps for storage, auth, transport, permissions, and release hardening.","action":"Review","mode":"mobile","placeholder":"Paste app architecture, manifest/plist, network config, or mobile code excerpts."},
+  {"key":"infra_monitoring_plan","icon":I.satellite,"title":"Infrastructure Monitoring Plan","desc":"Design safe metrics, logs, traces, alerts, and dashboards for apps, games, and services.","action":"Design","mode":"monitoring","placeholder":"Describe services, SLOs, telemetry sources, and incident workflow."}
 ];
 const MODE_PROMPTS = {
   "threat-intel":"Analyze indicators, advisories, affected products, exploitation status if known from provided evidence, defensive mitigations, detection ideas, and uncertainty.",
@@ -3931,21 +3911,21 @@ function themeSwatch(t) { const p = THEME_PALETTES[t]; return `background:linear
    preamble and a default model preference, so "spawn a security reviewer"
    resolves to something sensible even when the orchestrator names no model. */
 const ROLES = {
-  researcher:  { icon: "🔎", label: "Researcher",   temp: .26, brief: "Gather current, source-backed evidence. Name sources with URLs and dates. Separate confirmed fact from inference, and state what would falsify each load-bearing claim." },
-  coder:       { icon: "⌨",  label: "Coder",        temp: .18, brief: "Produce shippable code. Give exact file paths, complete functions rather than fragments, edge cases, tests, and the commands to run them." },
-  architect:   { icon: "◈",  label: "Architect",    temp: .28, brief: "Define boundaries, data flow, failure modes, tradeoffs, and the migration path. Prefer the design that is easiest to delete." },
-  critic:      { icon: "⚔",  label: "Critic",       temp: .30, brief: "Attack the work. Find the assumption that is doing the most load-bearing and is least supported. Never merely agree; a critique with no finding must say so explicitly." },
-  security:    { icon: "🛡", label: "Security",     temp: .20, brief: "Threat-model it. Secrets, authn/authz, injection, SSRF, XSS, supply chain, privacy, audit logging, rate limits. Defensive framing only." },
-  qa:          { icon: "✓",  label: "QA / Verifier",temp: .14, brief: "Write checks that can fail. For each claim, give the concrete test, the input, and the expected output. Flag anything asserted without a check." },
-  product:     { icon: "◎",  label: "Product",      temp: .34, brief: "Speak for the user. Job to be done, the smallest useful slice, what to cut, and what 'good' looks like from outside the code." },
-  designer:    { icon: "✦",  label: "Designer",     temp: .40, brief: "Interface, hierarchy, states (empty/loading/error/success), accessibility, responsive behaviour, and motion restraint." },
-  planner:     { icon: "▤",  label: "Planner",      temp: .16, brief: "Decompose into independent parallel units of work. Each unit must produce one verifiable artifact. Do not solve the task yourself." },
-  judge:       { icon: "⚖",  label: "Judge",        temp: .05, brief: "Score against the stated criteria only. Do not reward length or confidence. Reject duplication, vagueness, and unsupported claims." },
-  synthesizer: { icon: "◆",  label: "Synthesizer",  temp: .18, brief: "Merge admitted work into one artifact. Resolve contradictions explicitly, deduplicate, preserve uncertainty, and keep every citation." },
-  redteam:     { icon: "🔴", label: "Red Team",     temp: .30, brief: "Authorized adversarial review. Map attack paths and abuse cases conceptually; stop short of operational weaponization. Lab-scoped and consent-based." },
-  blueteam:    { icon: "🔵", label: "Blue Team",    temp: .22, brief: "Detection, containment, eradication, recovery. Concrete queries, controls, dashboards, and incident comms." },
-  analyst:     { icon: "📊", label: "Data Analyst", temp: .20, brief: "Understand the data shape before analysing. State the hypothesis before computing. Check nulls, duplicates, and outliers first." },
-  writer:      { icon: "✍",  label: "Writer",       temp: .45, brief: "Write it so a competent stranger can act on it. No filler, no throat-clearing, no restating the question." }
+  researcher:  { icon: I.search, label: "Researcher",   temp: .26, brief: "Gather current, source-backed evidence. Name sources with URLs and dates. Separate confirmed fact from inference, and state what would falsify each load-bearing claim." },
+  coder:       { icon: I.codeXml,  label: "Coder",        temp: .18, brief: "Produce shippable code. Give exact file paths, complete functions rather than fragments, edge cases, tests, and the commands to run them." },
+  architect:   { icon: I.draftingCompass,  label: "Architect",    temp: .28, brief: "Define boundaries, data flow, failure modes, tradeoffs, and the migration path. Prefer the design that is easiest to delete." },
+  critic:      { icon: I.swords,  label: "Critic",       temp: .30, brief: "Attack the work. Find the assumption that is doing the most load-bearing and is least supported. Never merely agree; a critique with no finding must say so explicitly." },
+  security:    { icon: I.shield, label: "Security",     temp: .20, brief: "Threat-model it. Secrets, authn/authz, injection, SSRF, XSS, supply chain, privacy, audit logging, rate limits. Defensive framing only." },
+  qa:          { icon: I.circleCheck,  label: "QA / Verifier",temp: .14, brief: "Write checks that can fail. For each claim, give the concrete test, the input, and the expected output. Flag anything asserted without a check." },
+  product:     { icon: I.target,  label: "Product",      temp: .34, brief: "Speak for the user. Job to be done, the smallest useful slice, what to cut, and what 'good' looks like from outside the code." },
+  designer:    { icon: I.palette,  label: "Designer",     temp: .40, brief: "Interface, hierarchy, states (empty/loading/error/success), accessibility, responsive behaviour, and motion restraint." },
+  planner:     { icon: I.listChecks,  label: "Planner",      temp: .16, brief: "Decompose into independent parallel units of work. Each unit must produce one verifiable artifact. Do not solve the task yourself." },
+  judge:       { icon: I.scale,  label: "Judge",        temp: .05, brief: "Score against the stated criteria only. Do not reward length or confidence. Reject duplication, vagueness, and unsupported claims." },
+  synthesizer: { icon: I.layers,  label: "Synthesizer",  temp: .18, brief: "Merge admitted work into one artifact. Resolve contradictions explicitly, deduplicate, preserve uncertainty, and keep every citation." },
+  redteam:     { icon: I.crosshair, label: "Red Team",     temp: .30, brief: "Authorized adversarial review. Map attack paths and abuse cases conceptually; stop short of operational weaponization. Lab-scoped and consent-based." },
+  blueteam:    { icon: I.shieldCheck, label: "Blue Team",    temp: .22, brief: "Detection, containment, eradication, recovery. Concrete queries, controls, dashboards, and incident comms." },
+  analyst:     { icon: I.chartColumn, label: "Data Analyst", temp: .20, brief: "Understand the data shape before analysing. State the hypothesis before computing. Check nulls, duplicates, and outliers first." },
+  writer:      { icon: I.penLine,  label: "Writer",       temp: .45, brief: "Write it so a competent stranger can act on it. No filler, no throat-clearing, no restating the question." }
 };
 const ROLE_KEYS = Object.keys(ROLES);
 
@@ -3953,48 +3933,48 @@ const ROLE_KEYS = Object.keys(ROLES);
    a Definition of Done template so a run never starts shapeless. */
 const BLUEPRINTS = {
   auto: {
-    label: "Auto (orchestrator decides)", icon: "✳",
+    label: "Auto (orchestrator decides)", icon: I.wandSparkles,
     desc: "The orchestrator reads the request and picks its own roster, size, and rounds.",
     roster: [], dod: []
   },
   research_council: {
-    label: "Research Council", icon: "🔎",
+    label: "Research Council", icon: I.search,
     desc: "Parallel researchers, an adversarial critic, and a judge that admits only evidenced turns.",
     roster: ["researcher", "researcher", "critic", "analyst", "synthesizer"],
     dod: ["Every load-bearing claim cites a source that was actually read", "Competing views are represented, not just the first answer found", "Uncertainty and what would falsify each claim is stated", "A reader can act on the conclusion without re-doing the research"]
   },
   ship_feature: {
-    label: "Ship a Feature", icon: "⌨",
+    label: "Ship a Feature", icon: I.squareTerminal,
     desc: "Architect, two coders, QA, and security — tuned for producing a working change.",
     roster: ["architect", "coder", "coder", "qa", "security"],
     dod: ["Code is complete and runnable, not fragments", "Exact file paths and placement are given", "Tests exist and the command to run them is stated", "Error paths are handled, not just the happy path", "Rollback / revert path is described"]
   },
   red_vs_blue: {
-    label: "Red vs Blue", icon: "⚔",
+    label: "Red vs Blue", icon: I.swords,
     desc: "Adversarial pair: red team maps attack paths, blue team builds detections, judge scores both.",
     roster: ["redteam", "blueteam", "security", "judge"],
     dod: ["Attack paths are mapped to assets and trust boundaries", "Each attack path has a matching detection or control", "Findings carry severity with a stated rationale", "Remediation is concrete and has an owner-shaped next action", "Scope stays authorized and defensive"]
   },
   audit_codebase: {
-    label: "Audit a Codebase", icon: "🛡",
+    label: "Audit a Codebase", icon: I.shield,
     desc: "Security, architecture, and QA read the imported workspace and report findings with fixes.",
     roster: ["security", "architect", "qa", "critic", "synthesizer"],
     dod: ["Findings reference real files and lines from the workspace", "Each finding has a root cause, not just a symptom", "Each fix is safe, minimal, and testable", "False-positive risk is called out where it exists"]
   },
   design_studio: {
-    label: "Design Studio", icon: "✦",
+    label: "Design Studio", icon: I.sparkles,
     desc: "Designer, product, writer, and critic — for interfaces, copy, and product decisions.",
     roster: ["designer", "product", "writer", "critic"],
     dod: ["All interface states are specified: empty, loading, error, success", "Accessibility and responsive behaviour are addressed", "Copy is written, not described", "A rationale connects each decision to the user's job"]
   },
   deep_work: {
-    label: "Deep Work (Fable)", icon: "◆",
+    label: "Deep Work (Fable)", icon: I.bot,
     desc: "Large roster, two rounds, judge-gated, adversarial critic, mandatory verification pass.",
     roster: ["planner", "researcher", "architect", "coder", "security", "qa", "critic", "synthesizer"],
     dod: ["A written stage plan exists before any work product", "Every stage has a check that can actually fail", "Each claim traces to evidence or is marked unverified", "A skeptical self-review names what is still weak", "The deliverable is complete, not a sketch"]
   },
   fast_answer: {
-    label: "Fast Answer", icon: "⚡",
+    label: "Fast Answer", icon: I.zap,
     desc: "Two agents, one verifier, no debate. For questions that do not need a committee.",
     roster: ["researcher", "critic"],
     dod: ["The direct answer comes first", "Any claim that could be wrong is marked", "The response is short enough to read in one pass"]
@@ -4113,35 +4093,12 @@ const DEFAULT_SETTINGS = {
   /* Tool calling. "native" uses the provider's own tool API; "prompt" falls
      back to a JSON protocol so models without tool support are not excluded. */
   toolMode: "auto",
-  /* [slot:settings:engine] */
-  /* [/slot:settings:engine] */
 
-  /* [slot:settings:runs] */
-  /* [/slot:settings:runs] */
-
-  /* [slot:settings:board] */
-  /* [/slot:settings:board] */
-
-  /* [slot:settings:auto] */
-  /* [/slot:settings:auto] */
-
-  /* [slot:settings:desk] */
   osPos: {}, deskModel: "", deskMax: 20, termHistory: [], termSnippets: [], termFont: 13,
-  /* [/slot:settings:desk] */
 
-  /* [slot:settings:route] */
   routeDayBudget: 0, routeBudgetAction: "stop",
-  /* [/slot:settings:route] */
 
-  /* [slot:settings:shell] */
-  /* [/slot:settings:shell] */
-
-  /* [slot:settings:chat] */
-  /* [/slot:settings:chat] */
-
-  /* [slot:settings:insight] */
     insightFilters: [],
-/* [/slot:settings:insight] */
 };
 
 const state = {
@@ -5103,7 +5060,7 @@ function cacheKey(pid, body) { const { stream, ...rest } = body; return pid + "|
 async function callModel(messages, opt = {}) {
   const s = state.settings;
   if (RUN.abort && RUN.abort.signal.aborted) throw new Error("Stopped by user");
-  if (!opt.ignoreBudget && budgetExceeded()) throw new Error("Budget ceiling of " + fmtMoney(s.budgetUsd) + " reached — raise it in Providers, or turn off Stop on budget.");
+  if (!opt.ignoreBudget && budgetExceeded()) throw new Error("Budget ceiling reached. " + routeBudgetText(routeBudgetNow()) + " Limits are in Swarm, Router.");
 
   let asked = parseRef(opt.ref || opt.model || s.orchestratorModel);
   if (asked.provider === "preset") {
@@ -5149,6 +5106,8 @@ async function callModel(messages, opt = {}) {
     const routeT0 = performance.now();
     try { const got = await callOne(pid, model, messages, opt); routeNote(pid, model, got, null, routeT0); return got }
     catch (e) {
+      // One agent was stopped, or hit its own limit. That is not the provider's fault: no retry, no fallback, no cooldown.
+      if (opt.signal?.aborted) throw new Error("Stopped by user");
       lastErr = e;
       routeNote(pid, model, null, e, routeT0);
       const msg = String(e.message || e);
@@ -5195,6 +5154,7 @@ async function callOne(pid, model, messages, opt) {
         const t = await res.text().catch(() => "");
         clearTimeout(timer);
         lastErr = new Error(p.label + " " + res.status + ": " + t.slice(0, 400));
+        lastErr.retryAfter = res.headers.get("retry-after");
         if ((res.status === 429 || res.status >= 500) && attempt < 2) {
           const wait = Number(res.headers.get("retry-after")) * 1000 || 800 * Math.pow(2, attempt);
           await sleep(Math.min(20000, wait)); continue;
@@ -5225,6 +5185,7 @@ async function callOne(pid, model, messages, opt) {
     } catch (e) {
       clearTimeout(timer);
       if (RUN.abort && RUN.abort.signal.aborted) { endSpan(span, { ok: false, error: "aborted" }); throw new Error("Stopped by user") }
+      if (opt.signal?.aborted) { endSpan(span, { ok: false, error: "stopped" }); throw new Error("Stopped by user") }
       if (timeoutCtl.signal.aborted) {
         lastErr = new Error(p.label + " timed out after " + s.timeoutSec + "s");
         if (attempt < 2) { await sleep(600); continue }
@@ -5995,7 +5956,7 @@ HOW TO RUN A SWARM WELL
 - Set max_seconds, max_total_tokens or max_cost_usd on an agent that could run long. It stops there and keeps its partial output; a result with stopped_early is incomplete, so say so or finish it.
 
 HOW TO ANSWER
-Lead with the answer or the decision. Then the reasoning, then what is uncertain. Use markdown headings and tables where they help and nowhere else.
+Lead with the answer or the decision. Then the reasoning, then what is uncertain. Use markdown headings and tables where they help and nowhere else. Never use emojis, in answers or in anything you build, unless the user asks for them.
 
 ARTIFACTS — THE USER WATCHES THEM BUILD LIVE
 When you make something the user will run, read or keep — an app, a game, a web page, a tool, a diagram, a document, a dataset — write it as ONE complete fenced block with a filename, for example \`\`\`html title="snake.html". It streams into the Artifact panel and renders as you type, so write the file top to bottom, complete, with no placeholders or "rest unchanged" gaps.
@@ -6270,7 +6231,7 @@ async function runAgent(spec, swarm, opts = {}) {
     : "";
 
   const messages = [
-    { role: "system", content: coreMemoryBlock() + skillsPreamble(role) + `You are a ${R.label} agent inside ${APP}, dispatched by an orchestrator model.\n\n${R.brief}\n\nYou cannot see the orchestrator's conversation — the brief below is everything you have. Produce the work itself, not a plan to produce it. Be specific enough that the orchestrator can use your output verbatim. If you cannot do part of the brief, say which part and why rather than padding around it. Do not reveal hidden reasoning.${toolNote}` },
+    { role: "system", content: coreMemoryBlock() + skillsPreamble(role) + `You are a ${R.label} agent inside ${APP}, dispatched by an orchestrator model. Never use emojis.\n\n${R.brief}\n\nYou cannot see the orchestrator's conversation — the brief below is everything you have. Produce the work itself, not a plan to produce it. Be specific enough that the orchestrator can use your output verbatim. If you cannot do part of the brief, say which part and why rather than padding around it. Do not reveal hidden reasoning.${toolNote}` },
     { role: "user", content: [agent.task, ctxParts.join("\n\n")].filter(Boolean).join("\n\n---\n\n") }
   ];
 
@@ -6604,7 +6565,7 @@ function renderApprovalBar() {
   const q = state.approvalQueue;
   if (!q.length) return "";
   return `<div class="banner warn" style="align-items:center">
-    <span>⏸</span>
+    <span>${I.pause}</span>
     <div style="flex:1;min-width:0">
       <b>${q.length} tool call${q.length === 1 ? "" : "s"} waiting for you.</b>
       <p class="subtle" style="margin-top:3px">${esc(q[0].agent || "An agent")} wants to run <span class="mono">${esc(q[0].tool)}</span> — ${esc(JSON.stringify(q[0].args).slice(0, 120))}</p>
@@ -7419,7 +7380,7 @@ function renderLibrary() {
   const board = ratingBoard();
   const baseOpts = modelOptions(state.presetDraftBase || s.defaultAgentModel, "default").replace(/<optgroup label="My presets">[\s\S]*?<\/optgroup>/, "");
   return `<div class="grid">
-    ${hero("Library", "Your own models, prompts and ratings. A preset is a base model with its own instructions — it appears in every model picker. Prompts appear when you type <span class='mono'>/</span> in the message box.", `<button class="btn" data-action="chats-toggle">☰ Chats</button>`)}
+    ${hero("Library", "Your own models, prompts and ratings. A preset is a base model with its own instructions — it appears in every model picker. Prompts appear when you type <span class='mono'>/</span> in the message box.", `<button class="btn" data-action="chats-toggle">${I.menu} Chats</button>`)}
 
     <div class="panel">
       <div class="panel-title"><div><h3>Model presets</h3><p>Pick one as the orchestrator or an agent like any other model.</p></div></div>
@@ -7449,8 +7410,8 @@ function renderLibrary() {
     </div>
 
     <div class="panel">
-      <div class="panel-title"><div><h3>Your ratings</h3><p>From 👍 and 👎 on replies. Ranked by the lower bound of a 95% interval, so a model with 3/3 does not outrank one with 40/45.</p></div></div>
-      ${board.length ? `<table class="data"><thead><tr><th>Model</th><th>👍</th><th>👎</th><th>Score</th></tr></thead><tbody>${board.map(r => `<tr><td class="mono">${esc(r.model)}</td><td>${r.up}</td><td>${r.down}</td><td>${(r.score * 100).toFixed(0)}</td></tr>`).join("")}</tbody></table>` : `<div class="empty">Rate a few replies and the ranking appears here.</div>`}
+      <div class="panel-title"><div><h3>Your ratings</h3><p>From ${I.thumbsUp} and ${I.thumbsDown} on replies. Ranked by the lower bound of a 95% interval, so a model with 3/3 does not outrank one with 40/45.</p></div></div>
+      ${board.length ? `<table class="data"><thead><tr><th>Model</th><th>${I.thumbsUp}</th><th>${I.thumbsDown}</th><th>Score</th></tr></thead><tbody>${board.map(r => `<tr><td class="mono">${esc(r.model)}</td><td>${r.up}</td><td>${r.down}</td><td>${(r.score * 100).toFixed(0)}</td></tr>`).join("")}</tbody></table>` : `<div class="empty">Rate a few replies and the ranking appears here.</div>`}
     </div>
 
     <div class="panel">
@@ -7500,7 +7461,7 @@ function renderBridge() {
        <button class="btn" data-action="copy-bridge">Copy the script</button>
        <button class="btn" data-action="bridge-connect">${b.connected ? "Reconnect" : "Connect"}</button>`)}
 
-    ${HOSTED ? `<div class="banner ${b.connected ? "ok" : "warn"}"><span>☁</span><div><b>${b.connected ? "Cloud bridge connected." : state.bridge.cloudAvailable === "unconfigured" ? "This deployment has a cloud bridge, but it is not set up yet." : "This deployment has a cloud bridge."}</b>
+    ${HOSTED ? `<div class="banner ${b.connected ? "ok" : "warn"}"><span>${I.cloud}</span><div><b>${b.connected ? "Cloud bridge connected." : state.bridge.cloudAvailable === "unconfigured" ? "This deployment has a cloud bridge, but it is not set up yet." : "This deployment has a cloud bridge."}</b>
       <p class="subtle" style="margin-top:4px">It reaches the providers that block browsers and can attach API keys you store in Vercel's environment variables, so they never live on this device. Pair it once per device: the URL is <span class="mono">${esc(location.origin)}</span> and the token is <span class="mono">SWARM_BRIDGE_TOKEN</span> in the Vercel project's Settings → Environment Variables. It cannot run coding CLIs or see model servers on your computer; the Mac app does that.</p></div></div>` : ""}
     ${NATIVE ? `<div class="panel">
       <div class="panel-title"><div><h3>Built into this app</h3><p>The bridge runs inside SWARM OS for Mac, bound to 127.0.0.1, and pairs itself with a fresh token every launch. Nothing to run or paste.</p></div>
@@ -7525,8 +7486,8 @@ function renderBridge() {
         <div><label>Bridge URL</label><input data-set="bridgeUrl" value="${esc(state.settings.bridgeUrl)}"></div>
         <div><label>Pairing token</label><div class="row"><input type="password" data-set="bridgeToken" value="${esc(state.settings.bridgeToken)}" placeholder="paste the printed token" style="flex:2"><button class="btn small" data-action="bridge-connect">Connect</button></div></div>
       </div>
-      ${b.error ? `<div class="banner bad" style="margin-top:12px"><span>✗</span><div>${esc(b.error)}</div></div>` : ""}
-      ${b.connected ? `<div class="banner ok" style="margin-top:12px"><span>✓</span><div>Connected. CLI spawning is <b>${b.allowCli ? "enabled" : "off"}</b>${b.skillsDir ? ` · skills folder <span class="mono">${esc(b.skillsDir)}</span>` : ""}.</div></div>` : ""}
+      ${b.error ? `<div class="banner bad" style="margin-top:12px"><span>${I.circleX}</span><div>${esc(b.error)}</div></div>` : ""}
+      ${b.connected ? `<div class="banner ok" style="margin-top:12px"><span>${I.circleCheck}</span><div>Connected. CLI spawning is <b>${b.allowCli ? "enabled" : "off"}</b>${b.skillsDir ? ` · skills folder <span class="mono">${esc(b.skillsDir)}</span>` : ""}.</div></div>` : ""}
     </div>
 
     <div class="panel">
@@ -7550,9 +7511,9 @@ function renderBridge() {
           </div>`).join("") || `<div class="empty">None detected.</div>`}
         </div>
         ${(b.runtimes || []).length ? `<h4 style="margin:14px 0 8px;font-size:12px;text-transform:uppercase;letter-spacing:.1em;color:var(--muted)">Runtimes on this machine (detected, never started for you)</h4>
-          <div class="chips">${b.runtimes.map(r => `<span class="chip" title="${esc(r.note || "")}${r.path ? " · " + esc(r.path) : ""}">${r.installed ? "✓" : "·"} ${esc(r.label)}</span>`).join("")}</div>
+          <div class="chips">${b.runtimes.map(r => `<span class="chip" title="${esc(r.note || "")}${r.path ? " · " + esc(r.path) : ""}">${r.installed ? I.check : "·"} ${esc(r.label)}</span>`).join("")}</div>
           ${b.runtimes.find(r => r.id === "openshell" && r.installed) ? `<p class="subtle" style="margin-top:6px">OpenShell is installed: run the bridge inside an OpenShell sandbox to give CLI agents kernel-enforced file, syscall and network limits.</p>` : `<p class="subtle" style="margin-top:6px">For stronger isolation of CLI agents, NVIDIA OpenShell (Apache-2.0) runs them in kernel-enforced sandboxes.</p>`}` : ""}
-        ${(b.localServers || []).length ? `<div class="banner" style="margin-top:12px"><span>◆</span><div><b>Local model servers detected:</b> ${(b.localServers || []).map(l => esc(l.name) + " (" + esc(l.url) + ")").join(", ")}. Nothing was started — these were already running.</div></div>` : ""}
+        ${(b.localServers || []).length ? `<div class="banner" style="margin-top:12px"><span>${I.info}</span><div><b>Local model servers detected:</b> ${(b.localServers || []).map(l => esc(l.name) + " (" + esc(l.url) + ")").join(", ")}. Nothing was started — these were already running.</div></div>` : ""}
       ` : `<div class="empty">Connect the bridge to see what is on this machine.</div>`}
     </div>
 
@@ -7621,7 +7582,7 @@ function renderSkillPacks() {
   const have = new Set((state.skills || []).filter(s => L && s.pack === L.pack.id).map(s => s.slug));
   return `<div class="panel">
     <div class="panel-title"><div><h3>Skill packs</h3><p>Browse a pack on GitHub and import the skills you want. Each keeps its source and license.</p></div></div>
-    <div class="cols3">${SKILL_PACKS.map(p => `<div class="fcard"><div class="top"><div class="ficon">✦</div><div><h4>${esc(p.label)}</h4><p class="fdesc">${esc(p.repo)} · ${esc(p.license)}</p></div></div><p class="fdesc">${esc(p.note)}</p><div class="row"><button class="btn small" data-action="pack-browse" data-pack="${p.id}">Browse</button><a class="xref" href="https://github.com/${p.repo}" target="_blank" rel="noopener noreferrer">↗ repo</a></div></div>`).join("")}</div>
+    <div class="cols3">${SKILL_PACKS.map(p => `<div class="fcard"><div class="top"><div class="ficon">${I.sparkles}</div><div><h4>${esc(p.label)}</h4><p class="fdesc">${esc(p.repo)} · ${esc(p.license)}</p></div></div><p class="fdesc">${esc(p.note)}</p><div class="row"><button class="btn small" data-action="pack-browse" data-pack="${p.id}">Browse</button><a class="xref" href="https://github.com/${p.repo}" target="_blank" rel="noopener noreferrer">${I.externalLink} repo</a></div></div>`).join("")}</div>
     ${L ? `<hr class="hr"><div class="spread"><b>${esc(L.pack.label)}</b>${PACKS.loading ? `<span class="subtle">Loading…</span>` : PACKS.error ? `<span class="pill bad">${esc(PACKS.error)}</span>` : `<span class="subtle">${L.items.length} skills · ${PACKS.sel.size} selected</span>`}</div>
       ${L.items.length ? `<div class="row" style="margin:8px 0"><input id="packQ" placeholder="Filter…" value="${esc(PACKS.q)}" style="flex:1;max-width:280px">
         <button class="btn small" data-action="pack-select-shown">Select shown</button><button class="btn small primary" data-action="pack-import" ${PACKS.sel.size ? "" : "disabled"}>Import ${PACKS.sel.size || ""}</button></div>
@@ -7668,7 +7629,7 @@ function renderSkills() {
       ${list.length ? `<div class="grid" style="gap:9px">${list.map(sk => `
         <div class="agent-card ${sk.enabled ? "done" : ""}">
           <header data-toggle-skill="${sk.id}">
-            <span class="ico" style="width:28px;height:28px;border-radius:9px;display:grid;place-items:center;background:var(--panel3);border:1px solid var(--line)">✦</span>
+            <span class="ico" style="width:28px;height:28px;border-radius:9px;display:grid;place-items:center;background:var(--panel3);border:1px solid var(--line)">${I.sparkles}</span>
             <div style="flex:1;min-width:0">
               <h4 class="nowrap">${esc(sk.name)} <span class="mono subtle" style="font-weight:400">${esc(sk.slug)}</span></h4>
               <p class="nowrap">${esc(sk.description || "")}</p>
@@ -7708,7 +7669,7 @@ function renderSkills() {
    instead of dumped wholesale. Extraction: after each turn, durable facts are
    pulled out of the conversation and merged (add, update, or skip a near-dup).
    ========================================================================== */
-const MEMORY_KINDS = { fact: "◆", preference: "♥", lesson: "✎", dream: "☾", note: "·" };
+const MEMORY_KINDS = { fact: I.bot, preference: I.heart, lesson: I.pencil, dream: I.moon, note: "·" };
 const CORE_BLOCKS = [
   { id: "human", label: "About you", hint: "Name, role, how you like answers, constraints that always apply." },
   { id: "project", label: "Current project", hint: "What you are building, the stack, the goals, what is off limits." },
@@ -7867,13 +7828,13 @@ if (typeof document !== "undefined") ["keydown", "pointerdown"].forEach(ev => do
 function memoryRow(m) {
   const sess = m.sessionId && state.sessions.find(s => s.id === m.sessionId);
   return `<div class="rowitem mem-row ${state.memoryFocus === m.id ? "flash" : ""}" data-mem="${m.id}">
-    <span class="ico" title="${esc(m.kind || "fact")}">${MEMORY_KINDS[m.kind] || "◆"}</span>
+    <span class="ico" title="${esc(m.kind || "fact")}">${MEMORY_KINDS[m.kind] || I.bot}</span>
     <div class="info"><b style="font-weight:500;white-space:normal">${esc(m.text)}</b>
       <p>${esc(m.kind || "fact")} · ${esc(m.source || "user")} · ${fmtTime(m.updated || m.created)}${m.uses ? " · recalled " + m.uses + "×" : ""}${m.revisions?.length ? " · revised " + m.revisions.length + "×" : ""}
-      ${sess ? ` · <a class="xref" data-goto="session:${sess.id}">◈ ${esc(sess.title.slice(0, 26))}</a>` : ""}</p></div>
+      ${sess ? ` · <a class="xref" data-goto="session:${sess.id}">${I.messageSquare} ${esc(sess.title.slice(0, 26))}</a>` : ""}</p></div>
     <div class="row" style="gap:4px;flex:none">
       ${m.kind === "dream" ? `<button class="btn tiny" data-action="dream-chat" data-id="${m.id}" title="Put it in the chat box">→ chat</button><button class="btn tiny" data-action="dream-keep" data-id="${m.id}" title="Keep as a normal memory">keep</button>` : `<button class="btn tiny ${m.pinned ? "primary" : ""}" data-action="mem-pin" data-id="${m.id}" title="Pinned memories are always recalled">${m.pinned ? "pinned" : "pin"}</button>`}
-      <button class="btn tiny ghost" data-del-memory="${m.id}" title="Forget">✕</button>
+      <button class="btn tiny ghost" data-del-memory="${m.id}" title="Forget">${I.x}</button>
     </div>
   </div>`;
 }
@@ -7953,18 +7914,18 @@ const WF = { active: null, gate: null, abort: null };
    (Apache-2.0, Copyright Google LLC). Security is ours: EGM's default panel has
    no security reviewer. */
 const GOLDFISH = {
-  comprehension: { icon: "🐟", label: "Comprehension Goldfish", brief: "You are a new team member with no history on this project. FIRST, paraphrase in your own words what the document proposes and how the existing system works as described. Any section you cannot paraphrase is a BLOCKER. Then flag every term, acronym, service or concept that is neither defined in the document nor linked." },
-  structural: { icon: "🧱", label: "Structural Goldfish", brief: "You check structure: does the document have a clear problem statement, goals and non-goals, the proposed design, alternatives considered, risks, and a plan? Flag missing sections, sections in the wrong place, and claims in one section that contradict another." },
-  critic: { icon: "🦈", label: "Hostile Design Critic", brief: "You are a hostile reviewer. Assume the design is wrong until it proves otherwise. Attack the core approach: hidden coupling, scaling limits, failure modes nobody handled, simpler alternatives that were not considered, and requirements the design quietly drops. Be specific; no generic advice." },
-  readiness: { icon: "🔧", label: "Implementation Readiness Goldfish", brief: "You are the engineer who must build this tomorrow. Ask of every instruction: do I know exactly what to code, where, and how? Flag every design decision left to the implementer (data types, API signatures, error handling, storage), missing file-change lists, and missing verification steps." },
-  zoomout: { icon: "🔭", label: "Zoom-out Goldfish", brief: "You step back. Is this solving the right problem? Does it fit the larger system and roadmap? Name second-order effects, migration and rollback risks, and what will be painful in a year." },
-  security: { icon: "🛡", label: "Security Goldfish", brief: "You review for security only. Look for: authentication and authorization gaps, trust boundaries crossed without validation, injection (SQL, shell, prompt), secrets handling, data exposure and logging of sensitive data, SSRF, unsafe defaults, supply-chain risk, abuse and rate limiting. Each finding needs an attack scenario and a fix." }
+  comprehension: { icon: I.fish, label: "Comprehension Goldfish", brief: "You are a new team member with no history on this project. FIRST, paraphrase in your own words what the document proposes and how the existing system works as described. Any section you cannot paraphrase is a BLOCKER. Then flag every term, acronym, service or concept that is neither defined in the document nor linked." },
+  structural: { icon: I.brickWall, label: "Structural Goldfish", brief: "You check structure: does the document have a clear problem statement, goals and non-goals, the proposed design, alternatives considered, risks, and a plan? Flag missing sections, sections in the wrong place, and claims in one section that contradict another." },
+  critic: { icon: I.swords, label: "Hostile Design Critic", brief: "You are a hostile reviewer. Assume the design is wrong until it proves otherwise. Attack the core approach: hidden coupling, scaling limits, failure modes nobody handled, simpler alternatives that were not considered, and requirements the design quietly drops. Be specific; no generic advice." },
+  readiness: { icon: I.wrench, label: "Implementation Readiness Goldfish", brief: "You are the engineer who must build this tomorrow. Ask of every instruction: do I know exactly what to code, where, and how? Flag every design decision left to the implementer (data types, API signatures, error handling, storage), missing file-change lists, and missing verification steps." },
+  zoomout: { icon: I.telescope, label: "Zoom-out Goldfish", brief: "You step back. Is this solving the right problem? Does it fit the larger system and roadmap? Name second-order effects, migration and rollback risks, and what will be painful in a year." },
+  security: { icon: I.shield, label: "Security Goldfish", brief: "You review for security only. Look for: authentication and authorization gaps, trust boundaries crossed without validation, injection (SQL, shell, prompt), secrets handling, data exposure and logging of sensitive data, SSRF, unsafe defaults, supply-chain risk, abuse and rate limiting. Each finding needs an attack scenario and a fix." }
 };
 const SEVERITY_RULE = "Report findings as a markdown list. Start each with a severity tag: [BLOCKER], [MAJOR] or [MINOR]. Quote or point to the exact part of the document. End with one line: VERDICT: <pass|needs work>. Do not rewrite the document.";
 
 const WORKFLOWS = {
   egm: {
-    icon: "🐘", label: "Elephant–Goldfish design review", credit: "Method from google/elephant-goldfish-model (Apache-2.0)",
+    icon: I.brain, label: "Elephant–Goldfish design review", credit: "Method from google/elephant-goldfish-model (Apache-2.0)",
     blurb: "Brainstorm with no code → design doc → a panel of fresh-context Goldfish reviewers (including Security) → synthesis → go / no-go.",
     placeholder: "Describe the feature that needs design decisions, e.g. “Add webhook delivery with retries and idempotency to this app.”",
     stages: [
@@ -7987,7 +7948,7 @@ const WORKFLOWS = {
     ]
   },
   factory: {
-    icon: "🏭", label: "Software factory", credit: "Shape from addyosmani/factory (MIT) and awesome-software-factories",
+    icon: I.factory, label: "Software factory", credit: "Shape from addyosmani/factory (MIT) and awesome-software-factories",
     blurb: "Triage → bounded spec → implement → a cold verifier that never saw the conversation → review → you approve.",
     placeholder: "Paste an issue or task, e.g. “The export button downloads an empty file when the list is filtered.”",
     stages: [
@@ -8010,7 +7971,7 @@ const WORKFLOWS = {
     ]
   },
   research: {
-    icon: "🔎", label: "Local research agent", credit: "Loop from outputlayer/local-research-agent (MIT)",
+    icon: I.search, label: "Local research agent", credit: "Loop from outputlayer/local-research-agent (MIT)",
     blurb: "Plan sub-questions → search the web → read the best pages → write an answer that cites only what it read → check the citations.",
     placeholder: "A question worth researching, e.g. “What actually changed in the EU AI Act obligations for general-purpose models in 2026?”",
     stages: [
@@ -8027,7 +7988,7 @@ const WORKFLOWS = {
     ]
   },
   crew: {
-    icon: "👥", label: "Crew (roles → tasks)", credit: "Pattern from crewAI (MIT)",
+    icon: I.users, label: "Crew (roles → tasks)", credit: "Pattern from crewAI (MIT)",
     blurb: "A researcher, a writer and an editor work in sequence, each with a role, a goal and an expected output.",
     placeholder: "What should the crew produce? e.g. “A one-page launch announcement for our new offline mode.”",
     stages: [
@@ -8037,17 +7998,17 @@ const WORKFLOWS = {
     ]
   },
   loop: {
-    icon: "⟳", label: "Critique loop (graph)", credit: "State-graph loop as in LangGraph (MIT)",
+    icon: I.refreshCw, label: "Critique loop (graph)", credit: "State-graph loop as in LangGraph (MIT)",
     blurb: "Draft → critic returns pass/fail with issues → revise → repeat until it passes or three rounds are spent.",
     placeholder: "Anything you want polished until a critic is satisfied, e.g. “A README section explaining how our sync conflicts are resolved.”",
     stages: [
-      { id: "loop", label: "Draft ⇄ critique", kind: "loop", rounds: 3, artifact: "result.md",
+      { id: "loop", label: "Draft critique", kind: "loop", rounds: 3, artifact: "result.md",
         draft: "Produce the requested piece. Markdown.",
         critic: "You are a strict critic. Return ONLY JSON: {\"pass\":true|false,\"issues\":[\"specific, fixable issue\"]}. Pass only if nothing important is wrong." }
     ]
   },
   groupchat: {
-    icon: "💬", label: "Group chat debate", credit: "Round-robin group chat as in AutoGen (MIT)",
+    icon: I.messageSquare, label: "Group chat debate", credit: "Round-robin group chat as in AutoGen (MIT)",
     blurb: "An optimist, a skeptic and a pragmatist take turns for two rounds; a moderator writes the decision.",
     placeholder: "A decision to argue out, e.g. “Should we move our state to a CRDT now or after launch?”",
     stages: [
@@ -8056,7 +8017,7 @@ const WORKFLOWS = {
     ]
   },
   pair: {
-    icon: "⚙", label: "Coder + tester pair", credit: "Coder/tester pairing (idea seen in thenamangoyal/multi-agent-mlx; implemented independently)",
+    icon: I.settings, label: "Coder + tester pair", credit: "Coder/tester pairing (idea seen in thenamangoyal/multi-agent-mlx; implemented independently)",
     blurb: "A coder writes it, a tester writes tests and attacks it, the coder fixes what the tester found.",
     placeholder: "Something small to build, e.g. “A debounce(fn, ms) with leading/trailing options in TypeScript.”",
     stages: [
@@ -8115,8 +8076,8 @@ async function runWorkflow(type, input) {
         const msg = sd.user(ctx);
         const outs = await parallelMap(sd.reviewers, 4, async key => {
           const g = GOLDFISH[key];
-          try { const r = await wfCall(run, sd, `${g.brief}\n\nYou are a Goldfish: you have NO conversation history and you see only the text below. You are read-only. ${SEVERITY_RULE}`, msg, { label: g.label, temperature: .2 }); return { who: g.icon + " " + g.label, ref: r.ref, text: r.text } }
-          catch (e) { return { who: g.icon + " " + g.label, text: "Reviewer failed: " + (e.message || e), failed: true } }
+          try { const r = await wfCall(run, sd, `${g.brief}\n\nYou are a Goldfish: you have NO conversation history and you see only the text below. You are read-only. ${SEVERITY_RULE}`, msg, { label: g.label, temperature: .2 }); return { who: g.label, ref: r.ref, text: r.text } }
+          catch (e) { return { who: g.label, text: "Reviewer failed: " + (e.message || e), failed: true } }
         });
         st.outputs.push(...outs);
       } else if (sd.kind === "search") {
@@ -8138,7 +8099,7 @@ async function runWorkflow(type, input) {
         for (let round = 1; round <= (sd.rounds || 3); round++) {
           const crit = await wfCall(run, sd, sd.critic, "REQUEST:\n" + ctx.input + "\n\nDRAFT:\n" + draft, { label: "Critic", temperature: 0 });
           const j = extractJson(crit.text) || { pass: false, issues: [crit.text.slice(0, 400)] };
-          st.outputs.push({ who: `Critic, round ${round}`, text: j.pass ? "✓ Pass" : "✗ " + (j.issues || []).map(x => "- " + x).join("\n") });
+          st.outputs.push({ who: `Critic, round ${round}`, text: j.pass ? "Pass" : "Needs changes: " + (j.issues || []).map(x => "- " + x).join("\n") });
           if (j.pass) { passed = true; break }
           if (round === (sd.rounds || 3)) break;
           draft = (await wfCall(run, sd, sd.draft + " Revise the previous draft to fix every issue listed; keep what was right.", "REQUEST:\n" + ctx.input + "\n\nPREVIOUS DRAFT:\n" + draft + "\n\nISSUES:\n" + (j.issues || []).join("\n"), { label: "Revise" })).text;
@@ -8196,7 +8157,7 @@ async function runWorkflow(type, input) {
 function renderWorkflows() {
   const sel = (state.pipelines || []).find(p => p.id === state.selectedPipeline) || (state.pipelines || [])[0] || null;
   const type = state.wfType || "egm", def = WORKFLOWS[type];
-  const mark = st => ({ done: "✓", running: "…", failed: "✗", waiting: "⏸", skipped: "–", pending: "·" }[st.status] || "·");
+  const mark = st => ({ done: I.check, running: "…", failed: I.circleX, waiting: I.pause, skipped: "–", pending: "·" }[st.status] || "·");
   return `<div class="grid">
     ${hero("Workflows", "Proven shapes of multi-agent work, each a few stages you can watch: Elephant–Goldfish design review, a software factory with a human gate, a research loop, a crew, a critique loop, a group debate, a coder+tester pair.",
       `<select data-set="workflowModel" title="Model for every stage (blank = route by role)" style="width:auto;max-width:260px"><option value="">Route each stage by role</option>${modelOptions(state.settings.workflowModel, "default")}</select>`)}
@@ -8210,24 +8171,24 @@ function renderWorkflows() {
           <label class="check" style="padding:6px 9px;font-size:11.5px"><input type="checkbox" data-set="includeWorkspace" ${state.settings.includeWorkspace ? "checked" : ""}>Use my files</label>
         </div>
       </div>
-      <div class="wf-steps" style="margin-top:10px">${def.stages.map((x, i) => `<span class="wf-step ghost">${i + 1}. ${esc(x.label)}${x.fresh ? ` <i title="Fresh context: sees only the document">🐟</i>` : ""}</span>`).join("")}</div>
+      <div class="wf-steps" style="margin-top:10px">${def.stages.map((x, i) => `<span class="wf-step ghost">${i + 1}. ${esc(x.label)}${x.fresh ? ` <i title="Fresh context: sees only the document">${I.fish}</i>` : ""}</span>`).join("")}</div>
     </div>
     ${sel ? `<div class="wf-run panel">
       <div class="panel-title"><div><h3>${WORKFLOWS[sel.type]?.icon || ""} ${esc(sel.label)} <span class="pill ${sel.status === "done" ? "ok" : sel.status === "failed" ? "bad" : sel.status === "waiting" ? "warn" : "info"}">${esc(sel.status)}</span>${sel.verdict ? ` <span class="pill ${/^(GO|pass|approved)$/i.test(sel.verdict) ? "ok" : /NO-GO|fail|reject/i.test(sel.verdict) ? "bad" : "warn"}">${esc(sel.verdict)}</span>` : ""}</h3>
         <p>${esc(sel.input.slice(0, 200))} · ${fmtTime(sel.created)}</p></div>
         <div class="row">
-          <a class="xref" data-goto="audit:pipeline:${sel.id}">≡ activity</a>
-          <select data-action-change="wf-select" style="width:auto;max-width:260px">${(state.pipelines || []).map(p => `<option value="${p.id}" ${p.id === sel.id ? "selected" : ""}>${esc((WORKFLOWS[p.type]?.icon || "") + " " + p.input.slice(0, 40))} · ${esc(p.status)}</option>`).join("")}</select>
+          <a class="xref" data-goto="audit:pipeline:${sel.id}">${I.scrollText} activity</a>
+          <select data-action-change="wf-select" style="width:auto;max-width:260px">${(state.pipelines || []).map(p => `<option value="${p.id}" ${p.id === sel.id ? "selected" : ""}>${esc(p.input.slice(0, 40))} · ${esc(p.status)}</option>`).join("")}</select>
         </div></div>
-      ${sel.note ? `<div class="banner warn"><span>⚠</span><div>${esc(sel.note)}</div></div>` : ""}
-      ${sel.error ? `<div class="banner bad"><span>✗</span><div>${esc(sel.error)}</div></div>` : ""}
-      ${WF.gate && WF.gate.id === sel.id ? `<div class="banner warn"><span>⏸</span><div><b>Your call.</b> The factory never merges on its own. <button class="btn small primary" data-action="wf-approve">Approve</button> <button class="btn small danger" data-action="wf-reject">Reject</button></div></div>` : ""}
+      ${sel.note ? `<div class="banner warn"><span>${I.triangleAlert}</span><div>${esc(sel.note)}</div></div>` : ""}
+      ${sel.error ? `<div class="banner bad"><span>${I.circleX}</span><div>${esc(sel.error)}</div></div>` : ""}
+      ${WF.gate && WF.gate.id === sel.id ? `<div class="banner warn"><span>${I.pause}</span><div><b>Your call.</b> The factory never merges on its own. <button class="btn small primary" data-action="wf-approve">Approve</button> <button class="btn small danger" data-action="wf-reject">Reject</button></div></div>` : ""}
       <div class="wf-steps">${sel.stages.map(st => `<a class="wf-step ${st.status}" href="#wf-${sel.id}-${st.id}">${mark(st)} ${esc(st.label)}${st.ms ? ` <i>${fmtMs(st.ms)}</i>` : ""}</a>`).join("")}</div>
       <div class="grid" style="margin-top:12px">${sel.stages.filter(st => st.outputs.length || st.status === "running").map(st => `
         <details class="wf-stage" id="wf-${sel.id}-${st.id}" data-keep="wf-${sel.id}-${st.id}" ${keepOpen("wf-" + sel.id + "-" + st.id, st.status === "running" || !!st.verdict || st === sel.stages.filter(x => x.outputs.length).slice(-1)[0])}>
-          <summary><b>${mark(st)} ${esc(st.label)}</b>${st.fresh ? ` <span class="pill info" title="This stage saw only the document, not the conversation">fresh context</span>` : ""}${st.artifactId ? ` <a class="xref" data-goto="artifact:${st.artifactId}">◇ artifact</a>` : ""}${st.verdict?.verdict ? ` <span class="pill accent">${esc(st.verdict.verdict)}</span>` : ""}</summary>
+          <summary><b>${mark(st)} ${esc(st.label)}</b>${st.fresh ? ` <span class="pill info" title="This stage saw only the document, not the conversation">fresh context</span>` : ""}${st.artifactId ? ` <a class="xref" data-goto="artifact:${st.artifactId}">${I.shapes} artifact</a>` : ""}${st.verdict?.verdict ? ` <span class="pill accent">${esc(st.verdict.verdict)}</span>` : ""}</summary>
           ${st.status === "running" && !st.outputs.length ? `<p class="subtle"><span class="typing"><i></i><i></i><i></i></span> working…</p>` : ""}
-          ${st.verdict && st.verdict.blockers?.length ? `<div class="banner bad" style="margin:8px 0"><span>✗</span><div><b>Blockers</b><ul>${st.verdict.blockers.map(b => `<li>${esc(b)}</li>`).join("")}</ul></div></div>` : ""}
+          ${st.verdict && st.verdict.blockers?.length ? `<div class="banner bad" style="margin:8px 0"><span>${I.circleX}</span><div><b>Blockers</b><ul>${st.verdict.blockers.map(b => `<li>${esc(b)}</li>`).join("")}</ul></div></div>` : ""}
           <div class="${st.outputs.length > 1 ? "wf-panel" : ""}">${st.outputs.map(o => `<div class="wf-out">${st.outputs.length > 1 ? `<h4>${esc(o.who)}${o.ref ? ` <span class="subtle mono">${esc(refLabel(o.ref))}</span>` : ""}</h4>` : ""}<div class="bubble">${md(o.text.slice(0, 20000))}</div></div>`).join("")}</div>
         </details>`).join("")}</div>
     </div>` : `<div class="empty">Pick a workflow, describe the work, and press Run. Each stage appears here as it happens.</div>`}
@@ -8356,8 +8317,6 @@ function renderEvals() {
   </div>`;
 }
 
-
-
 /* ============================================================================
    COMPUTE — where the swarm actually runs things.
 
@@ -8376,10 +8335,10 @@ const FIT_CDN = "https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.11.0";
 const UNKERNEL_VERSION = "0.3.0-261211-8c60aa6";
 const UNKERNEL_URL = "https://cdn.jsdelivr.net/npm/unkernel@" + UNKERNEL_VERSION + "/dist/web.mjs";
 const COMPUTE_KINDS = {
-  local: { icon: "🖥", label: "This computer", hint: "A real shell on this Mac or Linux machine, through the bridge. Turn on SWARM OS → Allow Terminal (needs python3)." },
-  cloud: { icon: "☁", label: "Cloud sandbox", hint: "A fresh Linux VM on Vercel Sandbox with public ports for dev servers. Billed to whoever deployed this app; unlocked with its access code." },
-  linux: { icon: "🐧", label: "Linux in this browser", hint: "unkernel: a real Linux kernel in WebAssembly, running on this device. No server, no account, private." },
-  remote: { icon: "🌐", label: "Remote host", hint: "Any machine running pfterm.py (Docker, a VPS, Codespaces). Paste its HTTPS URL and token." }
+  local: { icon: I.monitor, label: "This computer", hint: "A real shell on this Mac or Linux machine, through the bridge. Turn on SWARM OS → Allow Terminal (needs python3)." },
+  cloud: { icon: I.cloud, label: "Cloud sandbox", hint: "A fresh Linux VM on Vercel Sandbox with public ports for dev servers. Billed to whoever deployed this app; unlocked with its access code." },
+  linux: { icon: I.cpu, label: "Linux in this browser", hint: "unkernel: a real Linux kernel in WebAssembly, running on this device. No server, no account, private." },
+  remote: { icon: I.server, label: "Remote host", hint: "Any machine running pfterm.py (Docker, a VPS, Codespaces). Paste its HTTPS URL and token." }
 };
 const COMPUTE = { kind: null, status: "idle", error: null, ep: null, vm: null, memfs: null, mod: null, info: null, sandbox: null };
 const computeReady = () => COMPUTE.status === "ready";
@@ -9870,7 +9829,7 @@ function mpBoardSnapshot() {
   if (!sw) return { goal: "", agents: [] };
   return {
     goal: String(sw.objective || "").slice(0, 200), status: sw.status || "", at: Date.now(),
-    agents: (sw.agents || []).slice(0, 40).map((a) => ({ id: a.id, role: a.role, label: ROLES[a.role]?.label || a.role, icon: ROLES[a.role]?.icon || "◆", status: a.status, lane: agentLane(a, sw), task: String(a.task || "").slice(0, 140), model: a.ref || a.model || "", ms: a.ms || 0, tail: String(a.output || a.error || "").slice(-240) }))
+    agents: (sw.agents || []).slice(0, 40).map((a) => ({ id: a.id, role: a.role, label: ROLES[a.role]?.label || a.role, status: a.status, lane: agentLane(a, sw), task: String(a.task || "").slice(0, 140), model: a.ref || a.model || "", ms: a.ms || 0, tail: String(a.output || a.error || "").slice(-240) }))
   };
 }
 function mpSay(text) { text = String(text || "").trim().slice(0, 2000); if (!text) return; MP.chat.push({ at: ts(), from: mpName() + " (you)", text, me: true }); mpBroadcast({ t: "chat", text }) }
@@ -9991,7 +9950,7 @@ function renderRoomBoard() {
     for (const a of p.board.agents) (lanes[a.lane] || lanes.done).push(a);
     return `<section class="panel"><div class="spread"><b>${esc(p.name)} · ${esc(p.board.goal || "swarm")}</b><span class="pill">${p.board.agents.length} agents</span></div>
       <div class="kanban">${KANBAN_LANES.map((l) => `<div class="board-col"><div class="board-h"><span>${esc(l.label)}</span><span class="pill">${lanes[l.id].length}</span></div>
-        ${lanes[l.id].map((a) => `<div class="kb-card st-${STATUS_CLASS(a.status)}"><div class="spread"><b class="nowrap">${esc(a.icon)} ${esc(a.label)}</b><span class="pill">${esc(a.status)}</span></div><p class="subtle nowrap">${esc(a.task)}</p><p class="subtle mono nowrap">${esc(a.model)} · ${fmtMs(a.ms)}</p>${a.tail ? `<p class="subtle" style="white-space:pre-wrap;max-height:60px;overflow:hidden">${esc(a.tail)}</p>` : ""}</div>`).join("") || `<div class="kb-empty">—</div>`}</div>`).join("")}</div></section>`;
+        ${lanes[l.id].map((a) => `<div class="kb-card st-${STATUS_CLASS(a.status)}"><div class="spread"><b class="nowrap">${ROLES[a.role]?.icon || I.bot} ${esc(a.label)}</b><span class="pill">${esc(a.status)}</span></div><p class="subtle nowrap">${esc(a.task)}</p><p class="subtle mono nowrap">${esc(a.model)} · ${fmtMs(a.ms)}</p>${a.tail ? `<p class="subtle" style="white-space:pre-wrap;max-height:60px;overflow:hidden">${esc(a.tail)}</p>` : ""}</div>`).join("") || `<div class="kb-empty">—</div>`}</div>`).join("")}</div></section>`;
   }).join("");
 }
 
@@ -10389,14 +10348,14 @@ function auditRows() {
 }
 function refChips(e) {
   const r = e.refs || {}, out = [];
-  if (r.session) { const x = state.sessions.find(s => s.id === r.session); if (x) out.push(`<a class="xref" data-goto="session:${r.session}" title="Open the session">◈ ${esc(x.title.slice(0, 28))}</a>`) }
-  if (r.agent) { const sw = state.swarms.find(s => s.agents.some(a => a.id === r.agent)); const ag = sw?.agents.find(a => a.id === r.agent); out.push(`<a class="xref" data-goto="agent:${sw?.id || r.swarm || ""}:${r.agent}" title="Open the agent">${ROLES[ag?.role || r.role]?.icon || "◆"} ${esc(ROLES[ag?.role || r.role]?.label || r.role || "agent")}</a>`) }
-  else if (r.swarm && state.swarms.some(s => s.id === r.swarm) && e.type !== "model") out.push(`<a class="xref" data-goto="swarm:${r.swarm}">⛬ swarm</a>`);
-  if (r.artifact) { const a = state.artifacts.find(x => x.id === r.artifact); if (a) out.push(`<a class="xref" data-goto="artifact:${r.artifact}">◇ ${esc(a.name)}</a>`) }
-  if (r.pipeline) out.push(`<a class="xref" data-goto="pipeline:${r.pipeline}">⟴ workflow</a>`);
-  if (r.memory) out.push(`<a class="xref" data-goto="memory:${r.memory}">🧠 memory</a>`);
+  if (r.session) { const x = state.sessions.find(s => s.id === r.session); if (x) out.push(`<a class="xref" data-goto="session:${r.session}" title="Open the session">${I.messageSquare} ${esc(x.title.slice(0, 28))}</a>`) }
+  if (r.agent) { const sw = state.swarms.find(s => s.agents.some(a => a.id === r.agent)); const ag = sw?.agents.find(a => a.id === r.agent); out.push(`<a class="xref" data-goto="agent:${sw?.id || r.swarm || ""}:${r.agent}" title="Open the agent">${ROLES[ag?.role || r.role]?.icon || I.bot} ${esc(ROLES[ag?.role || r.role]?.label || r.role || "agent")}</a>`) }
+  else if (r.swarm && state.swarms.some(s => s.id === r.swarm) && e.type !== "model") out.push(`<a class="xref" data-goto="swarm:${r.swarm}">${I.network} swarm</a>`);
+  if (r.artifact) { const a = state.artifacts.find(x => x.id === r.artifact); if (a) out.push(`<a class="xref" data-goto="artifact:${r.artifact}">${I.shapes} ${esc(a.name)}</a>`) }
+  if (r.pipeline) out.push(`<a class="xref" data-goto="pipeline:${r.pipeline}">${I.gitFork} workflow</a>`);
+  if (r.memory) out.push(`<a class="xref" data-goto="memory:${r.memory}">${I.brain} memory</a>`);
   const url = r.url || e.url;
-  if (url && /^https?:/.test(url)) out.push(`<a class="xref" href="${esc(url)}" target="_blank" rel="noopener noreferrer" title="${esc(url)}">↗ ${esc((() => { try { const u = new URL(url); return u.host + u.pathname.slice(0, 24) } catch { return url.slice(0, 40) } })())}</a>`);
+  if (url && /^https?:/.test(url)) out.push(`<a class="xref" href="${esc(url)}" target="_blank" rel="noopener noreferrer" title="${esc(url)}">${I.externalLink} ${esc((() => { try { const u = new URL(url); return u.host + u.pathname.slice(0, 24) } catch { return url.slice(0, 40) } })())}</a>`);
   return out.join("");
 }
 function auditCsv(rows) {
@@ -10698,16 +10657,16 @@ function renderBeaconPanel() {
   return `<div class="grid" style="margin-top:12px">
     <div class="row"><button class="btn small primary" data-action="beacon-pull">Pull from Beacon</button><button class="btn small" data-action="beacon-push-run">Push this run</button><button class="btn small" data-nav="bridge">Bridge</button></div>
     ${!state.bridge.connected
-      ? `<div class="banner warn"><span>⚠</span><div>Beacon is read through the bridge, and the bridge is not connected.</div></div>`
+      ? `<div class="banner warn"><span>${I.triangleAlert}</span><div>Beacon is read through the bridge, and the bridge is not connected.</div></div>`
       : b.present
-        ? `<div class="banner ok"><span>✓</span><div>Reading <span class="mono">${esc(b.logPath || "")}</span> — ${fmtNum(b.bytes || 0)} bytes${b.newest ? ", last written " + fmtTime(b.newest) : ""}.</div></div>`
-        : `<div class="banner"><span>◆</span><div>No Beacon log found. Install it with <span class="mono">brew install beacon</span> then <span class="mono">beacon endpoint install</span>, and every harness you use starts feeding this.</div></div>`}
+        ? `<div class="banner ok"><span>${I.circleCheck}</span><div>Reading <span class="mono">${esc(b.logPath || "")}</span> — ${fmtNum(b.bytes || 0)} bytes${b.newest ? ", last written " + fmtTime(b.newest) : ""}.</div></div>`
+        : `<div class="banner"><span>${I.info}</span><div>No Beacon log found. Install it with <span class="mono">brew install beacon</span> then <span class="mono">beacon endpoint install</span>, and every harness you use starts feeding this.</div></div>`}
     <div class="cols2">
       <div>
         <div class="row" style="margin-bottom:8px"><input id="beaconSearch" placeholder="Filter…" style="max-width:220px" value="${esc(state.beaconQuery || "")}"><div class="chips">${Object.entries(bySource).map(([k, n]) => `<span class="chip">${esc(k)} ${n}</span>`).join("")}</div></div>
         <div class="scroll" style="max-height:360px">
           ${ev.slice().reverse().slice(0, 120).map(e => `<div class="rowitem">
-            <span class="ico">${e.source === "swarm-os" ? "◈" : e.type === "correction" ? "✎" : "·"}</span>
+            <span class="ico">${e.source === "swarm-os" ? I.waypoints : e.type === "correction" ? I.pencil : "·"}</span>
             <div class="info"><b style="font-weight:500;white-space:normal">${esc(String(e.text || e.tool || e.type || "").slice(0, 220))}</b>
               <p>${esc(e.source || "?")}${e.session ? " · " + esc(e.session) : ""} · ${fmtTime(e.timestamp || e.time || e.ts)}</p></div>
             ${e.type ? `<span class="pill">${esc(e.type)}</span>` : ""}
@@ -10735,9 +10694,9 @@ function renderSandbox() {
        <button class="btn" data-action="sandbox-list">Refresh</button>
        <button class="btn" data-nav="bridge">Bridge</button>`)}
 
-    ${!b.connected ? `<div class="banner warn"><span>⚠</span><div>Sandboxes run in the bridge, and the bridge is not connected.</div></div>`
-      : !b.allowSandbox ? `<div class="banner warn"><span>⚠</span><div>Sandboxes are off. Restart the bridge with <span class="mono">--allow-sandbox</span>. They are opt-in because a sandbox runs real commands.</div></div>`
-      : `<div class="banner ok"><span>✓</span><div>Enabled. Everything is confined to <span class="mono">${esc(b.sandboxRoot || "the sandbox root")}</span>, and destructive commands are refused outright.</div></div>`}
+    ${!b.connected ? `<div class="banner warn"><span>${I.triangleAlert}</span><div>Sandboxes run in the bridge, and the bridge is not connected.</div></div>`
+      : !b.allowSandbox ? `<div class="banner warn"><span>${I.triangleAlert}</span><div>Sandboxes are off. Restart the bridge with <span class="mono">--allow-sandbox</span>. They are opt-in because a sandbox runs real commands.</div></div>`
+      : `<div class="banner ok"><span>${I.circleCheck}</span><div>Enabled. Everything is confined to <span class="mono">${esc(b.sandboxRoot || "the sandbox root")}</span>, and destructive commands are refused outright.</div></div>`}
 
     <div class="panel">
       <div class="panel-title"><div><h3>Run something</h3><p>Seed from a folder on disk, then let an agent — or you — execute inside it.</p></div></div>
@@ -11879,11 +11838,11 @@ function dockMount() {
         <button class="btn tiny" data-dock="copy" title="Copy source">Copy</button>
         <button class="btn tiny" data-dock="download" title="Download">⤓</button>
         <button class="btn tiny" data-dock="snapshot" title="Save a PNG snapshot">PNG</button>
-        <button class="btn tiny" data-dock="snap-chat" title="Attach a snapshot to the chat for a vision model to review">📷→chat</button>
+        <button class="btn tiny" data-dock="snap-chat" title="Attach a snapshot to the chat for a vision model to review">${I.camera} to chat</button>
         <button class="btn tiny" data-dock="lane" title="Review this artifact with an Ops lane">Review</button>
-        <button class="btn tiny" data-dock="reload" title="Restart the preview">↻</button>
+        <button class="btn tiny" data-dock="reload" title="Restart the preview">${I.refreshCw}</button>
         <button class="btn tiny" data-dock="full" title="Full screen">⤢</button>
-        <button class="btn tiny" data-dock="close" title="Close">✕</button>
+        <button class="btn tiny" data-dock="close" title="Close">${I.x}</button>
       </div>
     </header>
     <div class="dock-status" data-role="status"></div>
@@ -11982,7 +11941,7 @@ function dockUpdate(force) {
   d.root.hidden = !shown;
   d.root.classList.toggle("full", LIVE.full || (shown && narrow));
   d.pill.hidden = shown || !list.length;
-  if (!d.pill.hidden) d.pill.innerHTML = writing.length ? `<span class="dot busy"></span> Writing ${esc(writing[0].name)}` : `◆ Artifacts · ${list.length}`;
+  if (!d.pill.hidden) d.pill.innerHTML = writing.length ? `<span class="dot busy"></span> Writing ${esc(writing[0].name)}` : `${I.shapes} Artifacts · ${list.length}`;
   if (!shown) return;
   if (e) LIVE.active = e.name;
 
@@ -12006,7 +11965,7 @@ function dockUpdate(force) {
   const lines = content ? content.split("\n").length : 0;
   d.status.innerHTML = `<b>${esc(KIND_LABEL[e.kind] || "Code")}</b> · ${fmtNum(lines)} lines · ${(content.length / 1024).toFixed(1)} KB${e.source ? " · " + esc(String(e.source).replace(/^agent:/, "agent · ")) : ""}${e.status === "writing" ? ` · <span class="writing">writing<span class="typing"><i></i><i></i><i></i></span></span>` : version ? " · v" + version : ""}`;
   d.error.hidden = !LIVE.error;
-  if (LIVE.error) d.error.innerHTML = `<span>⚠ ${esc(LIVE.error)}</span><button class="btn tiny" data-dock="fix" ${RUN.active ? "disabled" : ""}>Ask the swarm to fix it</button>`;
+  if (LIVE.error) d.error.innerHTML = `<span>${I.triangleAlert} ${esc(LIVE.error)}</span><button class="btn tiny" data-dock="fix" ${RUN.active ? "disabled" : ""}>Ask the swarm to fix it</button>`;
 
   const now = Date.now();
   if (view === "code" && (force || now - LIVE.lastCodeAt > 90)) {
@@ -12043,7 +12002,7 @@ function mdWithArtifacts(text, streaming) {
     at = b.to;
     const writing = !b.closed && streaming;
     const lines = b.code.split("\n").length;
-    cards.push(`<button class="art-card ${writing ? "writing" : ""}" data-dock-open="${esc(b.name)}"><span class="art-ico">${b.kind === "html" ? "▣" : b.kind === "react" ? "⚛" : b.kind === "markdown" ? "¶" : b.kind === "mermaid" ? "⧉" : b.kind === "svg" ? "◈" : "{ }"}</span><span class="art-txt"><b>${esc(b.name)}</b><span>${esc(KIND_LABEL[b.kind] || "Code")} · ${lines} lines${writing ? " · writing…" : ""}</span></span><span class="art-go">${PREVIEW_KINDS.has(b.kind) ? "Open ▸" : "View ▸"}</span></button>`);
+    cards.push(`<button class="art-card ${writing ? "writing" : ""}" data-dock-open="${esc(b.name)}"><span class="art-ico">${b.kind === "html" ? I.appWindow : b.kind === "react" ? I.atom : b.kind === "markdown" ? "¶" : b.kind === "mermaid" ? I.gitFork : b.kind === "svg" ? I.waypoints : "{ }"}</span><span class="art-txt"><b>${esc(b.name)}</b><span>${esc(KIND_LABEL[b.kind] || "Code")} · ${lines} lines${writing ? " · writing…" : ""}</span></span><span class="art-go">${PREVIEW_KINDS.has(b.kind) ? "Open " + I.chevronRight : "View " + I.chevronRight}</span></button>`);
   });
   out += text.slice(at);
   let html = md(out);
@@ -12846,7 +12805,7 @@ async function diagnostics() {
   }
   add("CPU cores", navigator.hardwareConcurrency || "?");
   if (navigator.deviceMemory) add("Device memory", navigator.deviceMemory + " GB");
-  add("Speech", ("speechSynthesis" in window ? "read-aloud ✓" : "read-aloud ✗") + " · " + ((window.SpeechRecognition || window.webkitSpeechRecognition) ? "dictation ✓" : "dictation ✗"));
+  add("Speech", ("speechSynthesis" in window ? "read-aloud available" : "read-aloud unavailable") + " · " + ((window.SpeechRecognition || window.webkitSpeechRecognition) ? "dictation available" : "dictation unavailable"));
   add("User agent", navigator.userAgent);
   return out;
 }
@@ -12883,7 +12842,7 @@ function renderToolsView() {
       ${state.mcpScratch ? `<pre class="mono" style="margin-top:10px;white-space:pre-wrap;max-height:320px;overflow:auto">${esc(JSON.stringify(state.mcpScratch, null, 2))}</pre>` : ""}
     </div>
     ${pv ? `<div class="panel"><div class="panel-title"><div><h3>Request preview</h3><p>What a call to <span class="mono">${esc(pv.provider + ":" + pv.model)}</span> sends. Keys are shortened.</p></div><button class="btn small" data-action="req-copy">Copy cURL</button></div><pre class="mono" style="white-space:pre-wrap;max-height:360px;overflow:auto">${esc(pv.curl)}</pre></div>` : ""}
-    ${state.diag ? `<div class="panel"><div class="panel-title"><div><h3>Diagnostics</h3></div><button class="btn small" data-action="diag-copy">Copy</button></div><table class="data"><tbody>${state.diag.map(d => `<tr><td>${esc(d.k)}</td><td class="${d.ok ? "" : "bad-text"}" style="overflow-wrap:anywhere">${d.ok ? "" : "⚠ "}${esc(d.v)}</td></tr>`).join("")}</tbody></table></div>` : ""}
+    ${state.diag ? `<div class="panel"><div class="panel-title"><div><h3>Diagnostics</h3></div><button class="btn small" data-action="diag-copy">Copy</button></div><table class="data"><tbody>${state.diag.map(d => `<tr><td>${esc(d.k)}</td><td class="${d.ok ? "" : "bad-text"}" style="overflow-wrap:anywhere">${d.ok ? "" : I.triangleAlert + " "}${esc(d.v)}</td></tr>`).join("")}</tbody></table></div>` : ""}
   </div>`;
 }
 document.addEventListener("change", async e => {
@@ -13128,7 +13087,7 @@ function md(text) {
     const gid = "cb" + (++_fenceSeq);
     const runnable = /^(js|javascript|py|python)$/i.test(lang || "");
     const rkey = runnable ? codeHash(lang + "\n" + code) : "";
-    fences.push(`<div class="codebox"><div class="msg-meta"><span>${esc(lang || "code")}</span><span class="row" style="gap:6px">${runnable ? `<button class="btn tiny" data-run-code="${rkey}" data-code-id="${gid}" data-lang="${esc(lang)}" title="Run in a sandbox">▶ Run</button>` : ""}<button class="btn tiny" data-copy-code="${gid}">Copy</button></span></div><pre data-code="${gid}"><code>${code}</code></pre>${runnable ? `<div class="run-out" data-run-out="${rkey}" hidden></div>` : ""}</div>`);
+    fences.push(`<div class="codebox"><div class="msg-meta"><span>${esc(lang || "code")}</span><span class="row" style="gap:6px">${runnable ? `<button class="btn tiny" data-run-code="${rkey}" data-code-id="${gid}" data-lang="${esc(lang)}" title="Run in a sandbox">${I.play} Run</button>` : ""}<button class="btn tiny" data-copy-code="${gid}">Copy</button></span></div><pre data-code="${gid}"><code>${code}</code></pre>${runnable ? `<div class="run-out" data-run-out="${rkey}" hidden></div>` : ""}</div>`);
     return ` CODE${i} `;
   });
 
@@ -13172,7 +13131,7 @@ function md(text) {
 
 /* ------------------------------------------------------------ DoD render */
 function dodMark(status) {
-  return { met: "✓", partial: "~", unmet: "✗", pending: "·" }[status] || "·";
+  return { met: I.check, partial: "~", unmet: I.circleX, pending: "·" }[status] || "·";
 }
 function renderDoD(dod, report, compact = false) {
   if (!dod) return "";
@@ -13295,51 +13254,51 @@ function scheduleRender(delay = 90) {
 }
 
 const VIEWS = [
-  { id: "orchestrator", glyph: "◈", label: "Orchestrator", count: () => currentSession().messages.length || null },
-  { id: "chat", glyph: "💬", label: "Chat", count: () => null },
-  { id: "swarm", glyph: "⛬", label: "Swarm map", count: () => currentSwarm()?.agents.length || null },
-  { id: "tasks", glyph: "◉", label: "Tasks", count: () => (currentSwarm()?.agents || []).filter(a => a.status === "running").length || null },
-  { id: "dod", glyph: "✓", label: "Done criteria", count: () => currentSwarm()?.dod?.criteria.length || null },
-  { id: "jev", glyph: "⚡", label: "Jev", count: () => (state.decisions || []).length || null },
-  { id: "arena", glyph: "⚔", label: "Arena", count: () => state.arena?.entries.length || null },
-  { id: "artifacts", glyph: "◇", label: "Artifacts", count: () => state.artifacts.length || null },
-  { id: "router", glyph: "⇢", label: "Router", count: () => (state.decisions || []).filter((d) => d.kind === "route").length || null },
-  { id: "multiplayer", glyph: "👥", label: "Multiplayer", count: () => MP.peers.size || null },
-  { id: "board", glyph: "▥", label: "Board", count: () => (currentSwarm()?.agents || []).filter((a) => a.status === "running").length || null },
-  { id: "automations", glyph: "⚙", label: "Automations", count: () => automations().filter((a) => a.enabled).length || null },
-  { id: "linuxos", glyph: "🐧", label: "Linux OS", count: () => OSUI.wins.size || null },
-  { id: "terminal", glyph: "⌨", label: "Terminal", count: () => computeReady() ? 1 : null },
-  { id: "desktop", glyph: "🖼", label: "Desktop", count: () => DESKTOP.ready ? 1 : null },
-  { id: "browser", glyph: "🧭", label: "Browser", count: () => ABROWSER.running ? 1 : null },
-  { id: "workflows", glyph: "⟴", label: "Workflows", count: () => (state.pipelines || []).length || null },
-  { id: "workspace", glyph: "▣", label: "Files", count: () => state.files.length || null },
-  { id: "ops", glyph: "▦", label: "Ops lanes", count: () => null },
-  { id: "sandbox", glyph: "▢", label: "Sandboxes", count: () => (state.sandboxes || []).length || null },
-  { id: "memory", glyph: "🧠", label: "Memory", count: () => (state.memories || []).length || null },
-  { id: "dreams", glyph: "☾", label: "Dreaming", count: () => (state.memories || []).filter(m => m.kind === "dream").length || null },
-  { id: "activity", glyph: "≡", label: "Audit log", count: () => state.events.length || null },
-  { id: "monitor", glyph: "◎", label: "Telemetry", count: () => null },
-  { id: "trace", glyph: "⧉", label: "Trace", count: () => RUN.spans.length || null },
-  { id: "evals", glyph: "▤", label: "Evals", count: () => (state.evalRuns || []).length || null },
-  { id: "runs", glyph: "↺", label: "History", count: () => state.swarms.length + state.runs.length || null },
-  { id: "tools", glyph: "⚒", label: "Tools & MCP", count: () => mcpServers().length || null },
-  { id: "skills", glyph: "✦", label: "Skills", count: () => (state.skills || []).filter(s => s.enabled).length || null },
-  { id: "library", glyph: "❖", label: "Library", count: () => (state.settings.presets || []).length || null },
-  { id: "bridge", glyph: "⇄", label: "Bridge & CLIs", count: () => (state.bridge.clis || []).filter(c => c.installed).length || null },
-  { id: "providers", glyph: "⬡", label: "Providers", count: () => configuredProviders().length || null },
-  { id: "free", glyph: "∞", label: "Free AI", count: () => freeCandidates().length || null },
-  { id: "studio", glyph: "◧", label: "Themes", count: () => null }
+  { id: "orchestrator", glyph: I.waypoints, label: "Orchestrator", count: () => currentSession().messages.length || null },
+  { id: "chat", glyph: I.messageSquare, label: "Chat", count: () => null },
+  { id: "swarm", glyph: I.network, label: "Swarm map", count: () => currentSwarm()?.agents.length || null },
+  { id: "tasks", glyph: I.listChecks, label: "Tasks", count: () => (currentSwarm()?.agents || []).filter(a => a.status === "running").length || null },
+  { id: "dod", glyph: I.circleCheck, label: "Done criteria", count: () => currentSwarm()?.dod?.criteria.length || null },
+  { id: "jev", glyph: I.zap, label: "Jev", count: () => (state.decisions || []).length || null },
+  { id: "arena", glyph: I.swords, label: "Arena", count: () => state.arena?.entries.length || null },
+  { id: "artifacts", glyph: I.shapes, label: "Artifacts", count: () => state.artifacts.length || null },
+  { id: "router", glyph: I.route, label: "Router", count: () => (state.decisions || []).filter((d) => d.kind === "route").length || null },
+  { id: "multiplayer", glyph: I.users, label: "Multiplayer", count: () => MP.peers.size || null },
+  { id: "board", glyph: I.squareKanban, label: "Board", count: () => (currentSwarm()?.agents || []).filter((a) => a.status === "running").length || null },
+  { id: "automations", glyph: I.workflow, label: "Automations", count: () => automations().filter((a) => a.enabled).length || null },
+  { id: "linuxos", glyph: I.appWindow, label: "Linux OS", count: () => OSUI.wins.size || null },
+  { id: "terminal", glyph: I.squareTerminal, label: "Terminal", count: () => computeReady() ? 1 : null },
+  { id: "desktop", glyph: I.monitor, label: "Desktop", count: () => DESKTOP.ready ? 1 : null },
+  { id: "browser", glyph: I.globe, label: "Browser", count: () => ABROWSER.running ? 1 : null },
+  { id: "workflows", glyph: I.gitFork, label: "Workflows", count: () => (state.pipelines || []).length || null },
+  { id: "workspace", glyph: I.folder, label: "Files", count: () => state.files.length || null },
+  { id: "ops", glyph: I.layoutGrid, label: "Ops lanes", count: () => null },
+  { id: "sandbox", glyph: I.box, label: "Sandboxes", count: () => (state.sandboxes || []).length || null },
+  { id: "memory", glyph: I.brain, label: "Memory", count: () => (state.memories || []).length || null },
+  { id: "dreams", glyph: I.moon, label: "Dreaming", count: () => (state.memories || []).filter(m => m.kind === "dream").length || null },
+  { id: "activity", glyph: I.scrollText, label: "Audit log", count: () => state.events.length || null },
+  { id: "monitor", glyph: I.gauge, label: "Telemetry", count: () => null },
+  { id: "trace", glyph: I.activity, label: "Trace", count: () => RUN.spans.length || null },
+  { id: "evals", glyph: I.flaskConical, label: "Evals", count: () => (state.evalRuns || []).length || null },
+  { id: "runs", glyph: I.history, label: "History", count: () => state.swarms.length + state.runs.length || null },
+  { id: "tools", glyph: I.wrench, label: "Tools & MCP", count: () => mcpServers().length || null },
+  { id: "skills", glyph: I.sparkles, label: "Skills", count: () => (state.skills || []).filter(s => s.enabled).length || null },
+  { id: "library", glyph: I.library, label: "Library", count: () => (state.settings.presets || []).length || null },
+  { id: "bridge", glyph: I.cable, label: "Bridge & CLIs", count: () => (state.bridge.clis || []).filter(c => c.installed).length || null },
+  { id: "providers", glyph: I.plug, label: "Providers", count: () => configuredProviders().length || null },
+  { id: "free", glyph: I.infinity, label: "Free AI", count: () => freeCandidates().length || null },
+  { id: "studio", glyph: I.palette, label: "Themes", count: () => null }
 ];
 /* Seven groups instead of twenty-six tabs. A group's views are sub-tabs in
    the top bar, so everything is one click away and nothing is below the fold. */
 const GROUPS = [
-  { id: "chat", glyph: "💬", label: "Chat", views: ["orchestrator", "chat"], hint: "Talk to the orchestrator" },
-  { id: "swarm", glyph: "⛬", label: "Swarm", views: ["board", "swarm", "multiplayer", "tasks", "dod", "jev", "router", "arena"], hint: "Agents, tasks, done criteria" },
-  { id: "build", glyph: "◇", label: "Build", views: ["artifacts", "linuxos", "terminal", "desktop", "automations", "workflows", "workspace", "ops", "sandbox"], hint: "Artifacts, terminal, desktop, workflows" },
-  { id: "memory", glyph: "🧠", label: "Memory", views: ["memory", "dreams"], hint: "Long-term memory and Dreaming" },
-  { id: "activity", glyph: "≡", label: "Activity", views: ["activity", "monitor", "trace", "evals", "runs"], hint: "Audit log, telemetry, evals" },
-  { id: "tools", glyph: "⚒", label: "Tools", views: ["browser", "tools", "skills", "library", "bridge"], hint: "Browser, MCP, skills, CLIs" },
-  { id: "settings", glyph: "⚙", label: "Settings", views: ["providers", "free", "studio"], hint: "Models, keys, themes" }
+  { id: "chat", glyph: I.messageSquare, label: "Chat", views: ["orchestrator", "chat"], hint: "Talk to the orchestrator" },
+  { id: "swarm", glyph: I.network, label: "Swarm", views: ["board", "swarm", "multiplayer", "tasks", "dod", "jev", "router", "arena"], hint: "Agents, tasks, done criteria" },
+  { id: "build", glyph: I.hammer, label: "Build", views: ["artifacts", "linuxos", "terminal", "desktop", "automations", "workflows", "workspace", "ops", "sandbox"], hint: "Artifacts, terminal, desktop, workflows" },
+  { id: "memory", glyph: I.brain, label: "Memory", views: ["memory", "dreams"], hint: "Long-term memory and Dreaming" },
+  { id: "activity", glyph: I.scrollText, label: "Activity", views: ["activity", "monitor", "trace", "evals", "runs"], hint: "Audit log, telemetry, evals" },
+  { id: "tools", glyph: I.wrench, label: "Tools", views: ["browser", "tools", "skills", "library", "bridge"], hint: "Browser, MCP, skills, CLIs" },
+  { id: "settings", glyph: I.settings, label: "Settings", views: ["providers", "free", "studio"], hint: "Models, keys, themes" }
 ];
 const viewMeta = id => VIEWS.find(v => v.id === id) || VIEWS[0];
 function groupOf(view) { if (view === "models") view = "providers"; return GROUPS.find(g => g.views.includes(view)) || GROUPS[0] }
@@ -13446,7 +13405,7 @@ function render() {
     // finger-down and finger-up turns the tap into a click on the bar itself.
     const navHtml = GROUPS.slice(0, 4).map(x =>
       `<button data-gnav="${x.id}" class="${g.id === x.id ? "active" : ""}"><span class="glyph">${x.glyph}</span><span>${esc(x.label)}</span><span class="badge" hidden></span></button>`).join("")
-      + `<button data-action="side-open" aria-label="All sections"><span class="glyph">☰</span><span>More</span></button>`;
+      + `<button data-action="side-open" aria-label="All sections"><span class="glyph">${I.menu}</span><span>More</span></button>`;
     if (navHtml !== state._navHtml) { state._navHtml = navHtml; $("#mobileNav").innerHTML = navHtml }
   }
 
@@ -13475,7 +13434,7 @@ function afterRender(stickBottom = true) {
   if (state._renameFocus && $("#renameInput")) { $("#renameInput").focus(); $("#renameInput").select(); state._renameFocus = false }
   if (state._editFocus && state.editingMsgId) { const t = $(`[data-edit-msg="${state.editingMsgId}"]`); if (t) { t.focus(); t.setSelectionRange(t.value.length, t.value.length) } state._editFocus = false }
   const m = $("#messages");
-  if (m && stickBottom) m.scrollTop = m.scrollHeight;
+  if (m && stickBottom) m.scrollTop = currentSession()?.messages?.length ? m.scrollHeight : 0;   // an empty chat starts at its heading
   if (state.view === "monitor") setTimeout(() => { drawGraph(); drawEventChart() }, 30);
   if (state.view === "workspace") setTimeout(drawLangChart, 30);
   if (state.view === "swarm") setTimeout(drawSwarmChart, 30);
@@ -13498,17 +13457,17 @@ function renderRail() {
     <div class="side-top">
       <div class="logo" title="${APP} ${APP_VERSION}">SW</div>
       <span class="side-name">${APP}</span>
-      <button class="icon-btn side-toggle" data-action="side-toggle" title="${mode === "collapsed" ? "Expand" : "Minimise"} the menu (${MOD}B)" aria-label="Toggle menu">${mode === "collapsed" ? "»" : "«"}</button>
+      <button class="icon-btn side-toggle" data-action="side-toggle" title="${mode === "collapsed" ? "Expand" : "Minimise"} the menu (${MOD}B)" aria-label="Toggle menu">${mode === "collapsed" ? I.panelLeftOpen : I.panelLeftClose}</button>
     </div>
-    <button class="side-new btn small" data-action="new-session" title="New session"><span>＋</span><span class="side-label">New session</span></button>
+    <button class="side-new btn small" data-action="new-session" title="New session"><span>${I.plus}</span><span class="side-label">New session</span></button>
     <nav class="gnav">${GROUPS.map((x, i) => `<button data-gnav="${x.id}" class="${g.id === x.id ? "active" : ""}" title="${esc(x.label)} — ${esc(x.hint)} (${MOD}${i + 1})">
         <span class="gi">${x.glyph}</span><span class="side-label">${esc(x.label)}</span><span class="badge" hidden></span></button>`).join("")}</nav>
     <div class="side-foot">
       <div class="side-status" title="${esc(st.text)}"><span class="dot ${st.kind}"></span><span class="side-label nowrap">${esc(st.text)}</span></div>
-      <button class="side-link" data-action="cmdk" title="Command palette (${MOD}K)"><span class="gi">⌕</span><span class="side-label">Search · ${MOD}K</span></button>
+      <button class="side-link" data-action="cmdk" title="Command palette (${MOD}K)"><span class="gi">${I.search}</span><span class="side-label">Search · ${MOD}K</span></button>
       <button class="side-link" data-action="shell-keys" title="Keyboard shortcuts (?)"><span class="gi">${I.keyboard}</span><span class="side-label">Shortcuts</span></button>
-      <button class="side-link" data-action="theme-next" title="Next theme (${esc(state.skin.base)})"><span class="gi">◐</span><span class="side-label">Theme: ${esc(state.skin.base)}</span></button>
-      <button class="side-link" data-action="layout-simple" title="Just the chat"><span class="gi">▭</span><span class="side-label">Simple window</span></button>
+      <button class="side-link" data-action="theme-next" title="Next theme (${esc(state.skin.base)})"><span class="gi">${I.contrast}</span><span class="side-label">Theme: ${esc(state.skin.base)}</span></button>
+      <button class="side-link" data-action="layout-simple" title="Just the chat"><span class="gi">${I.panelTop}</span><span class="side-label">Simple window</span></button>
     </div>
   </aside>`;
 }
@@ -13517,7 +13476,7 @@ function renderTopbar(g) {
   const st = runStatus();
   requestAnimationFrame(shellTabIntoView);
   return `<header class="topbar">
-    <button class="icon-btn top-menu" data-action="side-open" aria-label="Menu" title="Menu (${MOD}B)">☰</button>
+    <button class="icon-btn top-menu" data-action="side-open" aria-label="Menu" title="Menu (${MOD}B)">${I.menu}</button>
     <nav class="subtabs" aria-label="${esc(g.label)}">${g.views.map(id => { const v = viewMeta(id), c = v.count(); return `<button data-nav="${id}" data-subtab="${id}" class="${state.view === id ? "active" : ""}"><span class="st-g">${v.glyph}</span>${esc(v.label)}${c != null ? `<span class="count">${fmtNum(c)}</span>` : ""}</button>` }).join("")}</nav>
     <div class="top-right">
       <button class="ticker" id="ticker" data-nav="activity" title="Latest action — open the audit log">${state.events[0] ? tickerHtml(state.events[0]) : `<span class="subtle">No activity yet</span>`}</button>
@@ -13631,9 +13590,9 @@ function renderOrchestrator() {
           ${sw && sw.agents.length
             ? `<div class="grid" style="gap:6px">${sw.agents.slice(-7).reverse().map(a => `
                 <div class="rowitem" style="padding:7px 9px">
-                  <span class="ico">${ROLES[a.role]?.icon || "◆"}</span>
+                  <span class="ico">${ROLES[a.role]?.icon || I.bot}</span>
                   <div class="info"><b class="nowrap">${esc(ROLES[a.role]?.label || a.role)}</b><p class="nowrap">${esc(a.model)}</p></div>
-                  <span class="pill ${a.status === "done" ? "ok" : a.status === "failed" ? "bad" : "info"}">${a.status === "running" ? "…" : a.status}</span>
+                  <span class="pill ${a.status === "done" ? "ok" : a.status === "failed" ? "bad" : "info"}">${esc(a.status)}</span>
                 </div>`).join("")}</div>
                <button class="btn small" style="margin-top:9px;width:100%" data-nav="swarm">Open the map</button>`
             : `<p class="subtle">No agents yet. When the orchestrator calls <span class="mono">spawn_swarm</span>, every model it wakes up appears here live.</p>`}
@@ -13995,7 +13954,7 @@ function renderWorkspace() {
         <input id="fileSearch" placeholder="Filter…" value="${esc(state.fileFilter)}" style="margin-bottom:11px">
         <div class="scroll" style="max-height:460px">
           ${files.map(f => `<div class="rowitem">
-            <span class="ico">${String(f.type || "").startsWith("image") ? "🖼" : "📄"}</span>
+            <span class="ico">${String(f.type || "").startsWith("image") ? I.image : I.fileText}</span>
             <div class="info"><b class="nowrap">${esc(f.path || f.name)}</b><p>${esc(f.language)} · ${bytes(f.size)} · ${esc((f.hash || "").slice(0, 10))}</p></div>
             <button class="btn tiny ${f.selected ? "primary" : ""}" data-pin-file="${f.id}">${f.selected ? "pinned" : "pin"}</button>
             <button class="btn tiny" data-view-file="${f.id}">view</button>
@@ -14014,7 +13973,7 @@ function renderWorkspace() {
           <textarea id="memoryInput" rows="2" placeholder="e.g. Never put provider keys in shared client code."></textarea>
           <div class="row" style="margin-top:9px"><button class="btn small" data-action="add-memory">Remember this</button><button class="btn small danger" data-action="clear-memories">Forget all</button></div>
           <div class="scroll" style="margin-top:11px;max-height:220px">
-            ${state.memories.map(m => `<div class="rowitem"><span class="ico">✦</span><div class="info"><b style="font-weight:500;white-space:normal">${esc(m.text)}</b><p>${esc(m.tag || "general")} · ${fmtTime(m.created)}</p></div><button class="btn tiny danger" data-del-memory="${m.id}">×</button></div>`).join("") || `<div class="empty">No memories yet.</div>`}
+            ${state.memories.map(m => `<div class="rowitem"><span class="ico">${I.sparkles}</span><div class="info"><b style="font-weight:500;white-space:normal">${esc(m.text)}</b><p>${esc(m.tag || "general")} · ${fmtTime(m.created)}</p></div><button class="btn tiny danger" data-del-memory="${m.id}">×</button></div>`).join("") || `<div class="empty">No memories yet.</div>`}
           </div>
         </div>
       </div>
@@ -14047,7 +14006,7 @@ function renderArtifacts() {
         <div class="mini-card"><h4>All artifacts (${state.artifacts.length})</h4>
           <div class="scroll" style="max-height:62dvh">
             ${state.artifacts.map(a => `<div class="rowitem ${a.id === sel?.id ? "" : ""}" style="${a.id === sel?.id ? "border-color:var(--accent)" : ""}">
-              <span class="ico">${isHtmlArtifact(a) ? "🌐" : "◇"}</span>
+              <span class="ico">${isHtmlArtifact(a) ? I.globe : I.shapes}</span>
               <div class="info"><b class="nowrap">${esc(a.name)}</b><p>${esc(a.language)} · v${a.version} · ${fmtTime(a.created)}</p></div>
               <button class="btn tiny" data-open-artifact="${a.id}">open</button>
             </div>`).join("") || `<p class="subtle">Empty.</p>`}
@@ -14160,7 +14119,7 @@ function renderStudio() {
         <label class="check" style="margin-top:14px"><input type="checkbox" data-skin-set="autosave" ${k.autosave ? "checked" : ""}>Save the design automatically</label>
         <hr class="hr">
         <h3 style="font-size:13px;margin:0 0 10px">Preview</h3>
-        <div class="banner ok"><span>✓</span><div><b>Every surface follows these tokens.</b><p class="subtle">Buttons, pills, cards, the Definition of Done card, the swarm map.</p></div></div>
+        <div class="banner ok"><span>${I.circleCheck}</span><div><b>Every surface follows these tokens.</b><p class="subtle">Buttons, pills, cards, the Definition of Done card, the swarm map.</p></div></div>
         <div class="row" style="margin-top:11px"><button class="btn">Default</button><button class="btn primary">Primary</button><button class="btn danger">Danger</button><span class="pill ok">met</span><span class="pill warn">partial</span><span class="pill bad">unmet</span></div>
       </div>
     </div>
@@ -15201,10 +15160,7 @@ async function doAction(action, el) {
       catch (e) { toast("That is not a valid theme JSON.") }
       return;
     }
-    /* [slot:actions:engine] */
-    /* [/slot:actions:engine] */
 
-    /* [slot:actions:runs] */
     case "runs-toggle": { const id = el?.dataset.id; if (runsIsOpen(id)) { RUNS_UI.open.delete(id); if (state.openAgent === id) state.openAgent = null } else RUNS_UI.open.add(id); return render() }
     case "runs-expand": { const sw = currentSwarm(); if (sw) runsFiltered(sw).forEach(a => RUNS_UI.open.add(a.id)); return render() }
     case "runs-collapse": { RUNS_UI.open.clear(); state.openAgent = null; return render() }
@@ -15215,9 +15171,7 @@ async function doAction(action, el) {
     case "runs-continue": return void await runsContinue(el?.dataset.id);
     case "runs-continue-all": { const list = runsUnfinished(currentSwarm()); if (!list.length) return toast("Every agent has finished."); await runsInRun(() => Promise.all(list.map(a => runsContinue(a.id)))); return }
     case "runs-worklog": { const sw = currentSwarm(); if (!sw) return toast("There is no run to export yet."); download(`work-log-${sw.id}.md`, runsWorkLog(sw), "text/markdown"); return toast("Work log saved.") }
-    /* [/slot:actions:runs] */
 
-    /* [slot:actions:board] */
 
     case "board-show": { state.boardMode = el?.dataset.m; boardSave({ mode: state.boardMode }); return render() }
     case "board-chip": { const k = el.dataset.kind, v = el.dataset.v, l = boardPrefs()[k]; boardSave({ [k]: l.includes(v) ? l.filter((x) => x !== v) : [...l, v] }); return render() }
@@ -15233,9 +15187,7 @@ async function doAction(action, el) {
       if (again || state.boardOpen) return boardOpen(id);
       $$(".board-node.sel").forEach((x) => x.classList.remove("sel")); el.classList.add("sel"); return;
     }
-    /* [/slot:actions:board] */
 
-    /* [slot:actions:auto] */
     case "auto-gallery": state.autoGallery = !state.autoGallery; return render();
     case "auto-use": { const au = autoTemplate(el?.dataset.t); automations().push(au); state.autoSel = au.id; state.autoNode = null; state.autoGallery = false; await saveSettings(); toast("Added " + au.name + ". Check its settings, then run it."); return render() }
     case "auto-stop": { const au = autoCurrent(); if (au && AUTO.running.has(au.id)) (AUTO.stop = AUTO.stop || new Set()).add(au.id); return render() }
@@ -15254,9 +15206,7 @@ async function doAction(action, el) {
       pick.onchange = async () => { const f = pick.files?.[0]; if (!f) return; try { const au = autoImport(await f.text()); automations().push(au); state.autoSel = au.id; state.autoNode = null; await saveSettings(); toast("Imported " + au.name + ". It is switched off until you enable it."); render() } catch (e) { toast(String(e.message || e)) } };
       pick.click(); return;
     }
-    /* [/slot:actions:auto] */
 
-    /* [slot:actions:desk] */
     case "deskap-run": return deskPilotRun();
     case "deskap-pause": { const p = deskAP(); p.paused = !p.paused; p.status = p.paused ? "paused" : "running"; return deskPaint() }
     case "deskap-stop": return deskPilotStop();
@@ -15270,21 +15220,15 @@ async function doAction(action, el) {
     case "deskterm-forget": { state.settings.termHistory = []; await saveSettings(); return render() }
     case "deskterm-find": return deskFind(Number(el?.dataset.d) || -1);
     case "deskterm-font": { const n = Math.min(24, Math.max(9, (Number(state.settings.termFont) || 13) + Number(el?.dataset.d))); state.settings.termFont = n; if (TERMUI.term) { TERMUI.term.options.fontSize = n; try { TERMUI.fit.fit() } catch { } } if (TERMUI.basic && TERMUI.el) TERMUI.el.style.fontSize = n + "px"; await saveSettings(); return render() }
-    /* [/slot:actions:desk] */
 
-    /* [slot:actions:route] */
     case "route-sort": { const k = el.dataset.k; ROUTE_UI.dir = ROUTE_UI.sort === k ? -ROUTE_UI.dir : k === "key" || k === "median" || k === "per1k" ? 1 : -1; ROUTE_UI.sort = k; return render() }
     case "route-wake": { delete ROUTE_H.cool[el.dataset.k]; routeSave(); toast("It will be used again from the next call."); return render() }
     case "route-test": return routeTestAll();
     case "route-preview": { const text = ($("#routeTry")?.value || "").trim(); if (!text) return toast("Type a task first."); state.routeTry = { text }; ROUTE_UI.preview = await routePreview(text); return render() }
-    /* [/slot:actions:route] */
 
-    /* [slot:actions:shell] */
     case "shell-keys": return shellKeysOpen();
     case "shell-keys-close": return shellKeysClose();
-    /* [/slot:actions:shell] */
 
-    /* [slot:actions:chat] */
     case "chat-unattach": state.pendingAttachments.splice(Number(el.dataset.i), 1); return render();
     case "chat-qdel": { const q = CHATX.queue.find(x => x.id === el.dataset.q); if (!q) return; CHATX.queue.splice(CHATX.queue.indexOf(q), 1); const ta = $("#chatInput"); state.draft = [q.text, ta?.value].filter(Boolean).join("\n"); if (ta) ta.value = state.draft; state.pendingAttachments.push(...q.attachments); render(); $("#chatInput")?.focus(); return }
     case "chat-qsend": { const q = CHATX.queue.find(x => x.id === el.dataset.q); if (q) { q.force = true; chatTick() } return }
@@ -15295,9 +15239,7 @@ async function doAction(action, el) {
     case "chat-copy-all": return copyText(chatMarkdown(currentSession()));
     case "chat-more": { const id = el.dataset.msg; CHATX.expanded.has(id) ? CHATX.expanded.delete(id) : CHATX.expanded.add(id); return render() }
     case "chat-at": { const ta = $("#chatInput"); if (!ta) return; ta.focus(); const i = ta.selectionStart, pre = ta.value.slice(0, i), add = (pre && !/\s$/.test(pre) ? " " : "") + "@"; ta.value = pre + add + ta.value.slice(i); ta.setSelectionRange(i + add.length, i + add.length); ta.dispatchEvent(new Event("input", { bubbles: true })); return }
-    /* [/slot:actions:chat] */
 
-    /* [slot:actions:insight] */
         case "insight-range": { insightUi().range = el.dataset.range; return render() }
     case "insight-fold": { const u = insightUi(); u.shut[el.dataset.id] = !u.shut[el.dataset.id]; return render() }
     case "insight-span": { const u = insightUi(); u.sel = u.sel === el.dataset.id ? "" : el.dataset.id; return render() }
@@ -15313,7 +15255,6 @@ async function doAction(action, el) {
     case "insight-mem-dupes": { const u = insightUi(); u.dupes = u.dupes ? null : {}; return render() }
     case "insight-mem-skip": { (insightUi().dupes ||= {})[el.dataset.id] = 1; return render() }
     case "insight-mem-merge": { const k = state.memories.find(x => x.id === el.dataset.id), d = state.memories.find(x => x.id === el.dataset.drop); if (k && d) { insightMerge(k, d); await DB.put("memories", k); await DB.del("memories", d.id); toast("Merged. The other wording is kept in this memory's history.") } return render() }
-/* [/slot:actions:insight] */
 
     default: console.warn("Unhandled action:", action);
   }
@@ -15788,21 +15729,21 @@ function selfTest() {
     return sc.edges.some((e) => e.from === "a1" && e.to === "a2" && e.kind === "handoff") ? true : "handoff edge missing";
   });
 
-  const pass = results.filter(r => r.pass).length;
-  const fail = results.length - pass;
-  const html = `<div class="grid">
-    ${hero("Self-test", `${pass} of ${results.length} checks passed${fail ? ` · <b style="color:var(--danger)">${fail} failed</b>` : " · everything green"}.`,
-      `<button class="btn" data-action="self-test">Run again</button><button class="btn" data-nav="orchestrator">Back to the chat</button>`)}
-    <div class="panel"><table class="data"><thead><tr><th>Check</th><th>Result</th><th>Detail</th></tr></thead><tbody>
-      ${results.map(r => `<tr><td>${esc(r.name)}</td><td><span class="pill ${r.pass ? "ok" : "bad"}">${r.pass ? "pass" : "FAIL"}</span></td><td class="subtle">${esc(r.detail)}</td></tr>`).join("")}
-    </tbody></table></div>
-  </div>`;
-  document.documentElement.dataset.side = sideMode();
-  $("#app").innerHTML = `<div class="shell">${renderRail()}<div class="main">${renderTopbar(groupOf(state.view))}<div class="stage">${html}</div></div></div>`;
-  toast(fail ? `${fail} check${fail === 1 ? "" : "s"} failed.` : "All checks passed.");
-  logEvent("test", "Self-test", { level: fail ? "error" : "info", pass, fail });
-
-  /* [slot:selftest:engine] */
+  check("No emojis or leaked icon markup in any view", () => {
+    const keep = state.view, bad = [], E = /\p{Extended_Pictographic}|[\u2300-\u2317\u2319-\u2322\u23CF-\u23FF\u25A0-\u25FF\u2600-\u27BF\u2B00-\u2BFF]/u;
+    const box = document.createElement("template");
+    // Look at the app's own words, not at what you or a model wrote.
+    const own = new Set(["orchestrator", "chat", "swarm", "tasks", "board", "artifacts", "activity", "memory", "runs", "workspace", "trace", "dod", "arena", "jev", "dreams", "workflows"]);
+    try {
+      for (const v of VIEWS) {
+        state.view = v.id; box.innerHTML = renderView(); const text = box.content.textContent;
+        if (/<svg|viewBox=/.test(text)) bad.push(v.id + " shows icon markup as text");
+        for (const el of box.content.querySelectorAll("[title],[aria-label],[placeholder]")) for (const a of ["title", "aria-label", "placeholder"]) if (/<svg/.test(el.getAttribute(a) || "")) bad.push(v.id + " has icon markup in " + a);
+        const m = !own.has(v.id) && text.replace(/[\u00A9\u00AE\u2122]/g, "").match(E); if (m) bad.push(v.id + " shows " + m[0]);
+      }
+    } finally { state.view = keep }
+    return bad.length ? [...new Set(bad)].join("; ") : true;
+  });
   check("Swarm dependencies: order, cycles and unknown names", () => {
     const p = enginePlan([{ name: "write", depends_on: ["Research", "data"] }, { name: "research" }, { name: "data" }]);
     if (!p.ok || p.wave.join() !== "1,0,0" || p.order[2] !== 0) return "wrong order: " + JSON.stringify(p);
@@ -15834,9 +15775,7 @@ function selfTest() {
     const lim = n([R(70), R(60), R(65)], 2);
     return lim.reason === "round_limit" && lim.best === 0 && n([R(70), R(60), R(65)], 5).reason === "no_progress" && n([{ ok: false }], 3).reason === "critic_unavailable" && !engineReview('{"pass":true,"score":60,"issues":[]}', 75).pass ? true : JSON.stringify(lim);
   });
-  /* [/slot:selftest:engine] */
 
-  /* [slot:selftest:runs] */
   check("Runs: timeline places bars and links a continued agent", () => {
     const t = m => new Date(1e12 + m * 1000).toISOString();
     const g = runsSpans({ agents: [{ id: "a", role: "coder", status: "failed", started: t(0), finished: t(50) }, { id: "b", role: "coder", status: "running", started: t(50), resumeOf: "a" }] }, 1e12 + 100000);
@@ -15854,9 +15793,7 @@ function selfTest() {
     const miss = ["OBJ1", "- [x] CRIT1", "TASK1", "OUT1", "````", "ERR1", "FIND1", "m1 to m2", "WHY1", "Pick up here"].filter(x => !md.includes(x));
     return miss.length ? "missing " + miss.join(", ") : true;
   });
-  /* [/slot:selftest:runs] */
 
-  /* [slot:selftest:board] */
 
   check("board: search and chips filter agents", () => {
     const keep = state.boardPrefs; try {
@@ -15880,9 +15817,7 @@ function selfTest() {
     return sc.edges.filter((e) => e.live).length === 1 ? true : "only edges into running agents should animate";
   });
   check("board: card text is escaped", () => boardCard({ id: "x", role: "coder", status: "done", model: "m", task: "<img src=x onerror=alert(1)>" }).includes("<img") ? "raw HTML in a card" : true);
-  /* [/slot:selftest:board] */
 
-  /* [slot:selftest:auto] */
   check("Every automation in the gallery is a valid graph", () => {
     for (const [k] of AUTO_GALLERY) { const au = autoTemplate(k), p = autoValidate(au); if (au.nodes.length < 3) return k + " fell back to the blank template"; if (p.length) return k + ": " + p[0].text }
     return Object.values(AUTO_NODE_TYPES).every((t) => /<svg/.test(t.icon)) ? true : "a node type has no icon";
@@ -15912,18 +15847,14 @@ function selfTest() {
     if (au.enabled || autoValidate(au).length) return "the import is not a valid, switched-off automation";
     return au.importNotes.some((x) => /^Chat \(slack\)/.test(x)) ? true : "the Slack node was not listed";
   });
-  /* [/slot:selftest:auto] */
 
-  /* [slot:selftest:desk] */
   check("desk: snapping a window left, then restoring, brings back its size", () => { const a = document.createElement("div"); const w = document.createElement("div"); w.style.cssText = "left:40px;top:30px;width:300px;height:200px"; a.appendChild(w); const r = { app: "_t", win: w }; deskSnap(r, "left"); const half = w.style.width; deskSnap(r, ""); return half === "50%" && w.style.width === "300px" && w.style.left === "40px" ? true : half + " / " + w.style.cssText });
   check("desk: tiling fills the area without gaps", () => { const g = deskGrid(5); const area = g.reduce((n, c) => n + c.w * c.h, 0); return g.length === 5 && Math.abs(area - 10000) < 1 ? true : "covers " + area });
   check("desk: autopilot refuses the screen for a model known to be blind", () => deskBlocked("desktop", false) && !deskBlocked("browser", false) && !deskBlocked("desktop", true) && !deskBlocked("desktop", null) ? true : "wrong vision rule");
   check("desk: autopilot keeps only the newest two screenshots", () => { const m = [1, 2, 3].map((i) => deskImg("s" + i, "data:x" + i)); deskTrim(m); const n = m.filter((x) => Array.isArray(x.content)).length; return n === 2 && typeof m[0].content === "string" ? true : n + " kept" });
   check("desk: terminal history finds by any word order and never keeps secrets", () => { let h = deskHistAdd([], "git push origin main"); h = deskHistAdd(h, "npm test"); h = deskHistAdd(h, "export API_KEY=abc"); h = deskHistAdd(h, "npm test"); return h.length === 2 && deskHistFind(h, "main git")[0] === "git push origin main" ? true : JSON.stringify(h) });
   check("desk: a connected terminal shows its command box and one-click reconnect", () => { const k = COMPUTE.kind, st = COMPUTE.status, c = TERMUI.conn, l = TERMUI.lastKind, h0 = TERMUI.had; try { COMPUTE.kind = "remote"; COMPUTE.status = "ready"; TERMUI.conn = null; TERMUI.had = true; const h = renderTerminal(); COMPUTE.status = "idle"; COMPUTE.kind = null; const lost = renderTerminal(); return /id="deskCmd"/.test(h) && /Shell ended/.test(h) && /data-action="term-open"[^>]*>.*Reconnect/.test(h) && /Disconnected from Remote host/.test(lost) ? true : "missing controls" } finally { COMPUTE.kind = k; COMPUTE.status = st; TERMUI.conn = c; TERMUI.lastKind = l; TERMUI.had = h0 } });
-  /* [/slot:selftest:desk] */
 
-  /* [slot:selftest:route] */
   check("Router: a rate limit rests the model for as long as the provider asked, then frees it", () => {
     const h = routeHealthNew(), e = new Error("Groq 429: Please try again in 1m30s");
     routeHealthAdd(h, { pid: "groq", model: "a", ok: false, kind: routeErrorKind(e), retryMs: routeRetryMs(e, 1000) }, 1000);
@@ -15950,9 +15881,7 @@ function selfTest() {
     const keep = ROUTE_H.cool; ROUTE_H.cool = { "groq:zz-small": { until: Date.now() + 6e4, kind: "rate" } };
     try { const t = routeSkipResting([{ label: "a", ref: "groq:zz-small" }, { label: "b", ref: "groq:zz-big" }]); return t[0].ref === "groq:zz-big" && t[0].insteadOf === "groq:zz-small" ? true : JSON.stringify(t) } finally { ROUTE_H.cool = keep }
   });
-  /* [/slot:selftest:route] */
 
-  /* [slot:selftest:shell] */
   check("Palette search is fuzzy and marks what matched", () => {
     const f = shellFuzzy("swmp", "Swarm map"), none = shellFuzzy("zzq", "Swarm map"), html = shellMark("Swarm map", shellFuzzy("map", "Swarm map").hits);
     return f && !none && html === "Swarm <mark>map</mark>" ? true : JSON.stringify([f, none, html]);
@@ -15975,9 +15904,7 @@ function selfTest() {
     const bad = THEMES.filter((t) => { const k = { ...defaultSkin(), ...themeSkin(t) }, on = shellOnAccent(k.accent, k.accent2); return shellContrast(shellReadable(k.muted, k.bg, k.text), k.bg) < 4.5 || Math.min(shellContrast(on, k.accent), shellContrast(on, k.accent2)) < 3 });
     return bad.length ? "hard to read: " + bad.join(", ") : true;
   });
-  /* [/slot:selftest:shell] */
 
-  /* [slot:selftest:chat] */
   check("Chat: @ names a role and attaches a file's contents", () => {
     const f = { id: "chatTestFile", name: "auth notes.ts", path: "auth notes.ts", size: 9, text: "SECRET_X=1" };
     state.files.unshift(f);
@@ -15991,9 +15918,7 @@ function selfTest() {
     const r = chatFollowUps({ content: "## Plan\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n```js title=\"x.js\"\n1\n```" });
     return r.length === 3 && r[0].includes("x.js") && r[2].includes("Plan") ? true : "got " + JSON.stringify(r);
   });
-  /* [/slot:selftest:chat] */
 
-  /* [slot:selftest:insight] */
     check("telemetry counts only real events in range", () => {
     const keep = state.events, now = Date.now(), at = m => new Date(now - m * 60000).toISOString();
     try {
@@ -16013,8 +15938,20 @@ function selfTest() {
   check("memory merge keeps one entry and its history", () => {
     const keep = state.memories; try { const a = { id: "x1", text: "Prefers TypeScript strict mode always", uses: 1 }, b = { id: "x2", text: "Always prefers TypeScript strict mode", uses: 2, pinned: true }; state.memories = [a, b]; const n = insightDupePairs(state.memories).length; insightMerge(a, b); return n === 1 && state.memories.length === 1 && a.uses === 3 && a.pinned && a.revisions[0].text === b.text ? true : "pairs " + n + ", left " + state.memories.length } finally { state.memories = keep }
   });
-/* [/slot:selftest:insight] */
 
+  const pass = results.filter(r => r.pass).length;
+  const fail = results.length - pass;
+  const html = `<div class="grid">
+    ${hero("Self-test", `${pass} of ${results.length} checks passed${fail ? ` · <b style="color:var(--danger)">${fail} failed</b>` : " · everything green"}.`,
+      `<button class="btn" data-action="self-test">Run again</button><button class="btn" data-nav="orchestrator">Back to the chat</button>`)}
+    <div class="panel"><table class="data"><thead><tr><th>Check</th><th>Result</th><th>Detail</th></tr></thead><tbody>
+      ${results.map(r => `<tr><td>${esc(r.name)}</td><td><span class="pill ${r.pass ? "ok" : "bad"}">${r.pass ? "pass" : "FAIL"}</span></td><td class="subtle">${esc(r.detail)}</td></tr>`).join("")}
+    </tbody></table></div>
+  </div>`;
+  document.documentElement.dataset.side = sideMode();
+  $("#app").innerHTML = `<div class="shell">${renderRail()}<div class="main">${renderTopbar(groupOf(state.view))}<div class="stage">${html}</div></div></div>`;
+  toast(fail ? `${fail} check${fail === 1 ? "" : "s"} failed.` : "All checks passed.");
+  logEvent("test", "Self-test", { level: fail ? "error" : "info", pass, fail });
   return { pass, fail, results };
 }
 
@@ -16134,7 +16071,6 @@ async function boot() {
   console.log(`%c${APP} ${APP_VERSION}`, "font-weight:700", "— orchestrator + swarm harness ready.");
 }
 
-/* [slot:js:engine] */
 /* Swarm engine: dependencies, best-of-N, critic loop and per-agent limits.
    Everything that decides something is a pure function; the async parts only run it. */
 function engineLimitProps() {
@@ -16402,10 +16338,8 @@ async function engineRefine(args, swarm) {
     rounds: drafts.map((d, i) => ({ draft: i + 1, model: d.model, score: reviews[i]?.score, passed: !!reviews[i]?.pass, issues: reviews[i]?.issues, stopped_early: d.limitHit ? "Stopped at " + d.limitHit.text : undefined }))
   };
 }
-/* [/slot:js:engine] */
 
 
-/* [slot:js:runs] */
 /* ------------------------------------------------ runs: watch, steer, keep */
 var RUNS_LABEL = { running: "working", done: "done", failed: "failed", interrupted: "interrupted", stopped: "stopped" };
 var RUNS_TONE = { running: "info", done: "ok", failed: "bad", interrupted: "warn", stopped: "warn" };
@@ -16575,10 +16509,6 @@ function runsWorkLog(sw) {
   return L.join("\n") + "\n";
 }
 document.addEventListener("change", e => { const id = e.target?.dataset?.runsModel; if (id) { if (e.target.value) RUNS_UI.model[id] = e.target.value; else delete RUNS_UI.model[id] } });
-/* [/slot:js:runs] */
-
-
-/* [slot:js:board] */
 
 /* ---- Board view: prefs, filters, cards, graph camera, table, drawer ---- */
 function boardPrefs() {
@@ -16770,10 +16700,8 @@ if (typeof document !== "undefined") {
     }
   }, 1000);
 }
-/* [/slot:js:board] */
 
 
-/* [slot:js:auto] */
 function autoLine(x) {
   const c = x.cfg || {};
   return x.type === "swarm" ? c.objective : x.type === "set" ? ({ template: "text", json: "JSON path", regex: "match", first: "first lines" }[c.op] || c.op) + ": " + c.value : x.type === "loop" ? (c.split === "times" ? "repeat " + c.max + " times" : "each " + (c.split === "json" ? "list item" : "line") + ", up to " + c.max) : x.type === "merge" ? ({ join: "join all inputs", json: "JSON list of inputs", first: "first with text" }[c.mode] || c.mode) : x.type === "wait" ? c.seconds + " s" : x.type === "notify" ? c.message : c.kind ? c.kind + ": " + c.name : "cannot run here";
@@ -17043,10 +16971,8 @@ function autoImport(text) {
   const au = { id: uid("auto"), enabled: false, runs: [], memo: {}, name: String(r.name || "Imported automation").slice(0, 80), importNotes: r.notes, nodes: r.nodes.slice(0, 100).map((x, i) => ({ id: String(x.id || "n" + (i + 1)).replace(/[^a-zA-Z0-9_]/g, "_"), type: String(x.type || ""), x: Math.max(0, Number(x.x) || 40 + i * 260), y: Math.max(0, Number(x.y) || 120), cfg: { ...(Object.prototype.hasOwnProperty.call(AUTO_NODE_TYPES, x.type) ? AUTO_NODE_TYPES[x.type].cfg : {}), ...(x.cfg && typeof x.cfg === "object" ? x.cfg : {}) } })), edges: r.edges.filter((e) => e && e.from && e.to).map((e) => ({ from: String(e.from).replace(/[^a-zA-Z0-9_]/g, "_"), to: String(e.to).replace(/[^a-zA-Z0-9_]/g, "_"), ...(e.branch ? { branch: String(e.branch).replace(/[^a-z]/g, "") } : {}) })) };
   return au;
 }
-/* [/slot:js:auto] */
 
 
-/* [slot:js:desk] */
 /* ---- window manager: snap, tile, minimise, a taskbar and remembered places ---- */
 function deskKind(k) { return { local: I.monitor, cloud: I.cloud, linux: I.cpu, remote: I.globe }[k] || I.server }
 function deskWinButtons() { return [["min", "Minimise", I.minus], ["left", "Snap to the left half", I.panelLeft], ["right", "Snap to the right half", I.panelRight], ["max", "Maximise or restore", I.maximize2]].map(([k, t, i]) => `<button class="desk-wb" data-desk-wm="${k}" title="${t}" aria-label="${t}">${i}</button>`).join("") }
@@ -17253,10 +17179,8 @@ document.addEventListener("keydown", (e) => {
   if (e.key === "Enter") { e.preventDefault(); return k === "cmd" ? deskCmdRun() : deskFind(e.shiftKey ? 1 : -1) }
   if (k === "cmd" && /^Arrow(Up|Down)$/.test(e.key)) { const h = state.settings.termHistory || []; if (!h.length) return; e.preventDefault(); TERMUI.at = Math.min(h.length - 1, Math.max(-1, (TERMUI.at ?? -1) + (e.key === "ArrowUp" ? 1 : -1))); e.target.value = TERMUI.cmd = h[TERMUI.at] || "" }
 });
-/* [/slot:js:desk] */
 
 
-/* [slot:js:route] */
 /* Provider health, cooldowns, budget guard, route preview, scoreboard, model test.
    The rules are pure functions that take the time as an argument. */
 const ROUTE_STORE = "swarm_route_health", ROUTE_WINDOW = 864e5, ROUTE_MAX = 600;
@@ -17451,10 +17375,6 @@ function routeHealthStrip() {
   return `<div class="panel"><div class="panel-title"><div><h3>Provider health</h3><p>${rest.length ? "These are resting after errors. Other models are used until then." : "Nothing is resting. Every ready provider can be used."}</p></div><button class="btn small" data-nav="router">Open scoreboard</button></div>
     ${rest.map(([k, c]) => `<div class="rowitem route-rest"><span class="pill warn">resting ${esc(routeLeft(c.until - now))}</span><div><b class="mono route-model">${esc(k)}</b><div class="subtle">${esc(ROUTE_ERRORS[c.kind] || ROUTE_ERRORS.other)}</div></div><button class="btn tiny" data-action="route-wake" data-k="${esc(k)}">${I.refreshCw} Try again now</button></div>`).join("")}</div>`;
 }
-/* [/slot:js:route] */
-
-
-/* [slot:js:shell] */
 
 /* ------------------------------------------------------- shell: shared state */
 function shellUi() { return shellUi.s || (shellUi.s = { toasts: [], commands: null, back: "", chord: 0, keysBack: "" }) }
@@ -17516,9 +17436,6 @@ function shellToastDrop(t) {
 /* ---------------------------------------- shell: empty states and skeletons */
 function shellEmpty(icon, title, text = "", actionsHtml = "") {
   return `<div class="empty shell-empty"><span class="shell-empty-ico">${I[icon] || I.info}</span><b>${esc(title)}</b>${text ? `<p>${esc(text)}</p>` : ""}${actionsHtml ? `<div class="shell-empty-actions">${actionsHtml}</div>` : ""}</div>`;
-}
-function shellSkeleton(rows = 3, label = "Loading") {
-  return `<div class="shell-skel" role="status" aria-label="${esc(label)}">${Array.from({ length: Math.max(1, rows) }, (_, i) => `<span style="width:${[92, 78, 85, 64][i % 4]}%"></span>`).join("")}</div>`;
 }
 
 /* ---------------------------------------------------- shell: command palette */
@@ -17670,10 +17587,8 @@ function shellTabIntoView() {
   const l = on.offsetLeft - nav.offsetLeft, r = l + on.offsetWidth;
   if (l < nav.scrollLeft) nav.scrollLeft = Math.max(0, l - 16); else if (r > nav.scrollLeft + nav.clientWidth) nav.scrollLeft = r - nav.clientWidth + 16;
 }
-/* [/slot:js:shell] */
 
 
-/* [slot:js:chat] */
 const CHATX = { sid: null, drafts: {}, queue: [], expanded: new Set(), find: { open: false, q: "", i: 0, n: 0 }, at: { el: null, items: [], sel: 0, start: 0 }, top: null, seen: 0, userAt: 0, hook: 0, timer: 0 };
 try { CHATX.drafts = JSON.parse(localStorage.getItem("swarm_chat_drafts") || "{}") || {} } catch {}
 function chatSplit(c) { const t = String(c || ""), i = t.indexOf("\n\n<swarm-context>"); return i < 0 ? { text: t, ctx: "" } : { text: t.slice(0, i), ctx: t.slice(i) } }
@@ -17874,10 +17789,8 @@ const chatDropZone = e => [...(e.dataTransfer?.types || [])].includes("Files") ?
 document.addEventListener("dragover", e => { const z = chatDropZone(e); if (z) { e.preventDefault(); z.classList.add("chat-drop") } });
 document.addEventListener("dragleave", e => { const z = e.target?.closest?.(".chat-drop"); if (z && !z.contains(e.relatedTarget)) z.classList.remove("chat-drop") });
 document.addEventListener("drop", e => { const z = chatDropZone(e); if (z) { e.preventDefault(); z.classList.remove("chat-drop"); attachToChat(e.dataTransfer.files) } });
-/* [/slot:js:chat] */
 
 
-/* [slot:js:insight] */
 /* Telemetry, trace, history and memory tools. UI state lives on state.insight. */
 function insightUi() { return state.insight || (state.insight = { range: "7d", shut: {}, zoom: "", sel: "", errs: false, tq: "", cmp: [], hq: "", hsort: "new", edit: "", dupes: null, group: false }) }
 const INSIGHT_RANGES = { "1h": ["Last hour", 36e5], "24h": ["Last 24 hours", 864e5], "7d": ["Last 7 days", 6048e5], "30d": ["Last 30 days", 2592e6], all: ["All time", 0] };
@@ -17996,7 +17909,7 @@ function insightHistory() {
 }
 /* Memory: edit in place, confirmed merges, import. */
 function insightMemRow(m) {
-  if (insightUi().edit !== m.id) return memoryRow(m).replace(/(<span class="ico"[^>]*>)[^<]*/, (x, tag) => tag + (I[{ preference: "heart", lesson: "graduationCap", dream: "moon" }[m.kind]] || I.brain)).replace(/✕<\/button>/, I.trash2 + " Forget</button>").replace('<div class="row" style="gap:4px;flex:none">', `<div class="row" style="gap:4px;flex:none"><button class="btn tiny" data-action="insight-mem-edit" data-id="${m.id}">${I.pencil} Edit</button>`);
+  if (insightUi().edit !== m.id) return memoryRow(m).replace(/(<span class="ico"[^>]*>)(?:<svg.*?<\/svg>|[^<]*)/s, (x, tag) => tag + (I[{ preference: "heart", lesson: "graduationCap", dream: "moon" }[m.kind]] || I.brain)).replace(I.x + "</button>", I.trash2 + " Forget</button>").replace('<div class="row" style="gap:4px;flex:none">', `<div class="row" style="gap:4px;flex:none"><button class="btn tiny" data-action="insight-mem-edit" data-id="${m.id}">${I.pencil} Edit</button>`);
   return `<div class="rowitem" data-mem="${m.id}" style="display:block"><textarea id="insightMemText" rows="3" maxlength="600" aria-label="Memory text">${esc(m.text)}</textarea><div class="row" style="margin-top:7px"><button class="btn tiny primary" data-action="insight-mem-save" data-id="${m.id}">Save</button><button class="btn tiny" data-action="insight-mem-edit" data-id="">Cancel</button></div></div>`;
 }
 function insightDupePairs(list, min = .5) {
@@ -18037,7 +17950,6 @@ document.addEventListener("change", e => {
   if (t?.dataset?.insightCmp) { const id = t.dataset.insightCmp; u.cmp = t.checked ? [...u.cmp.filter(x => x !== id), id].slice(-2) : u.cmp.filter(x => x !== id); render() }
   if (t?.id === "insightMemFile" && t.files[0]) insightImport(t.files[0]);
 });
-/* [/slot:js:insight] */
 
 
 if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot);
@@ -18063,41 +17975,23 @@ window.SWARM = {
   renderSimple, renderJev, I, ICONS
 };
 Object.assign(window.SWARM, {
-  /* [slot:exports:engine] */
   enginePlan, engineStep, engineRunGraph, engineLimits, engineLimitHit, engineCandidates, engineRanking, engineNextRound, engineBestOf, engineRefine,
-  /* [/slot:exports:engine] */
 
-  /* [slot:exports:runs] */
   runsStop, runsRetry, runsContinue, runsWorkLog, runsSpans, runsUnfinished,
-  /* [/slot:exports:runs] */
 
-  /* [slot:exports:board] */
   boardPrefs, boardMatch, boardFit, boardOpen, boardClose, boardMove, renderBoardView,
-  /* [/slot:exports:board] */
 
-  /* [slot:exports:auto] */
   autoValidate, autoPath, autoImport, autoExport, autoItems, AUTO, AUTO_GALLERY,
-  /* [/slot:exports:auto] */
 
-  /* [slot:exports:desk] */
   deskAP, deskPilotRun, deskPilotStop, osOpen, OSUI, deskSnap, deskTile, deskCycle,
-  /* [/slot:exports:desk] */
 
-  /* [slot:exports:route] */
   ROUTE_H, ROUTE_UI, routeHealthNew, routeHealthAdd, routeCooling, routeStats, routeBudget, routeErrorKind, routeRetryMs, routeResting, routeBudgetNow, budgetExceeded, routePreview, routeRows, routeTestAll, routeTestRefs, routeSkipResting,
-  /* [/slot:exports:route] */
 
-  /* [slot:exports:shell] */
-  toast, shellToast, shellEmpty, shellSkeleton, shellFuzzy, shellRank, shellKeysOpen, shellKeysClose, openCmdk, closeCmdk, shellTyping,
+  toast, shellToast, shellEmpty, shellFuzzy, shellRank, shellKeysOpen, shellKeysClose, openCmdk, closeCmdk, shellTyping,
   shellContrast, shellReadable, shellOnAccent, shellApplySkin: applySkin, shellThemeSkin: themeSkin,
-  /* [/slot:exports:shell] */
 
-  /* [slot:exports:chat] */
   CHATX, chatContext, chatMentions, chatCandidates, chatSplit, chatFollowUps, chatFindRun, chatEnqueue, chatTick,
-  /* [/slot:exports:chat] */
 
-  /* [slot:exports:insight] */
-  /* [/slot:exports:insight] */
 });
 
 })();

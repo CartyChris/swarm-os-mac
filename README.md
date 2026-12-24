@@ -6,6 +6,18 @@ SWARM OS is an agentic super harness. You talk to one orchestrator model, and it
 - **On the web, from any phone or laptop.** Deploy it to Vercel. It installs to the home screen and includes an optional cloud bridge.
 - **As a single HTML file in a browser**, next to the standalone bridge script.
 
+## Newest: steering, timelines and a calmer interface
+
+- **Swarm engine.** Agents can depend on each other (`depends_on`), `best_of` runs one task on several models and lets a judge pick or merge, `refine` loops a critic, and any agent can have a time, token or cost limit. Partial work is always kept.
+- **Steering.** Stop, retry or continue a single agent on another model. A timeline shows every agent, and **Work log** exports the whole run as one Markdown file.
+- **Board.** Kanban with search and filters, a node graph with zoom and a minimap, and a sortable table.
+- **Automations.** Swarm, Transform, Loop, Merge, Wait and Notify nodes, retries per node, nine templates, run history, re-run from a node, and JSON or n8n import. Imports arrive switched off.
+- **Autopilot (Linux OS).** Describe a task and a model drives the desktop or the agent browser, with a step log, a step limit, Pause and Stop. The desktop needs a model that can see images.
+- **Routing.** Failing providers rest and are skipped, with run and daily spending limits, a route preview, a model scoreboard and **Test my models**.
+- **Chat.** Type `@` for a role, model, file or artifact; queue messages during a run; find in chat; a draft per chat. Naming a role or model with `@` asks the orchestrator to use it; it is not enforced.
+- **Insight.** Telemetry charts, a trace waterfall, run comparison, and memory editing with confirmed merges.
+- **Interface.** Press `?` for shortcuts and Ctrl/Cmd-K for the command palette. Every icon comes from one set ([Lucide](https://lucide.dev)); a test keeps emojis out.
+
 ## The interface
 
 Seven sections instead of twenty-six tabs: **Chat, Swarm, Build, Memory, Activity, Tools, Settings**. Each section's views are tabs in the top bar, so everything is one click away and the main actions sit in a one-line header above the fold. In the chat views the composer stays on screen; only the messages scroll.

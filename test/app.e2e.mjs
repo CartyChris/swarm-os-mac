@@ -455,6 +455,19 @@ test("a model preset sends its instructions to its base model", async (t) => {
   assert.equal(seen[0].temperature, 0.1);
 });
 
+test("stopping one agent's call does not retry, fall back or count against the provider", async () => {
+  const r = await page.evaluate(async () => {
+    const real = window.fetch; let calls = 0;
+    window.fetch = (url, init) => { calls++; return new Promise((_, no) => { const f = () => no(new DOMException("Aborted", "AbortError")); if (init?.signal?.aborted) f(); else init?.signal?.addEventListener("abort", f, { once: true }); }); };
+    const ctl = new AbortController(), noted = () => SWARM.ROUTE_H.calls.length, before = noted();
+    setTimeout(() => ctl.abort(), 80);
+    try { await SWARM.callModel([{ role: "user", content: "stop test" }], { ref: SWARM.state.settings.orchestratorModel, signal: ctl.signal }); return { error: "it answered" }; }
+    catch (e) { return { error: e.message, calls, noted: noted() - before }; }
+    finally { window.fetch = real; }
+  });
+  assert.deepEqual(r, { error: "Stopped by user", calls: 1, noted: 0 });
+});
+
 test("follow-up suggestions appear under the latest reply and send on click", async (t) => {
   if (skip) return t.skip(skip);
   await page.evaluate(() => { SWARM.state.settings.followUps = true; });
@@ -1389,7 +1402,7 @@ test("board, automations and the Linux OS desktop: Kanban lanes, node graph, a b
   const lane = (l) => page.locator(`.board-col[data-lane="${l}"] .kb-card`).count();
   assert.deepEqual([await lane("working"), await lane("review"), await lane("done"), await lane("stopped")], [1, 1, 2, 1]);
   await page.screenshot({ path: path.join(outDir, "board-kanban.png") });
-  await page.click('[data-action="board-mode"][data-m="nodes"]');
+  await page.click('[data-action="board-show"][data-m="nodes"]');
   assert.equal(await page.locator(".nb-node").count(), 6, "orchestrator + 5 agents");
   assert.ok(await page.locator(".nb-edge, .nb-canvas path").count() >= 5, "spawn and handoff edges are drawn");
   await page.locator('.nb-node[data-id="ag_resume"], .nb-node:has-text("resumed")').first().click().catch(() => {});

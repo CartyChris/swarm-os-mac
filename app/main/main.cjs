@@ -264,12 +264,12 @@ async function smoke() {
       const S = window.SWARM; if (!S || !S.state.ready) return null;
       const t = S.selfTest();
       return { ready: true, native: !!S.NATIVE, bridge: S.state.bridge.connected, bridgeNative: !!S.state.bridge.native,
-               pass: t.pass, fail: t.fail, failures: t.results.filter(x => !x.pass).map(x => x.name + ": " + x.detail) };
+               pass: t.pass, fail: t.fail, total: t.results.length, failures: t.results.filter(x => !x.pass).map(x => x.name + ": " + x.detail) };
     })()`).catch(() => null);
     if (r) break;
     await new Promise((res) => setTimeout(res, 500));
   }
-  const ok = !!(r && r.native && r.bridge && r.bridgeNative && r.fail === 0 && r.pass > 40);
+  const ok = !!(r && r.native && r.bridge && r.bridgeNative && r.fail === 0 && r.pass > 40 && r.pass === r.total);
   console.log("SWARM_SMOKE " + JSON.stringify({ ok, platform: process.platform, arch: process.arch, electron: process.versions.electron, ...r }));
   await bridge.close();
   app.exit(ok ? 0 : 1);
