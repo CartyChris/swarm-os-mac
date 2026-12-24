@@ -15543,7 +15543,7 @@ function autoNodeForm(au, node) {
     + (node.type === "loop" ? sel("split", "Go over", [["lines", "Each line of the input"], ["json", "Each item of a JSON list"], ["times", "The same input, several times"]]) + num("max", "At most", 1, 50, 10) + `<label for="autoF_until" style="margin-top:8px">Stop early when a result contains (optional)</label><input id="autoF_until" data-auto-cfg="until" value="${esc(c.until || "")}">` : "")
     + (node.type === "merge" ? sel("mode", "Combine inputs as", [["join", "One text"], ["json", "A JSON list"], ["first", "The first that is not empty"]]) : "")
     + (node.type === "wait" ? num("seconds", "Seconds (up to 3600)", 0, 3600, 5) : "") + (node.type === "notify" ? area("message", "Message") : "")
-    + (node.type === "trigger" ? "" : `<div class="auto-policy">${sel("onError", "If it fails", [["stop", "Stop the automation"], ["continue", "Continue with the error text"]])}${num("retries", "Tries again", 0, 5, 0)}${num("backoffSec", "First pause (s), then doubles", 1, 300, 2)}</div>`)
+    + (node.type === "trigger" ? "" : `<div class="auto-policy"><div>${sel("onError", "If it fails", [["stop", "Stop here"], ["continue", "Continue with the error text"]])}</div><div>${num("retries", "Extra tries", 0, 5, 0)}</div><div>${num("backoffSec", "Pause in s, then doubles", 1, 300, 2)}</div></div>`)
     + (links.length ? `<div class="auto-links"><b>Links</b>${links.map(([e, i]) => `<div class="row"><span class="mono">${esc(e.from)} to ${esc(e.to)}${e.branch ? " (" + esc(e.branch) + ")" : ""}</span><button class="btn tiny ghost" data-action="auto-unlink" data-i="${i}">Remove</button></div>`).join("")}</div>` : "");
 }
 function autoHistory(au, run) {
@@ -15720,7 +15720,7 @@ async function autoDo(au, run, ctx, node, input, step) {
         const r = (await autoWalk(au, run, ctx, body.map((e) => ({ id: e.to, input: items[i] })))).map(autoText).join("\n"); results.push(r);
         hit = !!c.until && r.toLowerCase().includes(String(c.until).toLowerCase());
       }
-      ctx.item = keep.item; ctx.index = keep.index; step.branch = "done";
+      ctx.item = keep.item; ctx.index = keep.index;
       step.note = results.length + " of " + total + " items done" + (hit ? ". Stopped early: the result contains the stop text." : total > items.length ? ". The rest are over this loop's limit." : ".");
       return { out: results.join("\n\n"), branch: "done" };
     }
