@@ -15615,7 +15615,8 @@ function deskTrim(messages) { const im = messages.filter((m) => Array.isArray(m.
 function deskThumb(url) { return new Promise((res) => { const im = new Image(); im.onload = () => { try { const c = document.createElement("canvas"); c.width = 320; c.height = Math.round(320 * im.height / im.width) || 200; c.getContext("2d").drawImage(im, 0, 0, c.width, c.height); res(c.toDataURL("image/jpeg", .7)) } catch { res(url) } }; im.onerror = () => res(""); im.src = url }) }
 function deskLive() { const p = deskAP(); return p.status === "running" || p.status === "paused" }
 function deskPilotStop() { const p = deskAP(); if (!deskLive()) return; p.run++; p.paused = false; p.status = "stopped"; if (p.ctl && RUN.abort === p.ctl) { p.ctl.abort(); RUN.abort = null } state.approvalQueue.filter((a) => /^Autopilot/.test(a.agent || "")).forEach((a) => resolveApproval(a.id, false)); logEvent("tool", "Autopilot stopped by the user", { level: "warn" }); deskPaint() }
-async function deskPilotRun() {
+async function deskPilotRun(opt = {}) {
+  const ask = opt.model || callModel, useTool = opt.tool || runAgentTool;   // injectable, so the loop can be tested without a model or a machine
   const p = deskAP(); if (deskLive()) return toast("Autopilot is already running.");
   const task = (p.task || "").trim(), ref = deskRef(), sees = deskSees(ref), target = p.target, max = Math.min(60, Math.max(1, Number(state.settings.deskMax) || 20));
   if (!task) return toast("Say what it should do first.");
@@ -15631,10 +15632,10 @@ async function deskPilotRun() {
   const act = async (args, reason, first) => {
     const { reason: _r, ...a } = args, st = { n: p.steps.length + 1, action: a.action || "?", args: a, reason: reason || "", state: "doing", t: Date.now() };
     p.steps.push(st); deskPaint();
-    let out = await runAgentTool(tool, tool === "computer" && !/^(setup|screenshot)$/.test(a.action) ? { ...a, screenshot: true } : a, ctx);
+    let out = await useTool(tool, tool === "computer" && !/^(setup|screenshot)$/.test(a.action) ? { ...a, screenshot: true } : a, ctx);
     if (!live()) return null;
     let img = out?.__image || null, { __image, ...rest } = out || {};
-    if (tool === "browser" && out?.ok !== false && !/^(snapshot|text)$/.test(a.action)) { const sn = await runAgentTool("browser", { action: "snapshot" }, ctx); if (sn?.ok) rest = { ...rest, page: sn } }
+    if (tool === "browser" && out?.ok !== false && !/^(snapshot|text)$/.test(a.action)) { const sn = await useTool("browser", { action: "snapshot" }, ctx); if (sn?.ok) rest = { ...rest, page: sn } }
     if (!live()) return null;
     if (tool === "browser" && ABROWSER.frame?.data) img ||= "data:image/jpeg;base64," + ABROWSER.frame.data;
     st.state = out?.ok === false ? "failed" : "ok"; st.err = out?.ok === false ? String(out.error || "It did not work.") : ""; st.ms = Date.now() - st.t;
@@ -15642,7 +15643,7 @@ async function deskPilotRun() {
     deskPaint(); return { rest, img };
   };
   try {
-    if (target === "desktop") { const o = await act({ action: "screenshot" }, "Look at the screen first."); if (!live()) return; if (!o.img) throw new Error(p.steps[0].err || "No picture of the desktop."); messages.push(deskImg("The screen now:", o.img)) }
+    if (target === "desktop") { const o = await act({ action: "screenshot" }, "Look at the screen first."); if (!live()) return; if (!o.img) throw new Error("It could not see the desktop, so it did not start."); messages.push(deskImg("The screen now:", o.img)) }
     let quiet = 0;
     while (live()) {
       while (p.paused && live()) await sleep(120);
@@ -15650,7 +15651,7 @@ async function deskPilotRun() {
       if (p.steps.length >= max) { p.status = "limit"; p.err = "Stopped at the limit of " + max + " steps. Raise it, or split the task."; break }
       if (p.notes.length) messages.push({ role: "user", content: "Note from the user: " + p.notes.splice(0).join("\n") });
       deskTrim(messages);
-      const res = await callModel(messages, { ref, role: "autopilot", who, temperature: 0.1, maxTokens: 1500, tools: [schema, finish] });
+      const res = await ask(messages, { ref, role: "autopilot", who, temperature: 0.1, maxTokens: 1500, tools: [schema, finish] });
       if (!live()) return;
       if (res.local) throw new Error("No model answered: " + (String(res.content || "").split("\n").filter(Boolean)[1] || "connect a provider first."));
       const call = res.toolCalls?.[0];
