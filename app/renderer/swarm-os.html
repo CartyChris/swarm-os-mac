@@ -742,6 +742,138 @@ html[data-theme=paper] .rt-chart,html[data-theme=light] .rt-chart,html[data-them
 /* [/slot:css:route] */
 
 /* [slot:css:shell] */
+/* ---- type, spacing and controls: one scale for every view ---- */
+:root{--shell-ease:cubic-bezier(.2,.7,.2,1);--shell-ring:0 0 0 3px color-mix(in srgb,var(--accent) 26%,transparent);--shell-lift:0 1px 2px rgba(0,0,0,.18),0 10px 30px rgba(0,0,0,.16)}
+body{font-feature-settings:"cv05","ss03","tnum" 0;text-rendering:optimizeLegibility}
+.page-head h2{font-size:19px;font-weight:700;letter-spacing:-.022em}
+.page-head p{font-size:13px;line-height:1.5}
+.panel>h3,.panel-title h3{font-size:15px;font-weight:680;letter-spacing:-.012em}
+.panel-title p,.panel>p.lede{font-size:12.5px;line-height:1.5}
+.panel{box-shadow:var(--shell-lift)}
+label{font-size:12px;font-weight:600;letter-spacing:0;text-transform:none;color:var(--soft)}
+label.check{font-weight:500;color:var(--text)}
+table.data th{font-size:11.5px;letter-spacing:0;text-transform:none;font-weight:650;white-space:nowrap}
+table.data td{font-variant-numeric:tabular-nums}
+table.data tbody tr:last-child td{border-bottom:0}
+table.data tr td{transition:background .12s}
+.pill{flex:0 0 auto;white-space:nowrap;letter-spacing:.02em}
+.rowitem p{font-size:11.5px}
+.rowitem{transition:border-color .14s,background .14s}
+.rowitem:hover{border-color:var(--line2)}
+
+input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=color]):not([type=file]),select{min-height:38px}
+input::placeholder,textarea::placeholder{color:color-mix(in srgb,var(--muted) 82%,transparent);opacity:1}
+input:hover:not(:focus):not(:disabled),select:hover:not(:focus):not(:disabled),textarea:hover:not(:focus):not(:disabled){border-color:var(--line2)}
+input:disabled,select:disabled,textarea:disabled{opacity:.5;cursor:not-allowed}
+select:not([multiple]):not([size]){appearance:none;-webkit-appearance:none;padding-right:32px;text-overflow:ellipsis;background-repeat:no-repeat;
+  background-image:linear-gradient(45deg,transparent 50%,var(--muted) 50%),linear-gradient(135deg,var(--muted) 50%,transparent 50%);
+  background-position:calc(100% - 17px) calc(50% + 1px),calc(100% - 12px) calc(50% + 1px);background-size:5px 5px,5px 5px}
+
+.btn{transition:background .14s,border-color .14s,box-shadow .14s,transform .1s var(--shell-ease),opacity .14s;touch-action:manipulation;user-select:none}
+.btn:hover:not(:disabled){transform:none}
+.btn:active:not(:disabled),.icon-btn:active:not(:disabled),.chip:active,.swatch:active{transform:scale(.975)}
+.btn:disabled{box-shadow:none;filter:saturate(.5)}
+.btn.primary:hover:not(:disabled){filter:brightness(1.06)}
+.btn .i,.gi .i,.st-g .i,.glyph .i{width:1.15em;height:1.15em}
+:where(button,a,input,select,textarea,summary,[tabindex]):focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+input:focus-visible,select:focus-visible,textarea:focus-visible{outline:none}
+.cmdk-box input:focus-visible{outline:none;box-shadow:none}
+.chip:hover,.swatch:hover{border-color:color-mix(in srgb,var(--accent) 60%,var(--line2))}
+.swatch{transition:border-color .14s,transform .1s}
+
+::-webkit-scrollbar{width:10px;height:10px}
+::-webkit-scrollbar-thumb{background:color-mix(in srgb,var(--text) 18%,transparent);border:3px solid transparent;background-clip:padding-box;border-radius:99px}
+::-webkit-scrollbar-thumb:hover{background:color-mix(in srgb,var(--text) 34%,transparent);border:2px solid transparent;background-clip:padding-box}
+::-webkit-scrollbar-corner{background:transparent}
+
+.gnav button,.side-link{min-height:38px;padding-top:7px;padding-bottom:7px}
+.side-link{min-height:34px}
+.side-link:active,.gnav button:active{transform:scale(.985)}
+
+/* ---- empty states and skeletons ---- */
+.empty{border-style:dashed;border-color:color-mix(in srgb,var(--line2) 70%,transparent);background:color-mix(in srgb,var(--panel3) 60%,transparent);padding:28px 20px;line-height:1.55;font-size:13px;text-wrap:balance}
+.shell-empty{display:grid;justify-items:center;gap:4px}
+.shell-empty b{color:var(--text);font-size:14px;font-weight:650}
+.shell-empty p{margin:0;max-width:52ch}
+.shell-empty-ico{display:grid;place-items:center;width:40px;height:40px;margin-bottom:6px;border-radius:12px;color:var(--accent);background:color-mix(in srgb,var(--accent) 13%,transparent);border:1px solid color-mix(in srgb,var(--accent) 28%,transparent)}
+.shell-empty-ico .i{width:20px;height:20px}
+.shell-empty-actions{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;margin-top:10px}
+.shell-skel{display:grid;gap:10px;padding:14px 2px}
+.shell-skel span{height:12px;border-radius:6px;background:linear-gradient(90deg,var(--panel3),color-mix(in srgb,var(--text) 14%,transparent),var(--panel3));background-size:220% 100%;animation:shellSkel 1.3s linear infinite}
+@keyframes shellSkel{to{background-position:-220% 0}}
+
+/* ---- toasts ---- */
+#toast.toast{left:auto;right:max(18px,env(safe-area-inset-right));bottom:calc(18px + env(safe-area-inset-bottom));transform:none;display:grid;gap:8px;justify-items:end;
+  width:min(380px,calc(100vw - 24px));max-width:none;padding:0;border:0;background:none;box-shadow:none;border-radius:0;backdrop-filter:none;opacity:1;pointer-events:none;z-index:260}
+.shell-toast{display:flex;align-items:flex-start;gap:10px;max-width:100%;padding:10px 8px 10px 12px;border-radius:12px;pointer-events:auto;text-align:left;
+  background:color-mix(in srgb,var(--bg2) 94%,var(--text) 6%);color:var(--text);border:1px solid var(--line2);box-shadow:0 12px 34px rgba(0,0,0,.28);font-size:13px;line-height:1.45;animation:shellIn .2s var(--shell-ease)}
+@keyframes shellIn{from{opacity:0;transform:translateY(8px)}}
+.shell-toast-ico{display:grid;place-items:center;height:19px;color:var(--blue);flex:none}
+.shell-toast-ico .i{width:17px;height:17px}
+.shell-toast.success .shell-toast-ico{color:var(--green)}
+.shell-toast.warn .shell-toast-ico{color:var(--amber)}
+.shell-toast.error .shell-toast-ico{color:var(--danger)}
+.shell-toast.error{border-color:color-mix(in srgb,var(--danger) 55%,transparent)}
+.shell-toast.warn{border-color:color-mix(in srgb,var(--amber) 45%,transparent)}
+.shell-toast-text{min-width:0;overflow-wrap:anywhere;max-height:9em;overflow:auto}
+.shell-toast .btn{margin:-2px 0}
+.shell-toast-x{display:grid;place-items:center;width:24px;height:24px;margin:-2px 0;border-radius:7px;color:var(--muted);flex:none}
+.shell-toast-x:hover{background:var(--panel3);color:var(--text)}
+.shell-toast-x .i{width:14px;height:14px}
+
+/* ---- command palette ---- */
+.cmdk{padding:11vh 12px 0}
+.cmdk-box{width:min(680px,100%);max-height:min(620px,74vh);display:flex;flex-direction:column;overflow:hidden;border-radius:16px;background:color-mix(in srgb,var(--bg2) 97%,var(--text) 3%);animation:shellIn .16s var(--shell-ease)}
+.cmdk-box input{flex:none;font-size:16px;padding:16px 18px;min-height:56px}
+.cmdk-list{flex:1;min-height:0;padding:4px 8px 8px;scroll-padding:34px 0 8px}
+.shell-cmdk-group{position:sticky;top:-4px;z-index:1;padding:10px 10px 5px;font-size:11.5px;font-weight:650;color:var(--muted);background:color-mix(in srgb,var(--bg2) 97%,var(--text) 3%)}
+.cmdk-item{min-height:38px;padding:7px 10px;font-size:13.5px;border-radius:9px;min-width:0}
+.cmdk-item.sel{background:color-mix(in srgb,var(--accent) 18%,transparent);box-shadow:inset 2px 0 0 var(--accent)}
+.shell-cmdk-ico{display:grid;place-items:center;width:18px;color:var(--muted);flex:none}
+.shell-cmdk-ico .i{width:16px;height:16px}
+.cmdk-item.sel .shell-cmdk-ico{color:var(--accent)}
+.shell-cmdk-label{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.shell-cmdk-label mark{background:none;color:var(--accent);font-weight:750;text-decoration:underline;text-decoration-thickness:1.5px;text-underline-offset:3px}
+.shell-cmdk-note{font-size:11.5px;color:var(--muted);flex:none;max-width:34%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.shell-cmdk-foot{flex:none;display:flex;gap:16px;align-items:center;padding:9px 16px;border-top:1px solid var(--line);font-size:11.5px;color:var(--muted)}
+.shell-cmdk-foot>span{display:inline-flex;align-items:center;gap:6px}
+.shell-cmdk-more{margin-left:auto}
+.shell-keys{display:inline-flex;gap:4px;flex:none}
+.shell-keys kbd,.shell-sheet kbd{display:inline-grid;place-items:center;min-width:21px;height:21px;padding:0 6px;border-radius:6px;font:600 11px/1 var(--font);color:var(--soft);background:var(--panel3);border:1px solid var(--line2);border-bottom-width:2px}
+
+/* ---- shortcuts sheet ---- */
+.shell-sheet{position:fixed;inset:0;z-index:210;display:grid;place-items:center;padding:16px;background:rgba(0,0,0,.55);backdrop-filter:blur(6px)}
+.shell-sheet-box{width:min(820px,100%);max-height:min(720px,86dvh);display:flex;flex-direction:column;overflow:hidden;border-radius:16px;border:1px solid var(--line2);background:color-mix(in srgb,var(--bg2) 97%,var(--text) 3%);box-shadow:var(--shadow);animation:shellIn .18s var(--shell-ease)}
+.shell-sheet header{display:flex;align-items:center;justify-content:space-between;padding:14px 14px 12px 20px;border-bottom:1px solid var(--line)}
+.shell-sheet h2{margin:0;font-size:17px;letter-spacing:-.015em}
+.shell-sheet-body{overflow:auto;padding:16px 20px;columns:2 300px;column-gap:32px}
+.shell-sheet section{break-inside:avoid;margin-bottom:18px}
+.shell-sheet h3{margin:0 0 6px;font-size:12.5px;color:var(--muted);font-weight:650}
+.shell-sheet dl{margin:0}
+.shell-sheet dl>div{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:6px 0;border-bottom:1px solid var(--line);font-size:13px}
+.shell-sheet dl>div:last-child{border-bottom:0}
+.shell-sheet dd{margin:0;display:flex;gap:4px;align-items:center;flex:none}
+.shell-sheet dd i{font-style:normal;font-size:11.5px;color:var(--muted)}
+.shell-sheet footer{padding:10px 20px;border-top:1px solid var(--line);font-size:12px;color:var(--muted)}
+
+/* ---- phones ---- */
+@media (max-width:940px){
+  .stage{padding-left:max(12px,env(safe-area-inset-left));padding-right:max(12px,env(safe-area-inset-right))}
+  #toast.toast{right:12px;left:12px;width:auto;justify-items:stretch;bottom:calc(78px + env(safe-area-inset-bottom))}
+  .subtabs button{min-height:40px}
+  .gnav button,.side-link{min-height:44px}
+}
+@media (max-width:640px){
+  .cmdk{padding-top:max(12px,env(safe-area-inset-top))}
+  .cmdk-box{max-height:min(560px,76dvh)}
+  .cmdk-item{min-height:44px}
+  .shell-cmdk-foot,.cmdk-item .shell-keys{display:none}
+  .shell-toast-x{width:32px;height:32px;margin:-6px 0}
+  input,select,textarea{font-size:16px}
+  .page-head p{-webkit-line-clamp:2}
+  table.data{display:block;overflow-x:auto;-webkit-overflow-scrolling:touch}
+}
+@media (prefers-reduced-motion:reduce){.shell-toast,.cmdk-box,.shell-sheet-box,.shell-skel span{animation:none!important}}
 /* [/slot:css:shell] */
 
 /* [slot:css:chat] */
@@ -3304,12 +3436,8 @@ async function copyText(s) {
   try { await navigator.clipboard.writeText(String(s ?? "")); toast("Copied to clipboard.") }
   catch { toast("Clipboard blocked — select and copy manually.") }
 }
-let _toastTimer = null;
-function toast(msg) {
-  const t = $("#toast"); if (!t) return;
-  t.textContent = msg; t.classList.add("show");
-  clearTimeout(_toastTimer); _toastTimer = setTimeout(() => t.classList.remove("show"), 2600);
-}
+/* toast(msg) or toast(msg, { kind: "success" | "warn" | "error" | "info", ms, action: { label, run } }) */
+function toast(msg, opts) { return shellToast(msg, opts) }
 
 /* Cosine-ish lexical similarity, used for the anti-echo guard and for the
    workspace retriever. Cheap, deterministic, no dependency. */
@@ -7003,7 +7131,7 @@ function renderLibrary() {
       ${presets.length ? `<table class="data"><thead><tr><th>Name</th><th>Base model</th><th>Instructions</th><th></th></tr></thead><tbody>
         ${presets.map(x => `<tr><td><b>${esc(x.name)}</b><div class="subtle mono">preset:${esc(x.id)}</div></td><td class="mono">${esc(refLabel(x.base))}</td><td class="subtle" style="max-width:420px">${esc(String(x.system || "").slice(0, 160))}${String(x.system || "").length > 160 ? "…" : ""}</td>
           <td class="row" style="gap:6px"><button class="btn tiny" data-action="preset-use" data-id="${esc(x.id)}">Use for chat</button><button class="btn tiny" data-action="preset-del" data-id="${esc(x.id)}">Delete</button></td></tr>`).join("")}
-      </tbody></table>` : `<div class="empty">No presets yet.</div>`}
+      </tbody></table>` : `${shellEmpty("library", "No presets yet", "Save a line-up of models and settings above to reuse it here.")}`}
       <div class="cols2" style="margin-top:14px">
         <div><label>Name</label><input id="presetName" placeholder="Terse code reviewer"></div>
         <div><label>Base model</label><select id="presetBase">${baseOpts}</select></div>
@@ -12484,7 +12612,7 @@ function renderToolsView() {
             <label class="check" style="width:auto;margin:0"><input type="checkbox" data-mcp-toggle="${esc(x.id)}" ${x.enabled !== false ? "checked" : ""}>on</label>
             <label class="check" style="width:auto;margin:0" title="Trusted servers run tool calls without asking you first"><input type="checkbox" data-mcp-trust="${esc(x.id)}" ${x.trusted ? "checked" : ""}>trusted</label>
             <button class="btn tiny" data-action="mcp-del" data-id="${esc(x.id)}">Remove</button></td></tr>` }).join("")}
-      </tbody></table>` : `<div class="empty">No MCP servers yet.</div>`}
+      </tbody></table>` : `${shellEmpty("server", "No MCP servers yet", "Add a server above and its tools become available to every agent.")}`}
       <div class="cols2" style="margin-top:14px">
         <div><label>Name</label><input id="mcpName" placeholder="github"></div>
         <div><label>URL</label><input id="mcpUrl" placeholder="http://127.0.0.1:3000/mcp"></div>
@@ -13123,6 +13251,7 @@ function renderRail() {
     <div class="side-foot">
       <div class="side-status" title="${esc(st.text)}"><span class="dot ${st.kind}"></span><span class="side-label nowrap">${esc(st.text)}</span></div>
       <button class="side-link" data-action="cmdk" title="Command palette (${MOD}K)"><span class="gi">⌕</span><span class="side-label">Search · ${MOD}K</span></button>
+      <button class="side-link" data-action="shell-keys" title="Keyboard shortcuts (?)"><span class="gi">${I.keyboard}</span><span class="side-label">Shortcuts</span></button>
       <button class="side-link" data-action="theme-next" title="Next theme (${esc(state.skin.base)})"><span class="gi">◐</span><span class="side-label">Theme: ${esc(state.skin.base)}</span></button>
       <button class="side-link" data-action="layout-simple" title="Just the chat"><span class="gi">▭</span><span class="side-label">Simple window</span></button>
     </div>
@@ -14072,7 +14201,7 @@ function cmdkCommands() {
   c.push({ label: "Stop the running swarm", key: "run", run: stopRun });
   c.push({ label: "New session", key: "session", run: newSession });
   c.push({ label: "Refresh the OpenRouter catalogue", key: "models", run: () => loadModels() });
-  c.push({ label: "Test the API key", key: "models", run: testKey });
+  c.push({ label: "Check providers and API keys", key: "models", run: () => go("providers") });
   c.push({ label: "Run the self-test", key: "debug", run: selfTest });
   c.push({ label: "Export this run as Markdown", key: "export", run: exportRunMd });
   c.push({ label: "Export the whole workspace", key: "export", run: () => download("swarm-os-workspace.json", exportWorkspace(false)) });
@@ -14083,24 +14212,36 @@ function cmdkCommands() {
   return c;
 }
 function openCmdk() {
+  const ui = shellUi(), i = $("#cmdkInput");
+  shellKeysClose();
+  ui.back = document.activeElement?.id || "";
   state.cmdkOpen = true; state.cmdkSel = 0;
+  ui.commands = shellCommands();
+  shellPaletteFrame();
   $("#cmdk").classList.add("show");
-  const i = $("#cmdkInput"); i.value = ""; i.focus();
+  i.value = ""; i.focus();
   renderCmdk("");
 }
-function closeCmdk() { state.cmdkOpen = false; $("#cmdk").classList.remove("show") }
-function cmdkMatches(q) {
-  const all = cmdkCommands();
-  if (!q) return all.slice(0, 12);
-  const l = q.toLowerCase();
-  return all.filter(c => c.label.toLowerCase().includes(l) || c.key.includes(l)).slice(0, 14);
+function closeCmdk() {
+  state.cmdkOpen = false; $("#cmdk").classList.remove("show");
+  const ui = shellUi(), el = ui.back && document.getElementById(ui.back);
+  ui.commands = null; ui.back = "";
+  if (el) el.focus(); else $("#cmdkInput")?.blur();
 }
+function cmdkMatches(q) { return shellRank(q, shellUi().commands || shellCommands()) }
 function renderCmdk(q) {
   const m = cmdkMatches(q);
   state._cmdkMatches = m;
-  $("#cmdkList").innerHTML = m.length
-    ? m.map((c, i) => `<button class="cmdk-item ${i === state.cmdkSel ? "sel" : ""}" data-cmdk="${i}">${esc(c.label)}<span class="k">${esc(c.key)}</span></button>`).join("")
-    : `<div class="empty" style="border:0">Nothing matches.</div>`;
+  state.cmdkSel = Math.max(0, Math.min(m.length - 1, state.cmdkSel));
+  let group = "";
+  const list = $("#cmdkList");
+  list.innerHTML = m.length
+    ? m.map((c, i) => `${c.group !== group ? `<div class="shell-cmdk-group" role="presentation">${esc(group = c.group)}</div>` : ""}<button class="cmdk-item ${i === state.cmdkSel ? "sel" : ""}" id="cmdk-opt-${i}" role="option" tabindex="-1" aria-selected="${i === state.cmdkSel}" data-cmdk="${i}"><span class="shell-cmdk-ico">${I[c.icon] || I.arrowRight}</span><span class="shell-cmdk-label">${shellMark(c.label, c.hits)}</span>${c.note ? `<span class="shell-cmdk-note">${esc(c.note)}</span>` : ""}${c.keys ? shellKbd(c.keys) : ""}</button>`).join("")
+    : shellEmpty("search", "Nothing matches", "Try a view, a theme, or part of a session title.");
+  const input = $("#cmdkInput");
+  if (m.length) input.setAttribute("aria-activedescendant", "cmdk-opt-" + state.cmdkSel); else input.removeAttribute("aria-activedescendant");
+  if (state.cmdkSel === 0) list.scrollTop = 0;
+  else list.querySelector(".cmdk-item.sel")?.scrollIntoView({ block: "nearest" });
 }
 
 /* ---------------------------------------------------------------- actions */
@@ -14838,6 +14979,8 @@ async function doAction(action, el) {
     /* [/slot:actions:route] */
 
     /* [slot:actions:shell] */
+    case "shell-keys": return shellKeysOpen();
+    case "shell-keys-close": return shellKeysClose();
     /* [/slot:actions:shell] */
 
     /* [slot:actions:chat] */
@@ -15352,6 +15495,24 @@ function selfTest() {
   /* [/slot:selftest:route] */
 
   /* [slot:selftest:shell] */
+  check("Palette search is fuzzy and marks what matched", () => {
+    const f = shellFuzzy("swmp", "Swarm map"), none = shellFuzzy("zzq", "Swarm map"), html = shellMark("Swarm map", shellFuzzy("map", "Swarm map").hits);
+    return f && !none && html === "Swarm <mark>map</mark>" ? true : JSON.stringify([f, none, html]);
+  });
+  check("Palette ranks a view first and escapes titles", () => {
+    const m = shellRank("board", shellCommands()), x = shellMark("<b>", [0]);
+    return m[0]?.label === "Go to Board" && !x.includes("<b>") ? true : `${m[0]?.label} ${x}`;
+  });
+  check("Shortcuts never fire while typing and only point at real views", () => {
+    const i = document.createElement("input"), b = document.createElement("button"), bad = Object.values(SHELL_GO).filter((id) => !VIEWS.some((v) => v.id === id));
+    return shellTyping(i) && !shellTyping(b) && !bad.length ? true : "bad targets: " + bad.join(", ");
+  });
+  check("Toasts stack, keep their kind and can be dismissed", () => {
+    const n = shellUi().toasts.length, a = shellToast("Self-test: first notice", "success"), b = shellToast("Self-test: upload failed");
+    const ok = a.kind === "success" && b.kind === "error" && b.el.getAttribute("role") === "alert" && shellUi().toasts.length >= Math.min(4, n + 2);
+    shellToastDrop(a); shellToastDrop(b);
+    return ok && !a.el.isConnected && !b.el.isConnected ? true : "toast stack is wrong";
+  });
   /* [/slot:selftest:shell] */
 
   /* [slot:selftest:chat] */
@@ -15504,6 +15665,197 @@ async function boot() {
 
 
 /* [slot:js:shell] */
+
+/* ------------------------------------------------------- shell: shared state */
+function shellUi() { return shellUi.s || (shellUi.s = { toasts: [], commands: null, back: "", chord: 0, keysBack: "" }) }
+function shellTyping(el) {
+  if (!el || !el.closest) return false;
+  return !!el.closest("input,textarea,select,[contenteditable=''],[contenteditable=true],.xterm,.os-window,canvas,iframe,#desktopFrame,#browserFrame");
+}
+function shellKbd(keys) { return `<span class="shell-keys">${keys.map((k) => `<kbd>${esc(k)}</kbd>`).join("")}</span>` }
+
+/* ------------------------------------------------------------- shell: toasts */
+function shellToastKind(msg) {
+  const m = String(msg || "").toLowerCase();
+  if (/\b(failed|error|could not|couldn't|refused|blocked|invalid|unreachable|denied|not found)\b/.test(m)) return "error";
+  if (/\b(cannot|can't|not supported|first|missing|nothing to|needs?|too (many|large|long))\b/.test(m)) return "warn";
+  if (/\b(saved|copied|imported|exported|created|added|deleted|removed|connected|restored|applied|updated|passed|done|finished|enabled)\b/.test(m)) return "success";
+  return "info";
+}
+function shellToast(msg, opts) {
+  const host = $("#toast"); if (!host) return null;
+  const o = typeof opts === "string" ? { kind: opts } : opts || {}, ui = shellUi(), text = String(msg ?? "");
+  const kind = ["success", "warn", "error", "info"].includes(o.kind) ? o.kind : shellToastKind(text);
+  const ms = o.ms || Math.min(12000, (kind === "error" ? 6000 : kind === "warn" ? 4500 : 2800) + (o.action ? 3500 : 0) + Math.max(0, text.length - 60) * 35);
+  if (!host._shellWired) {
+    host._shellWired = true;
+    const hold = () => ui.toasts.forEach((t) => clearTimeout(t.timer)), resume = () => ui.toasts.forEach((t) => shellToastArm(t, Math.max(1500, t.ms / 2)));
+    host.addEventListener("pointerenter", hold); host.addEventListener("pointerleave", resume);
+    host.addEventListener("focusin", hold); host.addEventListener("focusout", resume);
+  }
+  const same = ui.toasts.find((t) => t.text === text && t.kind === kind && !o.action);
+  if (same) { shellToastArm(same, ms); return same }
+  const el = document.createElement("div");
+  el.className = "shell-toast " + kind;
+  if (kind === "error") el.setAttribute("role", "alert");
+  el.innerHTML = `<span class="shell-toast-ico">${{ success: I.circleCheck, warn: I.triangleAlert, error: I.circleX, info: I.info }[kind]}</span><span class="shell-toast-text"></span>`;
+  el.querySelector(".shell-toast-text").textContent = text;
+  const t = { el, text, kind, ms, timer: 0 };
+  if (o.action && o.action.label && typeof o.action.run === "function") {
+    const b = document.createElement("button");
+    b.className = "btn tiny"; b.type = "button"; b.textContent = o.action.label;
+    b.addEventListener("click", (e) => { e.stopPropagation(); shellToastDrop(t); o.action.run() });
+    el.append(b);
+  }
+  const x = document.createElement("button");
+  x.className = "shell-toast-x"; x.type = "button"; x.setAttribute("aria-label", "Dismiss"); x.innerHTML = I.x;
+  x.addEventListener("click", (e) => { e.stopPropagation(); shellToastDrop(t) });
+  el.append(x);
+  ui.toasts.push(t); host.append(el); host.classList.add("show");
+  while (ui.toasts.length > 4) shellToastDrop(ui.toasts[0]);
+  shellToastArm(t, ms);
+  return t;
+}
+function shellToastArm(t, ms) { clearTimeout(t.timer); t.timer = setTimeout(() => shellToastDrop(t), ms) }
+function shellToastDrop(t) {
+  const ui = shellUi(), i = ui.toasts.indexOf(t); if (i < 0) return;
+  clearTimeout(t.timer); ui.toasts.splice(i, 1); t.el.remove();
+  if (!ui.toasts.length) $("#toast")?.classList.remove("show");
+}
+
+/* ---------------------------------------- shell: empty states and skeletons */
+function shellEmpty(icon, title, text = "", actionsHtml = "") {
+  return `<div class="empty shell-empty"><span class="shell-empty-ico">${I[icon] || I.info}</span><b>${esc(title)}</b>${text ? `<p>${esc(text)}</p>` : ""}${actionsHtml ? `<div class="shell-empty-actions">${actionsHtml}</div>` : ""}</div>`;
+}
+function shellSkeleton(rows = 3, label = "Loading") {
+  return `<div class="shell-skel" role="status" aria-label="${esc(label)}">${Array.from({ length: Math.max(1, rows) }, (_, i) => `<span style="width:${[92, 78, 85, 64][i % 4]}%"></span>`).join("")}</div>`;
+}
+
+/* ---------------------------------------------------- shell: command palette */
+const SHELL_GO = { c: "orchestrator", b: "board", s: "swarm", t: "tasks", d: "dod", r: "router", a: "artifacts", w: "workflows", f: "workspace", m: "memory", l: "activity", h: "runs", p: "providers", y: "studio" };
+function shellGo(id) { if (state.layout === "simple" && id !== "orchestrator") doAction("layout-advanced"); return go(id) }
+function shellFuzzy(q, text) {
+  const t = String(text).toLowerCase(), hits = [];
+  let score = 0;
+  for (const w of String(q).toLowerCase().trim().split(/\s+/).filter(Boolean)) {
+    let at = t.indexOf(w), start = -1;
+    for (let i = at; i >= 0; i = t.indexOf(w, i + 1)) if (i === 0 || /[^a-z0-9]/.test(t[i - 1])) { start = i; break }
+    if (at >= 0) {
+      if (start >= 0) at = start;
+      score += 60 + w.length * 4 + (start >= 0 ? 40 : 0) - at * .2;
+      for (let k = 0; k < w.length; k++) hits.push(at + k);
+      continue;
+    }
+    let p = -1, gaps = 0; const own = [];
+    for (const ch of w) { const n = t.indexOf(ch, p + 1); if (n < 0) return null; if (p >= 0) gaps += n - p - 1; own.push(n); p = n }
+    if (gaps > w.length * 3) return null;
+    score += 20 + w.length * 2 - gaps * 2; hits.push(...own);
+  }
+  return { score: score - t.length * .05, hits };
+}
+function shellMark(text, hits) {
+  if (!hits || !hits.length) return esc(text);
+  const on = new Set(hits); let out = "", open = false;
+  [...String(text)].length === String(text).length || (on.clear());
+  for (let i = 0; i < text.length; i++) {
+    if (on.has(i) !== open) { out += open ? "</mark>" : "<mark>"; open = !open }
+    out += esc(text[i]);
+  }
+  return on.size ? out + (open ? "</mark>" : "") : esc(text);
+}
+function shellCommands() {
+  const byView = Object.fromEntries(Object.entries(SHELL_GO).map(([k, v]) => [v, k.toUpperCase()]));
+  const ICON = { run: "play", session: "messageSquare", models: "refreshCw", debug: "circleCheck", export: "download", theme: "palette", blueprint: "draftingCompass", ops: "wrench" };
+  const out = cmdkCommands().map((c) => {
+    if (c.key !== "view") return { ...c, id: c.label, group: c.key === "theme" ? "Themes" : c.key === "blueprint" ? "Blueprints" : c.key === "ops" ? "Ops lanes" : "Actions", icon: ICON[c.key], keys: c.label === "Send the current draft to the orchestrator" ? [MOD + "Enter"] : c.label === "Stop the running swarm" ? ["Esc"] : null };
+    const v = VIEWS.find((x) => "Go to " + x.label === c.label);
+    return { ...c, run: () => shellGo(v.id), id: c.label, group: "Views", icon: "arrowRight", note: groupOf(v.id).label, keys: byView[v.id] ? ["G", byView[v.id]] : null };
+  });
+  const at = out.findIndex((c) => c.group === "Actions");
+  out.splice(at < 0 ? 0 : at, 0,
+    { id: "keys", label: "Show keyboard shortcuts", key: "help", group: "Actions", icon: "keyboard", keys: ["?"], run: shellKeysOpen },
+    { id: "menu", label: "Expand or minimise the menu", key: "layout", group: "Actions", icon: "menu", keys: [MOD + "B"], run: toggleSide },
+    { id: "layout", label: state.layout === "simple" ? "Open the full window" : "Switch to the simple window", key: "layout", group: "Actions", icon: "appWindow", keys: [MOD + "Shift+A"], run: () => doAction(state.layout === "simple" ? "layout-advanced" : "layout-simple") });
+  state.sessions.slice(0, 40).forEach((x) => out.push({ id: "s:" + x.id, label: x.title || "Untitled session", key: "session", group: "Sessions", icon: "messageSquare", note: plural(x.messages?.length || 0, "message"), run: () => { state.currentSessionId = x.id; state.currentSwarmId = state.swarms.find((w) => w.sessionId === x.id)?.id || null; go("orchestrator") } }));
+  state.swarms.slice(0, 40).forEach((x) => out.push({ id: "w:" + x.id, label: x.objective || "Untitled swarm", key: "swarm", group: "Swarms", icon: "network", note: plural(x.agents?.length || 0, "agent"), run: () => { state.currentSwarmId = x.id; shellGo("swarm") } }));
+  state.artifacts.slice(0, 60).forEach((x) => out.push({ id: "a:" + x.id, label: x.name || "Untitled artifact", key: "artifact", group: "Artifacts", icon: "file", note: x.language || "", run: () => { state.selectedArtifact = x.id; state.artifactPreview = false; shellGo("artifacts") } }));
+  return out;
+  function plural(n, w) { return `${n} ${w}${n === 1 ? "" : "s"}` }
+}
+function shellRecent() { try { const r = JSON.parse(LS.get("swarmos.cmdk.recent", "[]")); return Array.isArray(r) ? r : [] } catch { return [] } }
+function shellRank(q, all) {
+  const recent = shellRecent(), wrap = (c) => ({ ...c, run: () => { LS.set("swarmos.cmdk.recent", JSON.stringify([c.id, ...shellRecent().filter((x) => x !== c.id)].slice(0, 6))); return c.run() } });
+  if (!String(q || "").trim()) {
+    const top = recent.map((id) => all.find((c) => c.id === id)).filter(Boolean).slice(0, 5).map((c) => ({ ...c, group: "Recent" }));
+    const seen = new Set(top.map((c) => c.id)), pick = (g, n) => all.filter((c) => c.group === g && !seen.has(c.id)).slice(0, n);
+    return [...top, ...pick("Views", 40), ...pick("Actions", 20), ...pick("Sessions", 5), ...pick("Swarms", 5), ...pick("Artifacts", 5)].map(wrap);
+  }
+  const groups = new Map();
+  for (const c of all) {
+    let f = shellFuzzy(q, c.label);
+    if (!f && c.key.includes(String(q).toLowerCase().trim())) f = { score: 10, hits: [] };
+    if (!f) continue;
+    const r = recent.indexOf(c.id), row = { ...c, hits: f.hits, score: f.score + (r >= 0 ? 14 - r * 2 : 0) + (c.group === "Views" ? 6 : 0) };
+    groups.has(c.group) ? groups.get(c.group).push(row) : groups.set(c.group, [row]);
+  }
+  return [...groups.values()].map((g) => g.sort((x, y) => y.score - x.score).slice(0, 7)).sort((x, y) => y[0].score - x[0].score).flat().slice(0, 40).map(wrap);
+}
+function shellPaletteFrame() {
+  const box = $("#cmdk .cmdk-box"), i = $("#cmdkInput");
+  i.placeholder = "Search views, actions, sessions, swarms and artifacts";
+  i.setAttribute("role", "combobox"); i.setAttribute("aria-expanded", "true"); i.setAttribute("aria-controls", "cmdkList"); i.setAttribute("aria-label", "Search commands"); i.setAttribute("aria-autocomplete", "list");
+  $("#cmdkList").setAttribute("role", "listbox"); $("#cmdkList").setAttribute("aria-label", "Commands"); $("#cmdk").setAttribute("aria-modal", "true");
+  if (!box.querySelector(".shell-cmdk-foot")) box.insertAdjacentHTML("beforeend", `<div class="shell-cmdk-foot"><span>${shellKbd(["Up", "Down"])} move</span><span>${shellKbd(["Enter"])} run</span><span>${shellKbd(["Esc"])} close</span><span class="shell-cmdk-more">${shellKbd(["?"])} all shortcuts</span></div>`);
+}
+
+/* ---------------------------------------------- shell: shortcuts and the sheet */
+function shellShortcuts() {
+  return [
+    { title: "Anywhere", rows: [[[MOD + "K"], "Open the command palette"], [["/"], "Open the command palette"], [["?"], "Show this list"], [[MOD + "B"], "Expand or minimise the menu"], [[MOD + "1", "to", MOD + "7"], "Go to a section"], [["Alt+1", "to", "Alt+9"], "Go to one of the first nine views"], [[MOD + "Shift+A"], "Switch between simple and full window"]] },
+    { title: "Chat and runs", rows: [[["C"], "Write to the orchestrator"], [[MOD + "Enter"], "Send the draft"], [["Esc"], "Stop the running swarm"]] },
+    { title: "Go to a view", rows: Object.entries(SHELL_GO).map(([k, v]) => [["G", k.toUpperCase()], viewMeta(v).label]) }
+  ];
+}
+function shellKeysOpen() {
+  if ($("#shellKeys")) return;
+  if (state.cmdkOpen) closeCmdk();
+  shellUi().keysBack = document.activeElement?.id || "";
+  const d = document.createElement("div");
+  d.id = "shellKeys"; d.className = "shell-sheet"; d.setAttribute("role", "dialog"); d.setAttribute("aria-modal", "true"); d.setAttribute("aria-labelledby", "shellKeysTitle");
+  d.innerHTML = `<div class="shell-sheet-box"><header><h2 id="shellKeysTitle">Keyboard shortcuts</h2><button class="icon-btn" id="shellKeysX" data-action="shell-keys-close" aria-label="Close">${I.x}</button></header><div class="shell-sheet-body">${shellShortcuts().map((s) => `<section><h3>${esc(s.title)}</h3><dl>${s.rows.map(([k, t]) => `<div><dt>${esc(t)}</dt><dd>${k.map((x) => x === "to" ? `<i>to</i>` : `<kbd>${esc(x)}</kbd>`).join("")}</dd></div>`).join("")}</dl></section>`).join("")}</div><footer>Single-key shortcuts pause while you are typing in a field.</footer></div>`;
+  d.addEventListener("click", (e) => { if (e.target === d) shellKeysClose() });
+  document.body.append(d); $("#shellKeysX").focus();
+}
+function shellKeysClose() {
+  const d = $("#shellKeys"); if (!d) return;
+  d.remove(); const b = shellUi().keysBack; if (b) document.getElementById(b)?.focus();
+}
+function shellKey(e) {
+  const ui = shellUi();
+  if ($("#shellKeys")) {
+    if (e.key === "Escape" || e.key === "?") { e.preventDefault(); e.stopPropagation(); shellKeysClose() }
+    else if (e.key === "Tab") { e.preventDefault(); $("#shellKeysX").focus() }
+    return;
+  }
+  if (state.cmdkOpen) {
+    const n = (state._cmdkMatches || []).length; if (!n) return;
+    const step = { ArrowDown: 1, ArrowUp: -1, PageDown: 8, PageUp: -8 }[e.key] || (e.key === "Tab" ? (e.shiftKey ? -1 : 1) : 0);
+    if (!step) return;
+    e.preventDefault(); e.stopPropagation();
+    const to = state.cmdkSel + step;
+    state.cmdkSel = Math.abs(step) > 1 ? Math.max(0, Math.min(n - 1, to)) : (to + n) % n;
+    return renderCmdk($("#cmdkInput").value);
+  }
+  if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || e.isComposing || shellTyping(e.target)) { ui.chord = 0; return }
+  const k = e.key.toLowerCase();
+  if (ui.chord && Date.now() - ui.chord < 1200) { ui.chord = 0; if (SHELL_GO[k]) { e.preventDefault(); e.stopPropagation(); return shellGo(SHELL_GO[k]) } return }
+  ui.chord = 0;
+  if (e.key === "?") { e.preventDefault(); return shellKeysOpen() }
+  if (k === "/") { e.preventDefault(); return openCmdk() }
+  if (k === "g") { ui.chord = Date.now(); return }
+  if (k === "c" && !e.shiftKey) { e.preventDefault(); if (!$("#chatInput")) go("orchestrator"); $("#chatInput")?.focus() }
+}
+document.addEventListener("keydown", shellKey, true);
 /* [/slot:js:shell] */
 
 
@@ -15557,6 +15909,7 @@ Object.assign(window.SWARM, {
   /* [/slot:exports:route] */
 
   /* [slot:exports:shell] */
+  toast, shellToast, shellEmpty, shellSkeleton, shellFuzzy, shellRank, shellKeysOpen, shellKeysClose, openCmdk, closeCmdk, shellTyping,
   /* [/slot:exports:shell] */
 
   /* [slot:exports:chat] */
