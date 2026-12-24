@@ -746,7 +746,7 @@ html[data-theme=paper] .rt-chart,html[data-theme=light] .rt-chart,html[data-them
 .board-seg button{display:inline-flex;align-items:center;gap:5px}.board-seg .i{width:14px;height:14px}
 .board-lanehint{margin:-4px 4px 8px;font-size:11.5px}
 .board-ic{display:flex;align-items:center;gap:6px;min-width:0}.board-ic .i{width:14px;height:14px;flex:none;color:var(--soft)}
-.board-kanban .kb-card{cursor:pointer}
+.board-kanban .kb-card{cursor:pointer}.board-kanban .kb-card .spread{flex-wrap:nowrap;gap:6px}.board-kanban .kb-card .pill{flex:none}
 .board-kanban .kb-card:hover{border-color:var(--line2)}
 .board-kanban .kb-card:focus-visible,.board-node:focus-visible,.board-chip:focus-visible,.board-wrap:focus-visible,.board-table tbody tr:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .board-task{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;line-height:1.4;color:var(--text)}
@@ -8858,7 +8858,7 @@ function renderNodeBoard(scene) {
         <span class="nb-port in"></span><span class="nb-port out"></span>
         <span class="board-node-ic">${boardNodeIcon(n)}</span>
         <span class="board-node-body"><b class="nowrap">${esc(n.label)}</b>
-        <span class="nowrap subtle">${esc(a ? modelLabel(a.ref || a.model) : n.sub || "")}</span>
+        <span class="nowrap subtle">${esc(a ? boardModel(a) : n.sub || "")}</span>
         ${a ? `<span class="nb-meta"><i class="board-dot st-${STATUS_CLASS(a.status)}"></i>${esc(a.status)} · <span data-board-time="${esc(a.id)}">${boardDur(boardElapsed(a))}</span> · ${fmtMoney(a.cost)}${n.tools ? ` · ${n.tools} tool${n.tools === 1 ? "" : "s"}` : ""}</span>` : n.kind !== "reviewer" ? `<span class="nb-meta"><i class="board-dot st-${STATUS_CLASS(n.status)}"></i>${esc(n.status || "")}</span>` : ""}</span>
       </button>` }).join("")}
     </div>
@@ -8897,7 +8897,7 @@ function renderBoardView() {
   const tab = (id, icon, label) => `<button class="${mode === id ? "active" : ""}" aria-pressed="${mode === id}" data-action="board-show" data-m="${id}">${icon} ${label}</button>`;
   const hasAgents = !!sw?.agents?.length || state.approvalQueue.length > 0;
   return `<div class="grid board-view">
-    ${hero("Swarm board", "Watch and audit the swarm live: who is working, on which model, what it cost and what each agent handed over.",
+    ${hero("Swarm board", "See who is working, on which model, at what cost, and what they handed over.",
       `${src === "swarm" ? `<div class="seg board-seg">${tab("kanban", I.squareKanban, "Kanban")}${tab("nodes", I.network, "Graph")}${tab("table", I.table, "Table")}</div>` : ""}
        <div class="seg"><button class="${src === "swarm" ? "active" : ""}" data-action="board-src" data-s="swarm">Swarm</button><button class="${src === "workflow" ? "active" : ""}" data-action="board-src" data-s="workflow" ${run ? "" : `disabled title="Run a workflow first"`}>Workflow</button><button class="${src === "room" ? "active" : ""}" data-action="board-src" data-s="room" title="Swarms other people in your room are sharing">Room${MP.peers.size ? " · " + MP.peers.size : ""}</button></div>
        ${state.swarms.length > 1 && src === "swarm" ? `<select data-action-change="board-swarm" aria-label="Swarm to show" style="width:auto;max-width:240px">${state.swarms.slice(0, 30).map((x) => `<option value="${esc(x.id)}" ${x.id === sw?.id ? "selected" : ""}>${esc((x.objective || "run").slice(0, 40))} · ${x.agents.length}</option>`).join("")}</select>` : ""}`)}
@@ -15638,12 +15638,13 @@ function boardQuiet(a) {
 }
 function boardPulse(a) { const q = boardQuiet(a); return { w: clamp(100 - q / 1.2, 6, 100), cls: q > 90 ? "quiet" : q > 30 ? "slow" : "", text: q < 3 ? "Active now" : "Last activity " + boardDur(q * 1000) + " ago" } }
 function boardPill(st) { return `<span class="pill ${{ run: "info", ok: "ok", bad: "bad", wait: "warn" }[STATUS_CLASS(st)] || ""}">${esc(st)}</span>` }
+function boardModel(a) { return String(modelLabel(a.ref || a.model) || a.model || "").replace(/^:+/, "") }
 function boardCard(a) {
   const tool = a.toolCalls?.at(-1), p = a.status === "running" ? boardPulse(a) : null, label = ROLES[a.role]?.label || a.role, stopped = a.status === "failed" || a.status === "interrupted";
   return `<div class="kb-card st-${STATUS_CLASS(a.status)}" tabindex="0" role="button" aria-label="${esc(label + ", " + a.status + ". " + (a.task || ""))}" draggable="true" ondragstart="event.dataTransfer.setData('text/plain',this.dataset.id)" data-board-card="${esc(a.id)}" data-action="board-open" data-id="${esc(a.id)}">
     <div class="spread"><b class="board-ic">${boardRoleIcon(a.role)}<span class="nowrap">${esc(label)}</span></b>${boardPill(a.status)}</div>
     <p class="board-task">${esc((a.task || "").slice(0, 200))}</p>
-    <p class="subtle nowrap" title="${esc(a.ref || a.model)}">${esc(modelLabel(a.ref || a.model))}</p>
+    <p class="subtle nowrap" title="${esc(a.ref || a.model)}">${esc(boardModel(a))}</p>
     <div class="board-facts"><span data-board-time="${esc(a.id)}">${boardDur(boardElapsed(a))}</span><span>${fmtNum(a.tokens)} tokens</span><span>${fmtMoney(a.cost)}</span>${a.verdict ? `<span>score ${esc(a.verdict.score)}</span>` : ""}${a.resumeOf ? "<span>took over</span>" : ""}</div>
     ${tool ? `<p class="board-tool">${I.wrench}<span class="nowrap">${esc(tool.name)}${tool.ok === false ? " (failed)" : ""}${a.toolCalls.length > 1 ? " · " + a.toolCalls.length + " calls" : ""}</span></p>` : ""}
     ${p ? `<div class="board-pulse" title="${esc(p.text)}"><i class="${p.cls}" data-board-pulse="${esc(a.id)}" style="width:${p.w}%"></i></div><p class="subtle" style="font-size:11px" data-board-quiet="${esc(a.id)}">${esc(p.text)}</p>` : ""}
@@ -15661,7 +15662,7 @@ function boardFilterBar(sw) {
     <div class="board-row">${Object.entries(st).map(([v, n]) => chip("statuses", v, v[0].toUpperCase() + v.slice(1), `<i class="board-dot st-${STATUS_CLASS(v)}" style="margin:0"></i>`, n)).join("")}<span class="board-sep"></span>${Object.entries(roles).map(([v, n]) => chip("roles", v, ROLES[v]?.label || v, boardRoleIcon(v), n)).join("")}</div></div>`;
 }
 function boardCols() {
-  return [["role", "Agent", (a) => ROLES[a.role]?.label || a.role], ["status", "Status", (a) => ({ running: 0, failed: 1, interrupted: 2, done: 3 }[a.status] ?? 4)], ["task", "Task", (a) => (a.task || "").toLowerCase()], ["model", "Model", (a) => modelLabel(a.ref || a.model).toLowerCase()],
+  return [["role", "Agent", (a) => ROLES[a.role]?.label || a.role], ["status", "Status", (a) => ({ running: 0, failed: 1, interrupted: 2, done: 3 }[a.status] ?? 4)], ["task", "Task", (a) => (a.task || "").toLowerCase()], ["model", "Model", (a) => boardModel(a).toLowerCase()],
     ["time", "Time", (a) => boardElapsed(a) || 0, 1], ["tokens", "Tokens", (a) => a.tokens || 0, 1], ["cost", "Cost", (a) => a.cost || 0, 1], ["score", "Score", (a) => a.verdict?.score ?? -1, 1]];
 }
 function boardSorted(agents) {
@@ -15672,7 +15673,7 @@ function boardTable(sw) {
   const p = boardPrefs(), rows = boardSorted((sw?.agents || []).filter(boardMatch));
   if (!rows.length) return `<div class="empty board-empty">${I.funnel}<div>No agent matches these filters.</div><button class="btn" data-action="board-clear">Clear filters</button></div>`;
   return `<div class="board-tablewrap"><table class="board-table"><thead><tr>${boardCols().map(([id, label, , num]) => `<th class="${num ? "num" : ""}" ${p.sort === id ? `aria-sort="${p.dir === 1 ? "ascending" : "descending"}"` : ""}><button data-action="board-sort" data-k="${id}">${label}${p.sort === id ? (p.dir === 1 ? I.arrowUp : I.arrowDown) : ""}</button></th>`).join("")}</tr></thead>
-    <tbody>${rows.map((a) => `<tr tabindex="0" data-board-card="${esc(a.id)}" data-action="board-open" data-id="${esc(a.id)}"><td><b class="board-ic">${boardRoleIcon(a.role)}${esc(ROLES[a.role]?.label || a.role)}</b></td><td>${boardPill(a.status)}</td><td class="board-tasktd" title="${esc(a.task)}">${esc(a.task)}</td><td class="nowrap" title="${esc(a.ref || a.model)}">${esc(modelLabel(a.ref || a.model))}</td><td class="num" data-board-time="${esc(a.id)}">${boardDur(boardElapsed(a))}</td><td class="num">${fmtNum(a.tokens)}</td><td class="num">${fmtMoney(a.cost)}</td><td class="num">${a.verdict ? esc(a.verdict.score) : "Not judged"}</td></tr>`).join("")}</tbody></table></div>`;
+    <tbody>${rows.map((a) => `<tr tabindex="0" data-board-card="${esc(a.id)}" data-action="board-open" data-id="${esc(a.id)}"><td><b class="board-ic">${boardRoleIcon(a.role)}${esc(ROLES[a.role]?.label || a.role)}</b></td><td>${boardPill(a.status)}</td><td class="board-tasktd" title="${esc(a.task)}">${esc(a.task)}</td><td class="nowrap" title="${esc(a.ref || a.model)}">${esc(boardModel(a))}</td><td class="num" data-board-time="${esc(a.id)}">${boardDur(boardElapsed(a))}</td><td class="num">${fmtNum(a.tokens)}</td><td class="num">${fmtMoney(a.cost)}</td><td class="num">${a.verdict ? esc(a.verdict.score) : "Not judged"}</td></tr>`).join("")}</tbody></table></div>`;
 }
 function boardEmpty(sw) {
   return `<div class="empty board-empty">${I.squareKanban}<div><b>${sw ? "This run has no agents yet" : "No swarm yet"}</b><p class="subtle">Give the orchestrator a job that needs several agents. Each one appears here as soon as it starts.</p></div><button class="btn primary" data-nav="orchestrator">${I.play} Start a swarm</button></div>`;
@@ -15697,7 +15698,7 @@ function boardDrawer(sw, run, src) {
   }
   const label = ROLES[a.role]?.label || a.role, chain = boardChain(sw, a), finds = (sw.blackboard || []).filter((b) => (b.agent === a.role || b.agent === label) && (!b.model || b.model === a.model || b.model === a.ref)), kv = (k, v) => `<div><b title="${esc(v)}">${esc(v)}</b><span>${k}</span></div>`;
   return wrap(label + " details", `${head(boardRoleIcon(a.role), label, a.status)}
-    <div class="board-kv">${kv("Model", modelLabel(a.ref || a.model))}${kv("Time", boardDur(boardElapsed(a)))}${kv("Tokens", fmtNum(a.tokens))}${kv("Cost", fmtMoney(a.cost))}${kv("Tool calls", String((a.toolCalls || []).length))}${kv("Judge score", a.verdict ? String(a.verdict.score) : "Not judged")}</div>
+    <div class="board-kv">${kv("Model", boardModel(a))}${kv("Time", boardDur(boardElapsed(a)))}${kv("Tokens", fmtNum(a.tokens))}${kv("Cost", fmtMoney(a.cost))}${kv("Tool calls", String((a.toolCalls || []).length))}${kv("Judge score", a.verdict ? String(a.verdict.score) : "Not judged")}</div>
     <section><h4>Task</h4><div>${esc(a.task)}</div>${a.doneCriteria?.length ? `<ul class="subtle" style="margin:6px 0 0;padding-left:18px">${a.doneCriteria.map((c) => `<li>${esc(typeof c === "string" ? c : c.text || "")}</li>`).join("")}</ul>` : ""}</section>
     ${a.error ? `<section><h4>What went wrong</h4><div class="banner warn"><div>${esc(a.error)}</div></div></section>` : ""}
     ${chain.length > 1 ? `<section><h4>Handoff chain</h4><div class="board-chain">${chain.map((x) => `<button class="board-chip" aria-pressed="${x.id === a.id}" data-action="board-open" data-id="${esc(x.id)}">${boardRoleIcon(x.role)}${esc(ROLES[x.role]?.label || x.role)} <small>${esc(x.status)}</small></button>`).join(I.arrowRight)}</div></section>` : ""}
