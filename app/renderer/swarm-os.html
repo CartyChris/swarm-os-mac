@@ -748,6 +748,28 @@ html[data-theme=paper] .rt-chart,html[data-theme=light] .rt-chart,html[data-them
 /* [/slot:css:chat] */
 
 /* [slot:css:insight] */
+.insight-cards{display:grid;gap:var(--gap);grid-template-columns:repeat(auto-fit,minmax(min(100%,330px),1fr))}
+.insight-card{min-width:0}.insight-card h3{margin:0 0 2px}.insight-big{font-size:21px;font-weight:650;letter-spacing:-.02em}
+.insight-sub{font-size:11.5px;color:var(--muted);margin:0 0 10px}
+.insight-cols{display:block;width:100%;height:92px;border-bottom:1px solid var(--line2)}
+.insight-cols .b{fill:var(--accent)}.insight-cols .h{fill:transparent}.insight-cols g:hover .h{fill:var(--panel3)}
+.insight-axis{display:flex;justify-content:space-between;font-size:10.5px;color:var(--muted);margin-top:5px;font-family:var(--mono)}
+.insight-bars{display:grid;gap:7px}.insight-bar{display:grid;grid-template-columns:minmax(76px,32%) minmax(0,1fr) auto;gap:9px;align-items:center;font-size:12px}
+.insight-bar>span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.insight-bar svg{display:block;width:100%;height:9px}
+.insight-bar .n{font-family:var(--mono);font-size:11px;color:var(--soft);white-space:nowrap}
+.insight-key{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;margin-top:9px}.insight-key i{display:inline-block;width:9px;height:9px;border-radius:3px;margin-right:6px}
+.insight-tip{position:fixed;z-index:9999;pointer-events:none;max-width:320px;padding:7px 10px;border-radius:9px;border:1px solid var(--line2);background:var(--bg,#111);color:var(--text);font-size:12px;line-height:1.45;white-space:pre-line;box-shadow:0 8px 24px rgba(0,0,0,.28)}
+.insight-tools{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px}.insight-tools input[type=text],.insight-tools input:not([type]){flex:1;min-width:150px;max-width:380px}.insight-tools select{width:auto}
+.insight-wf{display:grid;gap:1px}.insight-span{display:grid;grid-template-columns:minmax(0,38%) minmax(0,1fr) 62px;gap:10px;align-items:center;border-radius:8px;font-size:12.5px;min-height:30px}
+.insight-span:hover,.insight-span.sel{background:var(--panel3)}.insight-span .nm{display:flex;align-items:center;gap:5px;min-width:0}
+.insight-span .nm button.t{flex:1;min-width:0;text-align:left;background:none;border:0;color:var(--text);font:inherit;padding:6px 2px;cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.insight-tw{flex:none;width:20px;height:20px;display:grid;place-items:center;background:none;border:0;color:var(--muted);cursor:pointer;border-radius:5px;padding:0}.insight-tw svg{width:13px;height:13px;transition:transform .13s}.insight-tw.shut svg{transform:rotate(-90deg)}
+.insight-track{position:relative;height:12px;border-radius:4px;background:var(--panel3)}.insight-track i{position:absolute;top:0;bottom:0;border-radius:3px;background:var(--accent);min-width:2px}.insight-track i.bad{background:var(--red,#e5484d)}.insight-track i.live{opacity:.5}
+.insight-span .ms{font-family:var(--mono);font-size:11px;color:var(--muted);text-align:right}
+.insight-detail{margin:2px 0 8px 24px;padding:10px 12px;border:1px solid var(--line);border-radius:var(--r3);background:var(--panel2);font-size:12px}
+.insight-detail dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:3px 14px;margin:0 0 9px}.insight-detail dt{color:var(--muted)}.insight-detail dd{margin:0;overflow-wrap:anywhere}
+@media(max-width:620px){.insight-span{grid-template-columns:minmax(0,1fr) 30% 52px;gap:7px}}
+@media(prefers-reduced-motion:reduce){.insight-tw svg{transition:none}}
 /* [/slot:css:insight] */
 
 </style>
@@ -10028,56 +10050,7 @@ function renderActivity() {
   </div>`;
 }
 
-function renderTrace() {
-  const spans = RUN.spans.slice(-400);
-  const byId = Object.fromEntries(spans.map(s => [s.id, s]));
-  const roots = spans.filter(s => !s.parent || !byId[s.parent]);
-  const kids = id => spans.filter(s => s.parent === id);
-  const maxMs = Math.max(1, ...spans.map(s => s.ms || 0));
-  const row = (s, depth) => {
-    const w = clamp(((s.ms || 0) / maxMs) * 100, 1, 100);
-    return `<tr>
-      <td style="padding-left:${10 + depth * 18}px">
-        <span class="pill ${s.kind === "model" ? "info" : s.kind === "agent" ? "accent" : s.kind === "cli" ? "warn" : ""}">${esc(s.kind)}</span>
-        <span style="margin-left:7px">${esc(s.label)}</span>
-      </td>
-      <td style="width:38%"><div class="progress" style="height:5px"><i style="width:${w}%;background:${s.ok === false ? "var(--danger)" : "linear-gradient(90deg,var(--accent),var(--blue))"}"></i></div></td>
-      <td class="mono">${fmtMs(s.ms)}</td>
-      <td class="mono">${s.tokens ? fmtNum(s.tokens) : "—"}</td>
-      <td class="mono">${s.cost ? fmtMoney(s.cost) : "—"}</td>
-      <td>${s.ok === false ? `<span class="pill bad" title="${esc(s.error || "")}">failed</span>` : `<span class="pill ok">ok</span>`}</td>
-    </tr>` + kids(s.id).map(k => row(k, depth + 1)).join("");
-  };
-  const prov = Object.entries(RUN.metrics.byProvider || {});
-  return `<div class="grid">
-    ${hero("Trace", "Every model call, agent dispatch, search and CLI spawn in this run, nested by who called whom, with what it cost.",
-      `<button class="btn" data-action="export-trace">Export trace</button><button class="btn" data-action="clear-trace">Clear</button>`)}
-    <div class="metrics">
-      <div class="metric"><b>${RUN.metrics.calls}</b><span>Model calls</span></div>
-      <div class="metric"><b>${RUN.metrics.agents}</b><span>Agents</span></div>
-      <div class="metric"><b>${RUN.metrics.toolCalls}</b><span>Tool calls</span></div>
-      <div class="metric"><b>${RUN.metrics.searches}</b><span>Searches</span></div>
-      <div class="metric"><b>${RUN.metrics.fetches}</b><span>Pages read</span></div>
-      <div class="metric"><b>${RUN.metrics.cacheHits}</b><span>Cache hits</span></div>
-      <div class="metric"><b>${fmtNum(RUN.metrics.tokens)}</b><span>Tokens</span></div>
-      <div class="metric"><b>${fmtMoney(RUN.metrics.cost)}</b><span>Metered cost</span></div>
-    </div>
-    ${prov.length ? `<div class="panel">
-      <div class="panel-title"><div><h3>Spend by provider</h3><p>Subscription providers are marked — their usage lands on that plan, not in the dollar total.</p></div></div>
-      <table class="data"><thead><tr><th>Provider</th><th>Calls</th><th>Tokens</th><th>Cost</th></tr></thead><tbody>
-        ${prov.sort((a, b) => b[1].calls - a[1].calls).map(([pid, v]) => `<tr>
-          <td>${esc(providerCfg(pid).label)} ${v.subscription ? `<span class="pill accent">plan</span>` : ""}</td>
-          <td>${v.calls}</td><td>${fmtNum(v.tokens)}</td>
-          <td>${v.subscription && !v.cost ? `<span class="subtle">on plan</span>` : fmtMoney(v.cost)}</td></tr>`).join("")}
-      </tbody></table></div>` : ""}
-    <div class="panel">
-      <div class="panel-title"><div><h3>Span tree</h3><p>${spans.length} span(s) recorded.</p></div></div>
-      ${spans.length ? `<table class="data"><thead><tr><th>What</th><th>Duration</th><th>Time</th><th>Tokens</th><th>Cost</th><th></th></tr></thead>
-        <tbody>${roots.map(r => row(r, 0)).join("")}</tbody></table>`
-      : `<div class="empty">Nothing recorded yet. Run something.</div>`}
-    </div>
-  </div>`;
-}
+function renderTrace() { return insightTraceView() }
 
 /* ============================================================================
    SIMPLE LAYOUT — one window, one box, nothing else.
@@ -13676,13 +13649,7 @@ function renderMonitor() {
   return `<div class="grid">
     ${hero("Telemetry", "Everything this app does is logged locally: model calls, tool calls, agent dispatches, imports, failures. The graph is built from your own stores, not a demo feed.",
       `<button class="btn" data-action="export-events">Export log</button><button class="btn danger" data-action="clear-events">Clear log</button>`)}
-    <div class="metrics">
-      <div class="metric"><b>${state.events.length}</b><span>Events</span></div>
-      <div class="metric"><b>${state.events.filter(e => e.level === "error").length}</b><span>Errors</span></div>
-      <div class="metric"><b>${state.swarms.length}</b><span>Swarms</span></div>
-      <div class="metric"><b>${state.runs.length}</b><span>Lane runs</span></div>
-      <div class="metric"><b>${state.artifacts.length}</b><span>Artifacts</span></div>
-    </div>
+    ${insightDash()}
     ${renderRiskAndLegend()}
     <div class="cols2">
       <div class="panel">
@@ -13699,7 +13666,7 @@ function renderMonitor() {
         <div class="panel">
           <div class="panel-title"><div><h3>Recent events</h3></div></div>
           <div class="scroll" style="max-height:320px">
-            ${state.events.slice(0, 60).map(e => `<div class="rowitem"><span class="ico">${e.level === "error" ? "✗" : e.level === "warn" ? "!" : "·"}</span><div class="info"><b style="font-weight:500">${esc(e.label)}</b><p>${esc(e.type)} · ${fmtTime(e.created)}${e.ms ? " · " + fmtMs(e.ms) : ""}</p></div>${e.level ? `<span class="pill ${lv(e.level)}">${esc(e.level)}</span>` : ""}</div>`).join("") || `<div class="empty">Nothing logged yet.</div>`}
+            ${state.events.slice(0, 60).map(e => `<div class="rowitem"><span class="ico">${e.level === "error" ? I.circleX : e.level === "warn" ? I.triangleAlert : I.dot}</span><div class="info"><b style="font-weight:500">${esc(e.label)}</b><p>${esc(e.type)} · ${fmtTime(e.created)}${e.ms ? " · " + fmtMs(e.ms) : ""}</p></div>${e.level ? `<span class="pill ${lv(e.level)}">${esc(e.level)}</span>` : ""}</div>`).join("") || `<div class="empty">Nothing logged yet.</div>`}
           </div>
         </div>
       </div>
@@ -14844,7 +14811,12 @@ async function doAction(action, el) {
     /* [/slot:actions:chat] */
 
     /* [slot:actions:insight] */
-    /* [/slot:actions:insight] */
+        case "insight-range": { insightUi().range = el.dataset.range; return render() }
+    case "insight-fold": { const u = insightUi(); u.shut[el.dataset.id] = !u.shut[el.dataset.id]; return render() }
+    case "insight-span": { const u = insightUi(); u.sel = u.sel === el.dataset.id ? "" : el.dataset.id; return render() }
+    case "insight-zoom": { const u = insightUi(); u.zoom = el.dataset.id || ""; return render() }
+    case "insight-errs": { const u = insightUi(); u.errs = !u.errs; return render() }
+/* [/slot:actions:insight] */
 
     default: console.warn("Unhandled action:", action);
   }
@@ -15358,7 +15330,19 @@ function selfTest() {
   /* [/slot:selftest:chat] */
 
   /* [slot:selftest:insight] */
-  /* [/slot:selftest:insight] */
+    check("telemetry counts only real events in range", () => {
+    const keep = state.events, now = Date.now(), at = m => new Date(now - m * 60000).toISOString();
+    try {
+      state.events = [{ type: "model", label: "a", created: at(5), ok: true, ms: 1000, tokens: 100, cost: .02, provider: "p1" }, { type: "model", label: "b", created: at(9), ok: false, ms: 50, provider: "p1" }, { type: "model", label: "old", created: at(300), ok: true, ms: 9000, tokens: 900, cost: 1, provider: "p2" }, { type: "tool", label: "x → grep", created: at(2), tool: "grep", ok: true }];
+      const d = insightStats("1h", now);
+      return d.calls === 2 && d.failed === 1 && Math.abs(d.cost - .02) < 1e-9 && d.tokens === 100 && d.tools.grep?.calls === 1 && !d.prov.p2 && d.p50 === 1000 && insightStats("24h", now).calls === 3 ? true : JSON.stringify({ calls: d.calls, failed: d.failed, cost: d.cost });
+    } finally { state.events = keep }
+  });
+  check("trace rows keep ancestors of failures and honour collapse", () => {
+    const sp = [{ id: "a", kind: "agent", label: "A" }, { id: "b", parent: "a", kind: "model", label: "B", ok: false }, { id: "c", parent: "a", kind: "model", label: "C", ok: true }], ids = u => insightTraceRows(sp, { shut: {}, ...u }).map(r => r.s.id).join("");
+    return ids({}) === "abc" && ids({ errs: true }) === "ab" && ids({ shut: { a: true } }) === "a" && ids({ zoom: "b" }) === "b" ? true : [ids({}), ids({ errs: true }), ids({ shut: { a: true } }), ids({ zoom: "b" })].join("|");
+  });
+/* [/slot:selftest:insight] */
 
   return { pass, fail, results };
 }
@@ -15512,6 +15496,93 @@ async function boot() {
 
 
 /* [slot:js:insight] */
+/* Telemetry, trace, history and memory tools. UI state lives on state.insight. */
+function insightUi() { return state.insight || (state.insight = { range: "7d", shut: {}, zoom: "", sel: "", errs: false, tq: "", cmp: [], hq: "", hsort: "new", edit: "", dupes: null, group: false }) }
+const INSIGHT_RANGES = { "1h": ["Last hour", 36e5], "24h": ["Last 24 hours", 864e5], "7d": ["Last 7 days", 6048e5], "30d": ["Last 30 days", 2592e6], all: ["All time", 0] };
+function insightPct(sorted, p) { return sorted.length ? sorted[Math.min(sorted.length - 1, Math.max(0, Math.ceil(p * sorted.length) - 1))] : null }
+/* Everything the dashboard shows, computed only from logged events and saved runs. */
+function insightStats(range, now = Date.now()) {
+  const span = INSIGHT_RANGES[range]?.[1], at = e => Date.parse(e.created) || 0;
+  const all = state.events.map(at).filter(Boolean);
+  const from = span ? now - span : (all.length ? Math.min(...all) : now - 864e5), width = Math.max(1, now - from);
+  const inR = e => { const t = at(e); return t >= from && t <= now };
+  const ev = state.events.filter(inR), calls = ev.filter(e => e.type === "model"), N = range === "1h" ? 12 : range === "24h" ? 24 : range === "7d" ? 28 : 30;
+  const buckets = Array.from({ length: N }, (_, i) => ({ from: from + width * i / N, to: from + width * (i + 1) / N, cost: 0, tokens: 0, calls: 0 }));
+  const prov = {}, tools = {};
+  for (const e of calls) {
+    const b = buckets[Math.min(N - 1, Math.floor((at(e) - from) / width * N))];
+    b.cost += Number(e.cost) || 0; b.tokens += Number(e.tokens) || 0; b.calls++;
+    const p = prov[e.provider || "unknown"] ||= { calls: 0, failed: 0, tokens: 0, cost: 0 };
+    p.calls++; p.tokens += Number(e.tokens) || 0; p.cost += Number(e.cost) || 0; if (e.ok === false) p.failed++;
+  }
+  for (const e of ev) if (e.type === "tool" || e.type === "mcp") { const k = e.tool || e.label.split(" → ").pop().split(" — ")[0]; const t = tools[k] ||= { calls: 0, failed: 0 }; t.calls++; if (e.ok === false) t.failed++ }
+  const ms = calls.filter(e => e.ok !== false && e.ms != null).map(e => Number(e.ms)).sort((a, b) => a - b), failed = calls.filter(e => e.ok === false).length;
+  return { from, now, ev, buckets, prov, tools, ms, calls: calls.length, failed, ok: calls.length - failed, cost: calls.reduce((n, e) => n + (Number(e.cost) || 0), 0), tokens: calls.reduce((n, e) => n + (Number(e.tokens) || 0), 0), p50: insightPct(ms, .5), p95: insightPct(ms, .95), swarms: state.swarms.filter(inR), runs: state.runs.filter(inR) };
+}
+function insightCols(rows, val, tip, label) {
+  const max = Math.max(...rows.map(val), 0);
+  return `<svg class="insight-cols" viewBox="0 0 ${rows.length} 100" preserveAspectRatio="none" role="img" aria-label="${esc(label)}">${rows.map((r, i) => { const v = val(r), h = max ? Math.max(v ? 2 : 0, v / max * 96) : 0; return `<g data-insight-tip="${esc(tip(r))}"><rect class="h" x="${i}" y="0" width="1" height="100"/><rect class="b" x="${i + .12}" y="${(100 - h).toFixed(2)}" width=".76" height="${h.toFixed(2)}"/></g>` }).join("")}</svg>`;
+}
+function insightBars(rows, empty) {
+  const max = Math.max(1, ...rows.map(r => r.n));
+  return rows.length ? `<div class="insight-bars">${rows.map(r => `<div class="insight-bar" data-insight-tip="${esc(r.tip)}"><span>${esc(r.name)}</span><svg viewBox="0 0 100 9" preserveAspectRatio="none" aria-hidden="true"><rect width="100" height="9" fill="var(--panel3)"/><rect width="${(r.n / max * 100).toFixed(2)}" height="9" fill="var(--accent)"/></svg><span class="n">${fmtNum(r.n)}${r.failed ? ` <span style="color:var(--red)">${r.failed} failed</span>` : ""}</span></div>`).join("")}</div>` : `<div class="empty">${esc(empty)}</div>`;
+}
+function insightDash() {
+  const ui = insightUi(), d = insightStats(ui.range), when = b => fmtTime(b.from) + " to " + fmtTime(b.to);
+  const axis = `<div class="insight-axis"><span>${esc(fmtTime(d.from))}</span><span>now</span></div>`;
+  const card = (title, big, sub, body) => `<section class="panel insight-card"><h3>${title}</h3>${big ? `<div class="insight-big">${big}</div>` : ""}<p class="insight-sub">${sub}</p>${body}</section>`;
+  const picker = `<div class="insight-tools"><div class="chips" role="group" aria-label="Time range">${Object.entries(INSIGHT_RANGES).map(([k, v]) => `<button class="chip ${ui.range === k ? "active" : ""}" aria-pressed="${ui.range === k}" data-action="insight-range" data-range="${k}">${v[0]}</button>`).join("")}</div><span class="subtle">${fmtNum(d.ev.length)} events, ${d.swarms.length} swarms, ${d.runs.length} lane runs</span></div>`;
+  if (!d.calls && !Object.keys(d.tools).length) return picker + `<div class="panel empty">No model or tool calls ${ui.range === "all" ? "recorded yet. Run a swarm or send a chat message and the charts fill in" : "in this period. Pick a longer range, or run something"}.</div>`;
+  const edges = [1000, 2000, 4000, 8000, 16000, 32000, Infinity], lat = edges.map((e, i) => ({ lo: i ? edges[i - 1] : 0, hi: e, n: d.ms.filter(m => m >= (i ? edges[i - 1] : 0) && m < e).length }));
+  const ln = b => b.hi === Infinity ? "over 32s" : `${b.lo / 1000} to ${b.hi / 1000}s`;
+  const provs = Object.entries(d.prov).sort((a, b) => b[1].calls - a[1].calls), tools = Object.entries(d.tools).sort((a, b) => b[1].calls - a[1].calls), okPct = d.calls ? d.ok / d.calls * 100 : 0;
+  const pn = id => id === "unknown" ? "Unknown" : (providerCfg(id)?.label || id);
+  return picker + `<div class="insight-cards">
+    ${card("Cost", fmtMoney(d.cost), "Metered cost. Calls on a subscription plan count as $0.", insightCols(d.buckets, b => b.cost, b => `${when(b)}\n${fmtMoney(b.cost)}, ${b.calls} calls`, "Cost over time") + axis)}
+    ${card("Tokens", fmtNum(d.tokens), "Prompt and reply tokens, as reported by each provider.", insightCols(d.buckets, b => b.tokens, b => `${when(b)}\n${fmtNum(b.tokens)} tokens, ${b.calls} calls`, "Tokens over time") + axis)}
+    ${card("Success and failure", d.calls ? okPct.toFixed(okPct === 100 ? 0 : 1) + "% succeeded" : "No model calls", `${fmtNum(d.calls)} model calls`, d.calls ? `<svg viewBox="0 0 100 12" preserveAspectRatio="none" style="display:block;width:100%;height:14px" role="img" aria-label="${d.ok} succeeded, ${d.failed} failed"><rect width="${okPct}" height="12" fill="var(--green)"/><rect x="${okPct}" width="${100 - okPct}" height="12" fill="var(--red)"/></svg><div class="insight-key"><span><i style="background:var(--green)"></i>${fmtNum(d.ok)} succeeded</span><span><i style="background:var(--red)"></i>${fmtNum(d.failed)} failed</span></div>` : "")}
+    ${card("Response time", d.ms.length ? fmtMs(d.p50) + " typical" : "No timings", d.ms.length ? `Half finish within ${fmtMs(d.p50)}, 95% within ${fmtMs(d.p95)}. Successful calls only.` : "No successful call has a recorded duration.", d.ms.length ? insightCols(lat, b => b.n, b => `${ln(b)}\n${b.n} calls`, "Calls by response time") + `<div class="insight-axis"><span>under 1s</span><span>4 to 8s</span><span>over 32s</span></div>` : "")}
+    ${card("Calls by provider", "", "Model calls sent to each provider.", insightBars(provs.map(([k, v]) => ({ name: pn(k), n: v.calls, failed: v.failed, tip: `${pn(k)}\n${v.calls} calls, ${v.failed} failed\n${fmtNum(v.tokens)} tokens, ${fmtMoney(v.cost)}` })), "No model calls in this period."))}
+    ${card("Tool use", "", tools.length > 8 ? `Top 8 of ${tools.length} tools.` : "Built-in and MCP tools.", insightBars(tools.slice(0, 8).map(([k, v]) => ({ name: k, n: v.calls, failed: v.failed, tip: `${k}\n${v.calls} calls, ${v.failed} failed` })), "No tool calls in this period."))}
+  </div>
+  <details class="panel" data-keep="insight-table" ${keepOpen("insight-table")}><summary style="cursor:pointer"><b>Show the numbers as a table</b></summary><table class="data" style="margin-top:10px"><thead><tr><th>Period</th><th>Calls</th><th>Tokens</th><th>Cost</th></tr></thead><tbody>${d.buckets.filter(b => b.calls).map(b => `<tr><td>${esc(when(b))}</td><td>${b.calls}</td><td>${fmtNum(b.tokens)}</td><td>${fmtMoney(b.cost)}</td></tr>`).join("") || `<tr><td colspan="4">No model calls.</td></tr>`}</tbody></table></details>`;
+}
+/* Rows for the waterfall: the visible tree, honouring zoom, collapse and the filters. */
+function insightTraceRows(spans, ui) {
+  const by = new Map(spans.map(s => [s.id, s])), kids = new Map(); spans.forEach(s => { const p = by.has(s.parent) ? s.parent : ""; kids.has(p) ? kids.get(p).push(s) : kids.set(p, [s]) });
+  const q = (ui.tq || "").toLowerCase().trim(); let keep = null;
+  if (ui.errs || q) { keep = new Set(); for (const s of spans) if ((!ui.errs || s.ok === false) && (!q || (s.kind + " " + s.label).toLowerCase().includes(q))) for (let x = s; x && !keep.has(x.id); x = by.get(x.parent)) keep.add(x.id) }
+  const out = [], walk = (s, depth) => { if (keep && !keep.has(s.id)) return; const k = kids.get(s.id) || []; out.push({ s, depth, kids: k.length }); if (!ui.shut[s.id]) k.forEach(c => walk(c, depth + 1)) };
+  const z = by.get(ui.zoom); (z ? [z] : kids.get("") || []).forEach(s => walk(s, 0));
+  return out;
+}
+function insightTraceView() {
+  const ui = insightUi(), spans = RUN.spans.slice(-600), now = performance.now(), end = s => s.t0 + (s.ms ?? now - s.t0), m = RUN.metrics, bad = spans.filter(s => s.ok === false).length;
+  const rows = insightTraceRows(spans, ui), z = spans.find(s => s.id === ui.zoom), scope = z ? [z] : spans, t0 = Math.min(...scope.map(s => s.t0)), t1 = Math.max(...scope.map(end)), w = Math.max(1, t1 - t0);
+  const row = ({ s, depth, kids }) => {
+    const l = clamp((s.t0 - t0) / w * 100, 0, 100), r = clamp((end(s) - t0) / w * 100, 0, 100), live = s.ms == null, st = live ? "running" : s.ok === false ? "failed" : "ok";
+    return `<div class="insight-span ${ui.sel === s.id ? "sel" : ""}" data-insight-tip="${esc(`${s.label}\n${s.kind}, ${st}, ${fmtMs(end(s) - s.t0)}, started at +${fmtMs(s.t0 - t0)}${s.tokens ? `\n${fmtNum(s.tokens)} tokens, ${fmtMoney(s.cost)}` : ""}${s.error ? "\n" + String(s.error).slice(0, 160) : ""}`)}">
+      <div class="nm" style="padding-left:${Math.min(depth, 8) * 13}px">${kids ? `<button class="insight-tw ${ui.shut[s.id] ? "shut" : ""}" data-action="insight-fold" data-id="${s.id}" aria-expanded="${!ui.shut[s.id]}" aria-label="${ui.shut[s.id] ? "Expand" : "Collapse"} ${esc(s.label)}">${I.chevronDown}</button>` : `<span style="width:20px;flex:none"></span>`}<span class="pill ${s.ok === false ? "bad" : ""}">${esc(s.kind)}</span><button class="t" data-action="insight-span" data-id="${s.id}" aria-expanded="${ui.sel === s.id}">${esc(s.label)}</button></div>
+      <div class="insight-track"><i class="${s.ok === false ? "bad" : live ? "live" : ""}" style="left:${l.toFixed(2)}%;width:${Math.max(0, r - l).toFixed(2)}%"></i></div><span class="ms">${live ? "running" : fmtMs(s.ms)}</span></div>
+      ${ui.sel === s.id ? `<div class="insight-detail"><dl><dt>Status</dt><dd>${st}</dd><dt>Started</dt><dd>${esc(clock(s.start))}</dd><dt>Duration</dt><dd>${live ? "still running" : fmtMs(s.ms)}</dd>${s.meta?.model ? `<dt>Model</dt><dd>${esc(s.meta.model)}</dd>` : ""}${s.meta?.provider ? `<dt>Provider</dt><dd>${esc(s.meta.provider)}</dd>` : ""}${s.tokens ? `<dt>Tokens</dt><dd>${fmtNum(s.tokens)}</dd><dt>Cost</dt><dd>${fmtMoney(s.cost)}</dd>` : ""}${s.error ? `<dt>Error</dt><dd style="color:var(--red)">${esc(s.error)}</dd>` : ""}</dl><button class="btn tiny" data-action="insight-zoom" data-id="${s.id}">${I.search} Zoom to this span</button></div>` : ""}`;
+  };
+  return `<div class="grid">${hero("Trace", "Every model call, agent, search and CLI spawn in this run, placed on one timeline and nested by who called whom.", `<button class="btn" data-action="export-trace">${I.download} Export trace</button><button class="btn" data-action="clear-trace">${I.trash2} Clear</button>`)}
+    <div class="metrics">${[[m.calls, "Model calls"], [m.agents, "Agents"], [m.toolCalls, "Tool calls"], [m.searches, "Searches"], [m.fetches, "Pages read"], [m.cacheHits, "Cache hits"], [fmtNum(m.tokens), "Tokens"], [fmtMoney(m.cost), "Metered cost"]].map(([v, l]) => `<div class="metric"><b>${v}</b><span>${l}</span></div>`).join("")}</div>
+    <div class="panel"><div class="panel-title"><div><h3>Waterfall</h3><p>${spans.length ? `${spans.length} spans over ${fmtMs(w)}, ${bad} failed.` : "Nothing recorded yet."}</p></div></div>
+      <div class="insight-tools"><input id="insightTq" data-insight-in="tq" placeholder="Find a span" aria-label="Find a span" value="${esc(ui.tq)}"><button class="chip ${ui.errs ? "active" : ""}" aria-pressed="${ui.errs}" data-action="insight-errs">Failed only (${bad})</button>${z ? `<button class="btn small" data-action="insight-zoom" data-id="">${I.x} Leave zoom: ${esc(z.label.slice(0, 40))}</button>` : ""}</div>
+      ${rows.length ? `<div class="insight-wf">${rows.map(row).join("")}</div><div class="insight-axis"><span>0</span><span>${fmtMs(w / 2)}</span><span>${fmtMs(w)}</span></div>` : `<div class="empty">${spans.length ? "No span matches these filters." : state.settings.traceEnabled ? "Nothing recorded yet. Run a swarm and its calls appear here live." : "Tracing is off. Turn it on in Settings to record spans."}</div>`}
+    </div></div>`;
+}
+function insightTip(target, x, y) {
+  let el = document.getElementById("insightTip"); const t = target?.closest?.("[data-insight-tip]");
+  if (!t) { el?.remove(); return }
+  if (!el) { el = document.createElement("div"); el.id = "insightTip"; el.className = "insight-tip"; el.setAttribute("role", "tooltip"); document.body.appendChild(el) }
+  el.textContent = t.dataset.insightTip; const r = el.getBoundingClientRect();
+  el.style.left = Math.max(6, Math.min(innerWidth - r.width - 6, x + 14)) + "px"; el.style.top = (y + r.height + 22 > innerHeight ? y - r.height - 10 : y + 16) + "px";
+}
+document.addEventListener("pointermove", e => insightTip(e.target, e.clientX, e.clientY), { passive: true });
+document.addEventListener("input", e => { const k = e.target?.dataset?.insightIn; if (k) { insightUi()[k] = e.target.value; scheduleRender(120) } });
+document.addEventListener("change", e => { const k = e.target?.dataset?.insightSel; if (k) { insightUi()[k] = e.target.value; render() } });
 /* [/slot:js:insight] */
 
 
