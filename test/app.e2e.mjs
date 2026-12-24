@@ -25,6 +25,45 @@ fs.mkdirSync(outDir, { recursive: true });
 const CHROME = process.env.CHROME_PATH || ["/opt/pw-browsers/chromium-1194/chrome-linux/chrome", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"].find((p) => fs.existsSync(p));
 
 const seen = [];
+// Holds a scripted stream in the middle until the test has looked at it, so slow machines see the same thing as fast ones.
+let holdStream = null;
+/* Scripted models for the agent hand-over tests: each answers from what it was actually sent. */
+const scripts = {
+  // Refuses anything over 3,000 tokens, exactly like a small hosted model.
+  "tiny-window": (b) => { const n = Math.ceil(JSON.stringify(b.messages).length / 3.6); return n > 3000 ? { status: 400, error: "This model's maximum context length is 3000 tokens. However, your messages resulted in " + n + " tokens." } : { text: "TINY READ " + (JSON.stringify(b.messages).match(/MARK-[A-Z]+/g) || []).join(" ") }; },
+  // Calls a tool until it has no tools left, then must still answer.
+  "tool-loop": (b) => b.tools?.length ? { call: ["post_finding", { finding: "step " + b.messages.length }] } : { text: "WRAPPED UP " + (/step 2/.test(JSON.stringify(b.messages)) ? "with its steps" : "without its steps") },
+  "says-nothing": () => ({ text: "" }),
+  "no-such-model": () => ({ status: 404, error: "model not found" }),
+  // Gets one agent's work back, then is gone before it can answer. (Not a credit error: that rests the whole provider for later tests.)
+  "dies-midway": (b) => b.messages.some((m) => m.role === "tool") ? { status: 404, error: "model was unloaded" } : { call: ["spawn_agent", { role: "coder", task: "Do MARK-PART", model: "ollama:tiny-window" }] },
+  "blocked": (b) => {
+    const tool = b.messages.find((m) => m.role === "tool");
+    if (tool) return { text: "UNBLOCKED BY: " + JSON.stringify(JSON.parse(tool.content).results.map((r) => [r.status, r.output || r.partial_output || ""])) };
+    return b.tools?.some((t) => t.function.name === "spawn_helpers") ? { call: ["spawn_helpers", { blocked_by: "no parser for this format", wait: "first", helpers: [{ role: "coder", name: "fast", task: "Parse it one way", model: "ollama:helper" }, { role: "coder", name: "slow", task: "Parse it another way", model: "ollama:slowpoke" }] }] } : { text: "I HAVE NO HELPER TOOL" };
+  },
+  "helper": (b) => ({ text: "HELPED " + (/no parser for this format/.test(JSON.stringify(b.messages)) ? "knowing the blocker" : "blind") + (b.tools?.some((t) => t.function.name === "spawn_helpers") ? " CAN-SPAWN" : "") }),
+  "slowpoke": () => ({ text: "slow words ".repeat(400), slow: true }),
+  // Starts a background swarm, waits for one agent, stands the other down, then answers with what came back.
+  "conductor": (b) => {
+    const done = b.messages.filter((m) => m.role === "tool").map((m) => m.name || "");
+    const last = [...b.messages].reverse().find((m) => m.role === "tool");
+    if (!done.length) return { call: ["spawn_swarm", { background: true, agents: [{ name: "quick", role: "coder", task: "Quick part", model: "ollama:helper" }, { name: "dawdler", role: "writer", task: "Redundant part", model: "ollama:slowpoke" }] }] };
+    if (done.length === 1) return { call: ["wait_for_agents", { until: "any" }] };
+    if (done.length === 2) return { call: ["stand_down_agents", { agents: ["dawdler"], reason: "quick already covers it" }] };
+    return { text: "CONDUCTED " + last.content };
+  }
+};
+async function playScript(res, body) {
+  const out = scripts[body.model](body);
+  if (out.status) { res.writeHead(out.status, { "Content-Type": "application/json" }); return res.end(JSON.stringify({ error: { message: out.error } })); }
+  const delta = out.call ? { tool_calls: [{ index: 0, id: "call_" + seen.length, type: "function", function: { name: out.call[0], arguments: JSON.stringify(out.call[1]) } }] } : { content: out.text };
+  if (!body.stream) { res.writeHead(200, { "Content-Type": "application/json" }); return res.end(JSON.stringify({ choices: [{ index: 0, message: { role: "assistant", ...delta }, finish_reason: "stop" }] })); }
+  res.writeHead(200, { "Content-Type": "text/event-stream" });
+  const send = (d) => res.write("data: " + JSON.stringify({ choices: [{ index: 0, delta: d }] }) + "\n\n");
+  if (out.slow) { for (const p of out.text.match(/[\s\S]{1,30}/g)) { if (res.destroyed) return; send({ content: p }); await new Promise((r) => setTimeout(r, 100)); } } else send(delta);
+  res.end("data: [DONE]\n\n");
+}
 const ollama = http.createServer((req, res) => {
   const json = (o) => { res.writeHead(200, { "Content-Type": "application/json" }); res.end(JSON.stringify(o)); };
   if (req.url === "/api/tags") return json({ models: [{ name: "nomic-embed-text:latest" }, { name: "llama3.2:3b" }] });
@@ -38,6 +77,7 @@ const ollama = http.createServer((req, res) => {
         if (body.stream) { res.writeHead(200, { "Content-Type": "text/event-stream" }); res.write("data: " + JSON.stringify({ choices: [{ index: 0, delta: { role: "assistant", content } }] }) + "\n\n"); return res.end("data: [DONE]\n\n"); }
         res.writeHead(200, { "Content-Type": "application/json" }); return res.end(JSON.stringify({ choices: [{ index: 0, message: { role: "assistant", content }, finish_reason: "stop" }] }));
       }
+      if (scripts[body.model]) return playScript(res, body);
       if (body.model === "quota-model") { res.writeHead(429, { "Content-Type": "application/json" }); return res.end(JSON.stringify({ error: { message: "Rate limit reached: daily usage limit exceeded" } })); }
       const last = [...body.messages].reverse().find((m) => m.role === "user");
       const lastText = String(typeof last?.content === "string" ? last.content : "");
@@ -108,9 +148,11 @@ function gameReply(prompt) {
 async function streamSlow(res, text, ms = 35) {
   res.writeHead(200, { "Content-Type": "text/event-stream" });
   const parts = text.match(/[\s\S]{1,40}/g);
+  let sent = 0;
   for (const p of parts) {
     res.write("data: " + JSON.stringify({ choices: [{ index: 0, delta: { content: p } }] }) + "\n\n");
     await new Promise((r) => setTimeout(r, ms));
+    if (holdStream && /segment 5/.test(text.slice(0, sent += p.length))) await holdStream;
   }
   res.write("data: " + JSON.stringify({ choices: [{ index: 0, delta: {}, finish_reason: "stop" }], usage: { prompt_tokens: 5, completion_tokens: 50 } }) + "\n\n");
   res.end("data: [DONE]\n\n");
@@ -263,6 +305,8 @@ test("the app's own selfTest passes", async (t) => {
 test("an HTML app streams into the dock and previews before it is finished", async (t) => {
   if (skip) return t.skip(skip);
   await page.evaluate(() => { SWARM.state.settings.requireDoD = false; SWARM.state.settings.useTools = false; SWARM.state.layout = "simple"; SWARM.render(); });
+  let release; holdStream = new Promise((r) => { release = r; });
+  t.after(() => { release(); holdStream = null; });
   await page.evaluate(() => { window.__run = SWARM.runOrchestrator("Build me a GAME: snake"); });
   // Mid-stream: the dock is open, the item is still being written, and the preview already has partial HTML.
   const mid = await page.waitForFunction(() => {
@@ -274,6 +318,7 @@ test("an HTML app streams into the dock and previews before it is finished", asy
   assert.equal(mid.open, true);
   assert.equal(mid.card, true, "chat should show a writing card in place of the code");
   await page.screenshot({ path: path.join(outDir, "artifact-streaming.png") });
+  release(); holdStream = null;
   await page.evaluate(() => window.__run);
   const end = await page.evaluate(() => {
     const a = SWARM.state.artifacts.find((x) => x.name === "snake.html");
@@ -884,6 +929,8 @@ test("every view fits a phone: no sideways scrolling, menu becomes a drawer", as
   const bad = await page.evaluate(async () => {
     const out = [];
     SWARM.state.layout = "advanced";
+    // Folder names can be long and have nowhere to break, as macOS temporary folders do.
+    SWARM.state.bridge.terminalRoot = "/private/var/folders/" + "x".repeat(90) + "/work";
     for (const v of SWARM.VIEWS.map((x) => x.id)) {
       SWARM.state.view = v; SWARM.render();
       await new Promise((r) => setTimeout(r, 30));
@@ -1082,6 +1129,137 @@ test("full desktop: XFCE streams live over VNC through pfterm, view only until y
   await page.evaluate(() => { for (const [id, w] of SWARM.OSUI.wins) if (w.app === "desktop") w.win.querySelector(".os-x").click(); });
   assert.equal(await page.evaluate(() => SWARM.VNCV.rfb), null, "closing the window closes the VNC connection");
   await page.evaluate(() => SWARM.computeTool("run_command", { command: "pkill -f 'mousepad --disable-server' || true" }));
+});
+
+/* ---- agents passing work on ---- */
+async function handover(fn, arg) {
+  await page.route("https://gen.pollinations.ai/v1/chat/completions", (r) => r.fulfill({ status: 200, contentType: "application/json", headers: { "Access-Control-Allow-Origin": "*" }, body: JSON.stringify({ choices: [{ index: 0, message: { role: "assistant", content: "BACKUP GOT " + (String(r.request().postData()).match(/MARK-[A-Z]+/g) || []).join(" ") }, finish_reason: "stop" }] }) }));
+  try {
+    return await page.evaluate(async ({ body, arg }) => {
+      const s = SWARM.state.settings, keep = { ...s };
+      Object.assign(s, { fallbackChain: false, useTools: true, agentTools: true, requireDoD: false, jevRouting: false, webSearch: false, memoryExtract: false, critiqueRevise: false });
+      const sw = { id: "swarm_ho_" + Math.random().toString(36).slice(2), agents: [], toolLog: [], blackboard: [], objective: "hand-over test", created: new Date().toISOString(), status: "running" };
+      SWARM.state.swarms.unshift(sw);
+      const own = !SWARM.RUN.active; SWARM.RUN.abort = null;
+      try { return await (0, eval)("(" + body + ")")(sw, s, arg) } finally { for (const k of Object.keys(s)) delete s[k]; Object.assign(s, keep); if (own) SWARM.RUN.abort = null }
+    }, { body: fn.toString(), arg });
+  } finally { await page.unroute("https://gen.pollinations.ai/v1/chat/completions"); }
+}
+
+test("context: a brief too long for the model is pruned to its real window and still answered", async (t) => {
+  if (skip) return t.skip(skip);
+  const r = await handover(async (sw) => {
+    const a = await SWARM.runAgent({ role: "analyst", task: "MARK-START " + "lorem ipsum ".repeat(4000) + " MARK-END", model: "ollama:tiny-window" }, sw);
+    return { status: a.status, output: a.output, error: a.error, resumedBy: a.resumedBy, window: SWARM.ctxWindow("ollama:tiny-window"), cut: a.context?.cut };
+  });
+  assert.equal(r.status, "done", JSON.stringify(r));
+  assert.match(r.output, /MARK-START.*MARK-END/, "both ends of the brief must reach the model");
+  assert.equal(r.window, 3000); assert.equal(r.resumedBy, undefined); assert.ok(r.cut > 0);
+});
+
+test("handoff: an empty answer, a missing model and used-up tool rounds never end an agent without its work", async (t) => {
+  if (skip) return t.skip(skip);
+  const r = await handover(async (sw) => {
+    const run = (model) => SWARM.runAgent({ role: "coder", task: "Do it. MARK-TASK", model: "ollama:" + model }, sw);
+    const a = await run("says-nothing"), b = await run("no-such-model"), c = await run("tool-loop");
+    return [a, b, c].map((x) => ({ status: x.status, output: x.output, by: !!x.resumedBy, tools: x.toolCalls.length }));
+  });
+  assert.deepEqual([r[0].status, r[0].by, r[1].status, r[1].by], ["done", true, "done", true], JSON.stringify(r));
+  assert.match(r[0].output, /BACKUP GOT MARK-TASK/); assert.match(r[1].output, /BACKUP GOT MARK-TASK/);
+  assert.equal(r[2].output, "WRAPPED UP with its steps"); assert.equal(r[2].by, false);
+});
+
+test("handoff: when the orchestrator's own model dies mid-run, another one gets its results and finishes", async (t) => {
+  if (skip) return t.skip(skip);
+  const r = await handover(async (_sw, s) => {
+    s.orchestratorModel = "ollama:dies-midway";
+    await SWARM.runOrchestrator("Please answer MARK-USER");
+    const sw = SWARM.state.swarms[0], m = SWARM.state.sessions.flatMap((x) => x.messages).filter((x) => x.swarmId === sw.id).at(-1);
+    return { status: sw.status, text: m.content, handoffs: sw.handoffs || [], agents: sw.agents.map((a) => a.output) };
+  });
+  assert.equal(r.status, "complete", JSON.stringify(r)); assert.deepEqual(r.agents, ["TINY READ MARK-PART"]);
+  assert.equal(r.handoffs.length, 1); assert.equal(r.handoffs[0].from, "ollama:dies-midway");
+  assert.match(r.text, /BACKUP GOT/); assert.match(r.text, /MARK-USER/); assert.match(r.text, /TINY READ|MARK-PART/);
+});
+
+test("retry keeps the results an agent was waiting for; same-role agents see each other's findings", async (t) => {
+  if (skip) return t.skip(skip);
+  const r = await handover(async (sw) => {
+    const a = await SWARM.runAgent({ role: "coder", name: "first", task: "MARK-ONE", model: "ollama:tiny-window" }, sw);
+    a.output = "result MARK-NEEDED";
+    const b = await SWARM.runAgent({ role: "coder", task: "MARK-TWO", model: "ollama:tiny-window", needs: [{ name: "first", agentId: a.id }] }, sw);
+    const c = await SWARM.runsRetry(b.id);
+    sw.blackboard.push({ agent: "coder", agentId: a.id, finding: "from the other coder", confidence: "high" });
+    const seen = await SWARM.runAgentTool("read_findings", {}, { swarm: sw, role: "coder", who: { agentId: b.id }, label: "t", searched: [] });
+    return { b: b.output, c: c.output, seen: seen.count };
+  });
+  assert.match(r.b, /MARK-NEEDED/); assert.match(r.c, /MARK-NEEDED/); assert.equal(r.seen, 1);
+});
+
+test("Stop ends a run even while a tool is waiting for your approval", async (t) => {
+  if (skip) return t.skip(skip);
+  const r = await handover(async (sw, s) => {
+    s.approveTools = true; s.approveList = ["post_finding"];
+    SWARM.RUN.active = true; SWARM.RUN.abort = new AbortController();
+    const p = SWARM.runAgent({ role: "coder", task: "x", model: "ollama:tool-loop" }, sw);
+    for (let i = 0; i < 100 && !SWARM.state.approvalQueue.length; i++) await new Promise((ok) => setTimeout(ok, 50));
+    const asked = SWARM.state.approvalQueue.length; SWARM.stopRun();
+    const a = await Promise.race([p, new Promise((ok) => setTimeout(() => ok(null), 4000))]);
+    SWARM.RUN.active = false; SWARM.RUN.abort = null;
+    return { asked, ended: !!a, left: SWARM.state.approvalQueue.length };
+  });
+  assert.deepEqual(r, { asked: 1, ended: true, left: 0 });
+});
+
+test("self-unblocking: off, a blocked agent has no helper tool; on, it races helpers, keeps the first success and stands the other down", async (t) => {
+  if (skip) return t.skip(skip);
+  const run = async (sw, s, on) => {
+    s.selfUnblock = on;
+    const a = await SWARM.runAgent({ role: "coder", name: "stuck", task: "Parse the file", model: "ollama:blocked" }, sw);
+    return { status: a.status, output: a.output, agents: sw.agents.map((x) => ({ name: x.name, status: x.status, down: x.stoodDown?.reason, child: x.parentId === a.id, kept: (x.output || "").length, resumed: !!x.resumeOf })) };
+  };
+  const off = await handover(run, false);
+  assert.equal(off.output, "I HAVE NO HELPER TOOL"); assert.equal(off.agents.length, 1);
+  const on = await handover(run, true);
+  assert.equal(on.status, "done", JSON.stringify(on));
+  assert.match(on.output, /HELPED knowing the blocker/); assert.doesNotMatch(on.output, /CAN-SPAWN/);
+  assert.equal(on.agents.length, 3, JSON.stringify(on.agents));
+  const slow = on.agents.find((x) => x.name === "slow");
+  assert.ok(slow.child && slow.status === "failed" && /fast already solved it/.test(slow.down), JSON.stringify(slow));
+  await page.evaluate(() => { SWARM.state.currentSwarmId = SWARM.state.swarms[0].id; SWARM.state.layout = "advanced"; SWARM.state.view = "swarm"; SWARM.render(); });
+  await page.screenshot({ path: path.join(outDir, "self-unblock.png") });
+});
+
+test("self-unblocking: helpers respect the agent ceiling and end when their agent is stopped", async (t) => {
+  if (skip) return t.skip(skip);
+  const r = await handover(async (sw, s) => {
+    s.selfUnblock = true; s.maxAgentsPerRun = 1;
+    const full = await SWARM.runAgent({ role: "coder", task: "x", model: "ollama:helper" }, sw);
+    const no = await SWARM.unblockTool("spawn_helpers", { blocked_by: "b", helpers: [{ role: "coder", task: "t" }] }, { swarm: sw, agent: full });
+    s.maxAgentsPerRun = 24;
+    const p = SWARM.runAgent({ role: "coder", name: "boss", task: "x", model: "ollama:slowpoke" }, sw), boss = sw.agents.at(-1);
+    await SWARM.unblockTool("assist_agent", { agent: "boss", note: "look left", task: "dig", role: "coder", model: "ollama:slowpoke" }, { swarm: sw });
+    for (let i = 0; i < 60 && !sw.agents.at(-1).output; i++) await new Promise((ok) => setTimeout(ok, 50));
+    const helper = sw.agents.at(-1);
+    const down = await SWARM.unblockTool("stand_down_agents", { agents: ["boss"], reason: "not needed" }, { swarm: sw });
+    await p;
+    return { no, helps: helper.parentId === boss.id, status: [boss.status, helper.status], down: down.stood_down.length, count: sw.agents.length };
+  });
+  assert.equal(r.no.ok, false); assert.match(r.no.error, /ceiling/);
+  assert.deepEqual([r.helps, r.status, r.down, r.count], [true, ["failed", "failed"], 1, 3]);
+});
+
+test("self-unblocking: the orchestrator steers a background swarm, stands a redundant agent down and keeps its work", async (t) => {
+  if (skip) return t.skip(skip);
+  const r = await handover(async (_sw, s) => {
+    s.selfUnblock = true; s.orchestratorModel = "ollama:conductor";
+    const t0 = Date.now(); await SWARM.runOrchestrator("Conduct it");
+    const sw = SWARM.state.swarms[0], m = SWARM.state.sessions.flatMap((x) => x.messages).filter((x) => x.swarmId === sw.id).at(-1);
+    return { text: m.content, ms: Date.now() - t0, tools: sw.toolLog.map((x) => x.name + ":" + x.ok), agents: sw.agents.map((a) => [a.name, a.status]), running: sw.agents.filter((a) => a.status === "running").length };
+  });
+  assert.deepEqual(r.tools, ["spawn_swarm:true", "wait_for_agents:true", "stand_down_agents:true"], JSON.stringify(r));
+  assert.match(r.text, /CONDUCTED.*dawdler.*stood down/s);
+  assert.deepEqual(r.agents, [["quick", "done"], ["dawdler", "failed"]]); assert.equal(r.running, 0);
 });
 
 test("cloud sandbox: commands run in the workspace without a function call each, and a kept desktop is stopped, resumed and deleted", async (t) => {

@@ -6,7 +6,13 @@ SWARM OS is an agentic super harness. You talk to one orchestrator model, and it
 - **On the web, from any phone or laptop.** Deploy it to Vercel. It installs to the home screen and includes an optional cloud bridge.
 - **As a single HTML file in a browser**, next to the standalone bridge script.
 
-## Newest: steering, timelines and a calmer interface
+## Newest: agents that hand over, trim and unblock themselves
+
+- **Context that fits.** Before every model call the prompt is measured against that model's own window. If it is too long, old tool results are shortened first, then old turns, then whole early steps become one line each; the task and the newest results stay. Whatever was cut can be read back with `recall_context`. If a provider still says "too long", its real limit is learned and the call is sent again. An agent card shows **context trimmed** when this happened.
+- **Handoffs that carry everything.** When an agent fails for any reason other than your Stop, a limit or the budget, another model takes over with the original task, checkpoints, tool results, findings, saved artifacts, helpers' work and the partial output, sized to its window. The orchestrator itself is handed over the same way. Unfinished work is passed on, marked as unfinished, instead of being dropped.
+- **Self-unblocking (off by default).** Turn it on in **Settings > Providers > Run controls**, or with **Self-unblock** under the message box. A stuck agent can start helpers, race several approaches and keep the first that works, or send help to another agent. The orchestrator can run a swarm in the background and stand down agents that are redundant. Limits: helpers per agent (3), levels of helpers (1), the agent ceiling and the budget. It needs models that can call tools.
+
+## Steering, timelines and a calmer interface
 
 - **Swarm engine.** Agents can depend on each other (`depends_on`), `best_of` runs one task on several models and lets a judge pick or merge, `refine` loops a critic, and any agent can have a time, token or cost limit. Partial work is always kept.
 - **Steering.** Stop, retry or continue a single agent on another model. A timeline shows every agent, and **Work log** exports the whole run as one Markdown file.
