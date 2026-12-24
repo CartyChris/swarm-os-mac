@@ -8855,12 +8855,18 @@ if (typeof document !== "undefined") document.addEventListener("pointerdown", (e
    Schedules run while SWARM OS is open (the Mac app, or a tab left open).
    ========================================================================== */
 const AUTO_NODE_TYPES = {
-  trigger: { icon: "⚡", label: "Trigger", color: "var(--amber)", cfg: { mode: "manual", everyMin: 60 } },
-  agent: { icon: "🤖", label: "Agent", color: "var(--accent)", cfg: { role: "researcher", prompt: "{{input}}", model: "" } },
-  command: { icon: "⌨", label: "Command", color: "var(--green)", cfg: { command: "echo hello", timeoutSec: 120 } },
-  web: { icon: "🌐", label: "Web page", color: "var(--blue)", cfg: { url: "https://example.com", via: "reader" } },
-  condition: { icon: "⑂", label: "Condition", color: "var(--violet)", cfg: { test: "changed", value: "" } },
-  output: { icon: "📤", label: "Output", color: "var(--red)", cfg: { kind: "artifact", name: "result.md" } }
+  trigger: { icon: I.zap, label: "Trigger", color: "var(--amber)", cfg: { mode: "manual", everyMin: 60 } },
+  agent: { icon: I.bot, label: "Agent", color: "var(--accent)", cfg: { role: "researcher", prompt: "{{input}}", model: "" } },
+  swarm: { icon: I.network, label: "Swarm", color: "var(--accent2)", cfg: { objective: "{{input}}" } },
+  command: { icon: I.terminal, label: "Command", color: "var(--green)", cfg: { command: "echo hello", timeoutSec: 120 } },
+  web: { icon: I.globe, label: "Web page", color: "var(--blue)", cfg: { url: "https://example.com", via: "reader" } },
+  set: { icon: I.pencil, label: "Transform", color: "var(--blue)", cfg: { op: "template", value: "{{input}}" } },
+  condition: { icon: I.gitBranch, label: "Condition", color: "var(--violet)", cfg: { test: "changed", value: "" } },
+  loop: { icon: I.refreshCw, label: "Loop", color: "var(--violet)", cfg: { split: "lines", max: 10, until: "" } },
+  merge: { icon: I.layers, label: "Merge", color: "var(--violet)", cfg: { mode: "join" } },
+  wait: { icon: I.clock, label: "Wait", color: "var(--amber)", cfg: { seconds: 5 } },
+  notify: { icon: I.radio, label: "Notify", color: "var(--red)", cfg: { message: "{{input}}" } },
+  output: { icon: I.download, label: "Output", color: "var(--red)", cfg: { kind: "artifact", name: "result.md" } }
 };
 const AUTO = { running: new Set(), timer: 0 };
 function automations() { return state.settings.automations || (state.settings.automations = []) }
@@ -8870,72 +8876,45 @@ function autoTemplate(kind) {
   if (kind === "price") return { ...base, name: "Price watch", nodes: [n("t", "trigger", 40, 120, { mode: "schedule", everyMin: 60 }), n("w", "web", 300, 120, { url: "https://example.com/product" }), n("a", "agent", 560, 120, { role: "analyst", prompt: "From this page, reply with ONLY the current price as a number, or NONE.\n\n{{input}}" }), n("c", "condition", 820, 120, { test: "changed" }), n("o", "output", 1080, 60, { kind: "notify", name: "Price changed: {{input}}" }), n("m", "output", 1080, 190, { kind: "memory", name: "Last checked price: {{input}}" })], edges: [{ from: "t", to: "w" }, { from: "w", to: "a" }, { from: "a", to: "c" }, { from: "c", to: "o", branch: "true" }, { from: "c", to: "m", branch: "true" }] };
   if (kind === "brief") return { ...base, name: "Daily research brief", nodes: [n("t", "trigger", 40, 120, { mode: "schedule", everyMin: 1440 }), n("a", "agent", 300, 120, { role: "researcher", prompt: "Research what changed in the last 24 hours in AI agent tooling. Five bullets, each with a source URL." }), n("o", "output", 560, 120, { kind: "artifact", name: "brief-{{date}}.md" })], edges: [{ from: "t", to: "a" }, { from: "a", to: "o" }] };
   if (kind === "tests") return { ...base, name: "Run tests and summarise", nodes: [n("t", "trigger", 40, 120, {}), n("c", "command", 300, 120, { command: "npm test 2>&1 | tail -60", timeoutSec: 600 }), n("a", "agent", 560, 120, { role: "qa", prompt: "Summarise these test results: what failed and the likely cause.\n\n{{input}}" }), n("o", "output", 820, 120, { kind: "artifact", name: "test-report.md" })], edges: [{ from: "t", to: "c" }, { from: "c", to: "a" }, { from: "a", to: "o" }] };
+  const line = (name, trig, list) => { const nodes = [n("t", "trigger", 40, 120, trig), ...list.map(([id, type, cfg], i) => n(id, type, 300 + i * 260, 120, cfg))]; return { ...base, name, nodes, edges: nodes.slice(1).map((x, i) => ({ from: nodes[i].id, to: x.id })) } };
+  if (kind === "watch") return { ...base, name: "Watch a page for changes", nodes: [n("t", "trigger", 40, 120, { mode: "schedule", everyMin: 180 }), n("page", "web", 300, 120, { url: "https://example.com", retries: 2, backoffSec: 5 }), n("diff", "condition", 560, 120, { test: "changed" }), n("sum", "agent", 820, 40, { role: "analyst", prompt: "This page changed since the last check. Say what it offers now in five short bullets.\n\n{{input}}" }), n("say", "notify", 1080, 40, { message: "The watched page changed: {{input}}" })], edges: [{ from: "t", to: "page" }, { from: "page", to: "diff" }, { from: "diff", to: "sum", branch: "true" }, { from: "sum", to: "say" }] };
+  if (kind === "triage") return { ...base, name: "Triage a folder", nodes: [n("t", "trigger", 40, 120, {}), n("files", "command", 300, 120, { command: "ls -1p | grep -v / | head -10" }), n("each", "loop", 560, 120, { split: "lines", max: 10 }), n("read", "command", 820, 40, { command: "head -c 3000 -- {{item}}", onError: "continue" }), n("sort", "agent", 1080, 40, { role: "analyst", prompt: "File: {{item}}\nReply with one line: file name, what it is, and keep, review or archive.\n\n{{input}}" }), n("o", "output", 820, 220, { kind: "artifact", name: "triage-{{date}}.md" })], edges: [{ from: "t", to: "files" }, { from: "files", to: "each" }, { from: "each", to: "read", branch: "each" }, { from: "read", to: "sort" }, { from: "each", to: "o", branch: "done" }] };
+  if (kind === "fix") return { ...base, name: "Test and fix loop", nodes: [n("t", "trigger", 40, 120, {}), n("tries", "loop", 300, 120, { split: "times", max: 3, until: "ALL TESTS PASSED" }), n("test", "command", 560, 40, { command: "(npm test 2>&1 && echo ALL TESTS PASSED) | tail -80", timeoutSec: 600 }), n("ok", "condition", 820, 40, { test: "contains", value: "ALL TESTS PASSED" }), n("fix", "agent", 1080, 100, { role: "coder", prompt: "These tests fail. Fix the cause in the workspace files, then say what you changed in two lines.\n\n{{input}}" }), n("o", "output", 560, 240, { kind: "artifact", name: "fix-report.md" })], edges: [{ from: "t", to: "tries" }, { from: "tries", to: "test", branch: "each" }, { from: "test", to: "ok" }, { from: "ok", to: "fix", branch: "false" }, { from: "tries", to: "o", branch: "done" }] };
+  if (kind === "critique") return line("Critique and revise", {}, [["draft", "agent", { role: "writer", prompt: "Write a one-page brief on: the main trade-offs of running AI agents locally." }], ["review", "agent", { role: "critic", prompt: "List the five most important weaknesses of this draft.\n\n{{input}}" }], ["revise", "agent", { role: "writer", prompt: "Rewrite the draft so every point in the critique is fixed.\n\nDraft:\n{{nodes.draft}}\n\nCritique:\n{{input}}" }], ["o", "output", { kind: "artifact", name: "revised-{{date}}.md" }]]);
+  if (kind === "runs") return line("Summarise swarm runs", { mode: "schedule", everyMin: 1440 }, [["list", "set", { op: "template", value: "{{runs}}" }], ["sum", "agent", { role: "analyst", prompt: "Summarise these swarm runs: what finished, what failed, and what to do next.\n\n{{input}}" }], ["o", "output", { kind: "artifact", name: "swarm-summary-{{date}}.md" }]]);
+  if (kind === "deep") return line("Swarm on an objective", {}, [["run", "swarm", { objective: "Compare three vector databases and recommend one, with sources." }], ["o", "output", { kind: "artifact", name: "swarm-result.md" }], ["say", "notify", { message: "The swarm finished its objective." }]]);
   return { ...base, name: "New automation", nodes: [n("t", "trigger", 40, 120, {})], edges: [] };
 }
 function fillTemplate(text, ctx) {
-  return String(text || "").replace(/\{\{\s*(input|date|time|nodes\.([a-z0-9_]+))\s*\}\}/gi, (m, k, id) => k === "input" ? ctx.input : k === "date" ? ts().slice(0, 10) : k === "time" ? ts().slice(11, 16) : (ctx.out[id] ?? ""));
+  return String(text || "").replace(/\{\{\s*(input|item|index|runs|date|time|nodes\.([a-z0-9_]+))((?:\.[\w-]+|\[(?:\d+|\*)\])*)\s*\}\}/gi, (m, k, id, path) => {
+    const v = id ? (ctx.out[id] ?? "") : k === "input" ? ctx.input : k === "item" ? (ctx.item ?? ctx.input) : k === "index" ? String((ctx.index ?? 0) + 1) : k === "runs" ? autoRunsText() : k === "date" ? ts().slice(0, 10) : ts().slice(11, 16);
+    return path ? autoText(autoPath(v, path)) : v;
+  });
 }
-async function runAutomation(au, why = "manual") {
+async function runAutomation(au, why = "manual", from = null) {
   if (AUTO.running.has(au.id)) return null;
-  AUTO.running.add(au.id); scheduleRender(0);
   const run = { id: uid("arun"), at: ts(), why, steps: [], status: "running" };
   au.runs = [run, ...(au.runs || [])].slice(0, 20);
-  const ctx = { input: "", out: {} };
+  const problems = autoValidate(au).filter((x) => x.level === "error");
+  if (problems.length) {
+    run.status = "failed"; run.ms = 0; run.error = "Not started. " + problems.map((x) => x.text).join(" "); au.lastRunAt = Date.now();
+    logEvent("workflow", "Automation not started: " + au.name + ": " + run.error.slice(0, 200), { level: "error" });
+    if (why !== "schedule") toast(problems[0].text);
+    await saveSettings(); scheduleRender(0); return run;
+  }
+  AUTO.running.add(au.id); scheduleRender(0);
+  const ctx = { input: "", out: { ...(from?.out || {}) }, item: from?.item, index: from?.index, why, left: 200 };
   const t0 = performance.now();
   logEvent("workflow", "Automation started: " + au.name + " (" + why + ")", { level: "info" });
   try {
-    const trig = au.nodes.find((x) => x.type === "trigger");
-    if (!trig) throw new Error("An automation needs a Trigger node.");
-    const queue = [{ id: trig.id, input: "" }];
-    let guard = 0;
-    while (queue.length && guard++ < 60) {
-      const { id, input } = queue.shift();
-      const node = au.nodes.find((x) => x.id === id); if (!node) continue;
-      ctx.input = input;
-      const step = { node: id, type: node.type, at: ts(), status: "running" }; run.steps.push(step); scheduleRender(0);
-      const c = node.cfg || {};
-      let out = input, branch = null;
-      switch (node.type) {
-        case "trigger": out = "Triggered (" + why + ") at " + ts(); break;
-        case "agent": {
-          const a = await runAgent({ role: c.role || "researcher", task: fillTemplate(c.prompt, ctx), model: c.model || undefined }, currentSwarm() || null, {});
-          if (a.status !== "done") throw new Error("Agent failed: " + (a.error || "no output"));
-          out = a.output; break;
-        }
-        case "command": { const r = await computeExec(fillTemplate(c.command, ctx), { timeoutSec: c.timeoutSec }); out = r.output; step.exit = r.exitCode; break }
-        case "web": {
-          const url = fillTemplate(c.url, ctx);
-          if (c.via === "browser") { await abAct("open", { url }); out = (await abAct("text")).text }
-          else { const r = await fetchUrl(url, 20000); if (!r.ok) throw new Error(r.error); out = r.content }
-          out = wrapUntrusted(String(out).slice(0, 20000)); break;
-        }
-        case "condition": {
-          const v = String(input || "").trim(), want = fillTemplate(c.value, ctx);
-          if (c.test === "changed") { const prev = au.memo[id]; branch = prev !== undefined && prev !== v ? "true" : "false"; if (prev === undefined) step.note = "first run: remembered " + v.slice(0, 40); au.memo[id] = v }
-          else if (c.test === "contains") branch = v.toLowerCase().includes(want.toLowerCase()) ? "true" : "false";
-          else if (c.test === "regex") { try { branch = new RegExp(want, "i").test(v) ? "true" : "false" } catch { throw new Error("Bad regex in condition") } }
-          else branch = v && !/^(none|no|false|0)$/i.test(v) ? "true" : "false";
-          step.branch = branch; break;
-        }
-        case "output": {
-          const name = fillTemplate(c.name, ctx);
-          if (c.kind === "artifact") { const a = await addArtifact({ name: name.replace(/[\\/]/g, "-"), language: langFromExt(extOf(name)) || "markdown", content: input, source: "automation:" + au.name, sessionId: currentSession().id }); step.artifact = a.id }
-          else if (c.kind === "memory") await saveMemory(name, { kind: "fact", source: "automation:" + au.name });
-          else { toast(name.slice(0, 160)); try { if (window.Notification && Notification.permission === "granted") new Notification("SWARM OS · " + au.name, { body: name.slice(0, 200) }) } catch { } }
-          out = input; break;
-        }
-      }
-      step.status = "done"; step.output = String(out || "").slice(0, 4000); ctx.out[id] = out;
-      for (const e of au.edges.filter((x) => x.from === id)) if (!e.branch || !branch || e.branch === branch) queue.push({ id: e.to, input: out });
-    }
+    await autoWalk(au, run, ctx, [from ? { id: from.id, input: from.input } : { id: au.nodes.find((x) => x.type === "trigger").id, input: "" }]);
     run.status = "done";
   } catch (e) {
-    run.status = "failed"; run.error = String(e.message || e);
-    const cur = run.steps.find((x) => x.status === "running"); if (cur) cur.status = "failed";
-    logEvent("workflow", "Automation failed: " + au.name + ": " + run.error.slice(0, 140), { level: "error" });
+    run.status = e.autoStopped ? "stopped" : "failed"; run.error = String(e.message || e);
+    logEvent("workflow", "Automation " + run.status + ": " + au.name + ": " + run.error.slice(0, 140), { level: e.autoStopped ? "warn" : "error" });
   } finally {
-    run.ms = Math.round(performance.now() - t0); au.lastRunAt = Date.now();
-    AUTO.running.delete(au.id); await saveSettings(); scheduleRender(0);
+    run.ms = Math.round(performance.now() - t0); au.lastRunAt = Date.now(); autoTrimRuns(au);
+    AUTO.running.delete(au.id); AUTO.stop?.delete(au.id); await saveSettings(); scheduleRender(0);
   }
   if (run.status === "done") logEvent("workflow", "Automation done: " + au.name + " · " + run.steps.length + " steps", { level: "info", ms: run.ms });
   return run;
@@ -14497,10 +14476,10 @@ async function doAction(action, el) {
     case "auto-toggle": { const au = automations().find((x) => x.id === state.autoSel) || automations()[0]; if (au) { au.enabled = !!el?.checked; if (au.enabled) au.lastRunAt = au.lastRunAt || 0; await saveSettings(); try { if (au.enabled && window.Notification && Notification.permission === "default") Notification.requestPermission() } catch { } } return render() }
     case "auto-add": {
       const au = automations().find((x) => x.id === state.autoSel) || automations()[0]; if (!au) return;
-      const type = el?.dataset.type, id = type.slice(0, 1) + (au.nodes.length + 1);
+      const type = el?.dataset.type; let k = au.nodes.length + 1; while (au.nodes.some((x) => x.id === type.slice(0, 1) + k)) k++; const id = type.slice(0, 1) + k;
       const last = au.nodes[au.nodes.length - 1];
       au.nodes.push({ id, type, x: (last?.x || 40) + 260, y: last?.y || 120, cfg: { ...AUTO_NODE_TYPES[type].cfg } });
-      if (last && last.type !== "output" && last.type !== "condition") au.edges.push({ from: last.id, to: id });
+      if (last && last.type !== "output" && last.type !== "condition") au.edges.push({ from: last.id, to: id, ...(last.type === "loop" ? { branch: "each" } : {}) });
       state.autoNode = id; await saveSettings(); return render();
     }
     case "auto-run": { const au = automations().find((x) => x.id === state.autoSel) || automations()[0]; if (au) runAutomation(au, "manual"); return }
@@ -15343,6 +15322,32 @@ function selfTest() {
   /* [/slot:selftest:board] */
 
   /* [slot:selftest:auto] */
+  check("Every automation in the gallery is a valid graph", () => {
+    for (const [k] of AUTO_GALLERY) { const au = autoTemplate(k), p = autoValidate(au); if (au.nodes.length < 3) return k + " fell back to the blank template"; if (p.length) return k + ": " + p[0].text }
+    return Object.values(AUTO_NODE_TYPES).every((t) => /<svg/.test(t.icon)) ? true : "a node type has no icon";
+  });
+  check("Automation checks catch circles, unknown types and broken links", () => {
+    const au = autoTemplate("critique"), has = (re) => autoValidate(au).some((x) => x.level === "error" && re.test(x.text));
+    au.edges.push({ from: "o", to: "draft" }); if (!has(/circle/)) return "a circle was accepted"; au.edges.pop();
+    au.edges.push({ from: "o", to: "ghost" }); if (!has(/does not exist/)) return "a broken link was accepted"; au.edges.pop();
+    au.nodes[1].type = "nope"; return has(/unknown type/) ? true : "an unknown type was accepted";
+  });
+  check("Automation templates read JSON paths without running code", () => {
+    const ctx = { input: 'note {"a":{"b":[{"c":"x"},{"c":"y"}]}}', out: {} };
+    const got = fillTemplate("{{input.a.b[1].c}} {{input.a.b[*].c}} {{input.constructor}}", ctx);
+    return got === 'y ["x","y"] ' ? true : "got: " + got;
+  });
+  check("Automation commands treat {{input}} as data, not as shell code", () => {
+    const got = autoShell("echo {{input}}", { input: "a'; rm -rf x; '", out: {} });
+    return got === "SWARM_V0='a'\\''; rm -rf x; '\\'''\necho \"$SWARM_V0\"" ? true : "got: " + got;
+  });
+  check("An n8n export maps its nodes and lists the ones it cannot", () => {
+    const au = autoImport({ name: "N", nodes: [{ name: "Go", type: "n8n-nodes-base.manualTrigger", position: [0, 0] }, { name: "Get", type: "n8n-nodes-base.httpRequest", position: [200, 0], parameters: { url: "https://e.x/{{ $json.id }}" } }, { name: "Chat", type: "n8n-nodes-base.slack", position: [400, 0] }, { name: "Hold", type: "n8n-nodes-base.wait", position: [600, 0], parameters: { amount: 2, unit: "minutes" } }], connections: { Go: { main: [[{ node: "Get" }]] }, Get: { main: [[{ node: "Chat" }]] }, Chat: { main: [[{ node: "Hold" }]] } } });
+    if (au.nodes.map((x) => x.type).join() !== "trigger,web,wait") return "nodes: " + au.nodes.map((x) => x.type).join();
+    if (!/\/\{\{input\.id\}\}$/.test(au.nodes[1].cfg.url) || au.nodes[2].cfg.seconds !== 120) return "settings were not carried over";
+    if (au.enabled || autoValidate(au).length) return "the import is not a valid, switched-off automation";
+    return au.importNotes.some((x) => /^Chat \(slack\)/.test(x)) ? true : "the Slack node was not listed";
+  });
   /* [/slot:selftest:auto] */
 
   /* [slot:selftest:desk] */
@@ -15492,6 +15497,246 @@ async function boot() {
 
 
 /* [slot:js:auto] */
+/* Automations engine: graph checks, the node walk, transforms, history and import/export. */
+const AUTO_GALLERY = [["brief", "Daily research brief", "Research a topic every day and save the brief."], ["watch", "Watch a page", "Check a page every three hours and tell you what changed."], ["triage", "Triage a folder", "Read each file and suggest keep, review or archive."], ["fix", "Test and fix loop", "Run the tests, let a coder fix them, and try again up to three times."], ["critique", "Critique and revise", "Draft, get a critique, then rewrite."], ["runs", "Summarise swarm runs", "A daily summary of what your swarms finished and what failed."], ["price", "Price watch", "Tell you when a price changes."], ["tests", "Run tests and summarise", "Run a test command and explain the failures."], ["deep", "Swarm on an objective", "Hand an objective to the full orchestrator and save the result."]];
+function autoText(v) { return v == null ? "" : typeof v === "string" ? v : JSON.stringify(v) }
+/* JSON out of plain text: the whole text, or the first complete object or array inside it. */
+function autoJson(v) {
+  if (typeof v !== "string") return v;
+  try { return JSON.parse(v) } catch { }
+  let tries = 0;
+  for (let i = 0; i < v.length && tries < 20; i++) {
+    if (v[i] !== "{" && v[i] !== "[") continue;
+    tries++; let depth = 0, str = false;
+    for (let j = i; j < v.length; j++) {
+      const c = v[j];
+      if (str) { if (c === "\\") j++; else if (c === '"') str = false; continue }
+      if (c === '"') str = true; else if (c === "{" || c === "[") depth++; else if (c === "}" || c === "]") { if (!--depth) { try { return JSON.parse(v.slice(i, j + 1)) } catch { break } } }
+    }
+  }
+  return undefined;
+}
+/* a.b[0].c and [*] over parsed JSON. Own keys only; nothing is evaluated. */
+function autoPath(value, path) {
+  let cur = [autoJson(value)], many = false;
+  for (const t of String(path || "").replace(/^\$/, "").match(/\[(\d+|\*)\]|[^.[\]]+/g) || []) {
+    const k = t.replace(/^\[|\]$/g, "");
+    if (k === "*") { many = true; cur = cur.flatMap((x) => Array.isArray(x) ? x : x && typeof x === "object" ? Object.values(x) : []) }
+    else cur = cur.map((x) => x != null && typeof x === "object" && Object.prototype.hasOwnProperty.call(x, k) ? x[k] : undefined).filter((x) => x !== undefined);
+  }
+  return many ? cur : cur[0];
+}
+function autoItems(input, cfg) {
+  const max = Math.max(1, Math.min(50, Number(cfg.max) || 10));
+  if (cfg.split === "times") return { items: Array.from({ length: max }, () => input), total: max };
+  let all;
+  if (cfg.split === "json") { const j = autoJson(input); if (!Array.isArray(j)) throw new Error("The loop expected a JSON list, but its input is not one."); all = j.map(autoText) }
+  else all = String(input || "").split("\n").map((x) => x.trim()).filter(Boolean);
+  return { items: all.slice(0, max), total: all.length };
+}
+function autoRunsText() {
+  return state.swarms.slice(0, 15).map((s) => "- " + (s.status || "unknown") + ": " + String(s.objective || "").slice(0, 160) + " (" + (s.agents || []).filter((a) => a.status === "done").length + " of " + (s.agents || []).length + " agents done, " + String(s.created || "").slice(0, 16) + ")").join("\n") || "No swarm runs yet.";
+}
+/* Values from other nodes reach the shell as quoted variables, so text from a page or a model is never run as code. */
+function autoShell(command, ctx) {
+  const vars = [];
+  const body = String(command || "").replace(/\{\{[^{}]+\}\}/g, (m) => { const v = fillTemplate(m, ctx); if (v === m) return m; vars.push("SWARM_V" + vars.length + "='" + String(v).replace(/'/g, "'\\''") + "'"); return '"$SWARM_V' + (vars.length - 1) + '"' });
+  return vars.length ? vars.join("\n") + "\n" + body : body;
+}
+function autoValidate(au) {
+  const out = [], bad = (text, node) => out.push({ level: "error", text, node }), warn = (text, node) => out.push({ level: "warn", text, node });
+  const nodes = au?.nodes || [], edges = au?.edges || [], ids = new Map(nodes.map((x) => [x.id, x]));
+  const trigs = nodes.filter((x) => x.type === "trigger");
+  if (!trigs.length) bad("Add a Trigger node: every automation starts from one.");
+  if (trigs.length > 1) warn("Only the first trigger (" + trigs[0].id + ") starts this automation.", trigs[1].id);
+  if (ids.size !== nodes.length) bad("Two nodes share the same id. Delete one and add it again.");
+  for (const x of nodes) if (!AUTO_NODE_TYPES[x.type]) bad("Node " + x.id + " has an unknown type: " + x.type + ".", x.id);
+  for (const e of edges) if (!ids.has(e.from) || !ids.has(e.to)) bad("A link from " + e.from + " to " + e.to + " points to a node that does not exist.");
+  const next = (id) => edges.filter((e) => e.from === id && ids.has(e.to)).map((e) => e.to);
+  const color = {}, path = []; let cycle = null;
+  const visit = (id) => { color[id] = 1; path.push(id); for (const t of next(id)) { if (cycle) break; if (color[t] === 1) cycle = [...path.slice(path.indexOf(t)), t]; else if (!color[t]) visit(t) } path.pop(); color[id] = 2 };
+  for (const x of nodes) if (!color[x.id] && !cycle) visit(x.id);
+  if (cycle) bad("These nodes form a circle: " + cycle.join(" to ") + ". Remove one link, or use a Loop node to repeat steps.", cycle[0]);
+  const seen = new Set(), todo = trigs.length ? [trigs[0].id] : [];
+  while (todo.length) { const id = todo.pop(); if (seen.has(id)) continue; seen.add(id); todo.push(...next(id)) }
+  const need = { agent: ["prompt", "a prompt"], command: ["command", "a command"], web: ["url", "a web address"], swarm: ["objective", "an objective"], notify: ["message", "a message"] };
+  for (const x of nodes) {
+    if (trigs.length && !seen.has(x.id) && x.type !== "trigger") { warn("Node " + x.id + " is not linked to the trigger, so it will not run.", x.id); continue }
+    const r = need[x.type]; if (r && !String(x.cfg?.[r[0]] || "").trim()) bad("Node " + x.id + " needs " + r[1] + ".", x.id);
+    if (x.type === "loop" && !edges.some((e) => e.from === x.id && e.branch === "each")) bad("Loop " + x.id + " has nothing linked to its Each output.", x.id);
+    if (x.type === "set" && x.cfg?.op === "regex") { try { new RegExp(x.cfg.value || "") } catch { bad("Node " + x.id + " has a pattern that is not valid.", x.id) } }
+  }
+  return out;
+}
+const autoStopError = () => Object.assign(new Error("Stopped by you."), { autoStopped: true });
+async function autoSleep(au, ms) { const end = Date.now() + ms; while (Date.now() < end) { if (AUTO.stop?.has(au.id)) throw autoStopError(); await sleep(Math.min(250, Math.max(1, end - Date.now()))) } }
+/* Runs nodes from a list of starts and returns the outputs of the last nodes reached. */
+async function autoWalk(au, run, ctx, starts) {
+  const queue = [...starts], parked = new Map(), ends = [];
+  while (queue.length || parked.size) {
+    if (AUTO.stop?.has(au.id)) throw autoStopError();
+    let { id, input, ready } = queue.shift() || {};
+    if (id === undefined) { const [k, v] = parked.entries().next().value; parked.delete(k); id = k; input = v; ready = true }
+    const node = au.nodes.find((x) => x.id === id); if (!node) continue;
+    if (node.type === "merge" && !ready) {
+      const got = [...(parked.get(id) || []), input]; parked.delete(id);
+      if (got.length < au.edges.filter((e) => e.to === id).length) { parked.set(id, got); continue }
+      input = got;
+    }
+    if (ctx.left-- <= 0) throw new Error("Stopped after 200 steps. Lower a loop's limit.");
+    const { out, branch } = await autoStep(au, run, ctx, node, input);
+    const go = au.edges.filter((x) => x.from === id && (!x.branch || !branch || x.branch === branch));
+    if (go.length) for (const e of go) queue.push({ id: e.to, input: out }); else ends.push(out);
+  }
+  return ends;
+}
+async function autoStep(au, run, ctx, node, input) {
+  const c = node.cfg || {}, t0 = performance.now(), shown = Array.isArray(input) ? input.join("\n\n") : String(input ?? "");
+  const step = { node: node.id, type: node.type, at: ts(), status: "running", input: shown.slice(0, 8000), inCut: shown.length > 8000 || undefined, ...(ctx.index !== undefined ? { item: autoText(ctx.item).slice(0, 2000), index: ctx.index } : {}) };
+  run.steps.push(step); scheduleRender(0);
+  const tries = 1 + Math.max(0, Math.min(5, Number(c.retries) || 0));
+  for (let n = 1; ; n++) {
+    ctx.input = shown; step.tries = n;
+    try {
+      const r = await autoDo(au, run, ctx, node, input, step);
+      step.status = "done"; delete step.error; step.ms = Math.round(performance.now() - t0);
+      step.output = autoText(r.out).slice(0, 8000); ctx.out[node.id] = r.out; scheduleRender(0);
+      return r;
+    } catch (e) {
+      step.error = String(e.message || e); step.ms = Math.round(performance.now() - t0);
+      if (e.autoStopped) { step.status = "stopped"; throw e }
+      if (n < tries) { const wait = Math.min(300, (Number(c.backoffSec) || 2) * 2 ** (n - 1)); step.note = "Try " + n + " failed. Trying again in " + wait + " s."; scheduleRender(0); await autoSleep(au, wait * 1000); continue }
+      step.status = "failed"; delete step.note;
+      logEvent("workflow", "Automation step failed: " + au.name + " / " + node.id + ": " + step.error.slice(0, 140), { level: "warn" });
+      if (c.onError !== "continue") throw e;
+      const out = "Error in " + node.id + ": " + step.error; step.output = out; ctx.out[node.id] = out;
+      return { out, branch: node.type === "condition" ? "false" : node.type === "loop" ? "done" : null };
+    }
+  }
+}
+async function autoDo(au, run, ctx, node, input, step) {
+  const c = node.cfg || {}, text = ctx.input;
+  switch (node.type) {
+    case "trigger": return { out: "Triggered (" + ctx.why + ") at " + ts() };
+    case "agent": {
+      const a = await runAgent({ role: c.role || "researcher", task: fillTemplate(c.prompt, ctx), model: c.model || undefined }, currentSwarm() || null, {});
+      if (a.status !== "done") throw new Error("Agent failed: " + (a.error || "no output"));
+      return { out: a.output };
+    }
+    case "swarm": {
+      if (RUN.active) throw new Error("A swarm is already running. Try again when it finishes.");
+      const known = new Set(state.swarms.map((x) => x.id)), sess = currentSession(), had = sess.messages.length;
+      await runOrchestrator(fillTemplate(c.objective, ctx));
+      const m = sess.messages.slice(had).reverse().find((x) => x.role === "assistant"), sw = state.swarms.find((x) => x.id === m?.swarmId) || state.swarms.find((x) => !known.has(x.id));
+      if (sw) step.swarm = sw.id;
+      if (!m?.content || m.error || ["failed", "stopped", "interrupted"].includes(sw?.status)) throw new Error("The swarm did not finish: " + (m?.error?.message || m?.error || sw?.error || sw?.status || "no answer") + ".");
+      return { out: m.content };
+    }
+    case "command": { const r = await computeExec(autoShell(c.command, ctx), { timeoutSec: c.timeoutSec }); step.exit = r.exitCode; if (r.timedOut) throw new Error("The command timed out."); if (r.exitCode && c.failOnExit) throw new Error("The command ended with exit code " + r.exitCode + ". " + String(r.output || "").slice(-300)); return { out: r.output } }
+    case "web": {
+      const url = fillTemplate(c.url, ctx); let out;
+      if (c.via === "browser") { await abAct("open", { url }); out = (await abAct("text")).text }
+      else { const r = await fetchUrl(url, 20000); if (!r.ok) throw new Error(r.error); out = r.content }
+      return { out: wrapUntrusted(String(out).slice(0, 20000)) };
+    }
+    case "set": {
+      if (c.op === "json") { const v = autoPath(text, c.value); if (v === undefined) throw new Error("Nothing found at " + (c.value || "the JSON path") + " in the input."); return { out: autoText(v) } }
+      if (c.op === "regex") { const m = new RegExp(c.value || "", "i").exec(text); if (!m) throw new Error("The pattern matched nothing in the input."); return { out: m[1] ?? m[0] } }
+      if (c.op === "first") return { out: text.split("\n").slice(0, Math.max(1, Number(c.value) || 10)).join("\n") };
+      return { out: fillTemplate(c.value, ctx) };
+    }
+    case "condition": {
+      const v = text.trim(), want = fillTemplate(c.value, ctx), id = node.id; let branch; au.memo = au.memo || {};
+      if (c.test === "changed") { const prev = au.memo[id]; branch = prev !== undefined && prev !== v ? "true" : "false"; if (prev === undefined) step.note = "First run: remembered " + v.slice(0, 40); au.memo[id] = v }
+      else if (c.test === "contains") branch = v.toLowerCase().includes(want.toLowerCase()) ? "true" : "false";
+      else if (c.test === "regex") { try { branch = new RegExp(want, "i").test(v) ? "true" : "false" } catch { throw new Error("Bad regex in condition") } }
+      else branch = v && !/^(none|no|false|0)$/i.test(v) ? "true" : "false";
+      step.branch = branch; return { out: text, branch };
+    }
+    case "loop": {
+      const { items, total } = autoItems(text, c), body = au.edges.filter((e) => e.from === node.id && e.branch === "each"), results = [], keep = { item: ctx.item, index: ctx.index };
+      let hit = false;
+      for (let i = 0; i < items.length && !hit; i++) {
+        ctx.item = items[i]; ctx.index = i; step.note = "Item " + (i + 1) + " of " + items.length;
+        const r = (await autoWalk(au, run, ctx, body.map((e) => ({ id: e.to, input: items[i] })))).map(autoText).join("\n"); results.push(r);
+        hit = !!c.until && r.toLowerCase().includes(String(c.until).toLowerCase());
+      }
+      ctx.item = keep.item; ctx.index = keep.index; step.branch = "done";
+      step.note = results.length + " of " + total + " items done" + (hit ? ". Stopped early: the result contains the stop text." : total > items.length ? ". The rest are over this loop's limit." : ".");
+      return { out: results.join("\n\n"), branch: "done" };
+    }
+    case "merge": { const all = (Array.isArray(input) ? input : [input]).map(autoText); return { out: c.mode === "json" ? JSON.stringify(all) : c.mode === "first" ? all.find((x) => x.trim()) || "" : all.join("\n\n") } }
+    case "wait": await autoSleep(au, Math.max(0, Math.min(3600, Number(c.seconds) || 0)) * 1000); return { out: text };
+    case "notify": autoNotify(au, fillTemplate(c.message, ctx)); return { out: text };
+    case "output": {
+      const name = fillTemplate(c.name, ctx);
+      if (c.kind === "artifact") { const a = await addArtifact({ name: name.replace(/[\\/]/g, "-"), language: langFromExt(extOf(name)) || "markdown", content: text, source: "automation:" + au.name, sessionId: currentSession().id }); step.artifact = a.id }
+      else if (c.kind === "memory") await saveMemory(name, { kind: "fact", source: "automation:" + au.name });
+      else autoNotify(au, name);
+      return { out: text };
+    }
+  }
+  throw new Error("Unknown node type: " + node.type);
+}
+function autoNotify(au, msg) {
+  toast(msg.slice(0, 160)); logEvent("workflow", "Automation notice: " + au.name + ": " + msg.slice(0, 200), { level: "info", detail: msg.slice(0, 2000) });
+  try { if (window.Notification && Notification.permission === "granted") new Notification("SWARM OS: " + au.name, { body: msg.slice(0, 200) }) } catch { }
+}
+/* Settings are saved whole, so only the newest runs keep their full inputs and outputs. */
+function autoTrimRuns(au) { (au.runs || []).slice(5).forEach((r) => (r.steps || []).forEach((x) => { if ((x.input || "").length > 400) { x.input = x.input.slice(0, 400); x.inCut = true } x.output = String(x.output || "").slice(0, 400) })) }
+function autoCurrent() { return automations().find((x) => x.id === state.autoSel) || automations()[0] || null }
+function autoExport(au) { return JSON.stringify({ swarmAutomation: 1, name: au.name, nodes: au.nodes.map(({ id, type, x, y, cfg }) => ({ id, type, x, y, cfg })), edges: au.edges }, null, 2) }
+/* n8n expressions we can carry over: $json paths and values from named nodes. */
+function autoN8nText(v, idOf, miss) {
+  let t = String(v ?? "").replace(/^=/, "");
+  const dots = (p) => String(p || "").replace(/\[["']([^"']+)["']\]/g, ".$1");
+  t = t.replace(/\{\{\s*\$json((?:\.[\w-]+|\[[^\]]+\])*)\s*\}\}/g, (m, p) => "{{input" + dots(p) + "}}")
+    .replace(/\{\{\s*(?:\$node\[["']([^"']+)["']\]|\$\(["']([^"']+)["']\)(?:\.item|\.first\(\))?)\.json((?:\.[\w-]+|\[[^\]]+\])*)\s*\}\}/g, (m, a, b, p) => idOf[a || b] ? "{{nodes." + idOf[a || b] + dots(p) + "}}" : m);
+  if (/\{\{[^}]*\$/.test(t)) miss();
+  return t;
+}
+function autoFromN8n(d) {
+  const notes = [], nodes = [], idOf = {}, skip = new Set(), outs = {};
+  const kinds = [[/(manualTrigger|scheduleTrigger|cron|interval|webhook|\.start|Trigger)$/i, "trigger"], [/httpRequest(Tool)?$/i, "web"], [/executeCommand$/i, "command"], [/\.(if|filter)$/i, "condition"], [/\.(set|editFields)$/i, "set"], [/\.wait$/i, "wait"], [/\.merge$/i, "merge"], [/\.(splitInBatches|splitOut|itemLists)$/i, "loop"], [/(langchain\.(agent|openAi|anthropic|chainLlm)|\.openAi)$/i, "agent"]];
+  const list = (d.nodes || []).filter((x) => x && x.name && !/stickyNote$/.test(x.type || ""));
+  const xs = list.map((x) => x.position?.[0] || 0), ys = list.map((x) => x.position?.[1] || 0), mx = Math.min(...xs), my = Math.min(...ys);
+  for (const x of list) { const k = kinds.find(([re]) => re.test(x.type || "")); if (k) idOf[x.name] = k[1].slice(0, 1) + (Object.keys(idOf).length + 1); else { skip.add(x.name); if (!/noOp$/i.test(x.type || "")) notes.push(x.name + " (" + String(x.type || "no type").replace(/^.*\./, "") + ") has no match here. It was left out and its links were joined.") } }
+  list.forEach((x, i) => {
+    if (!idOf[x.name]) return;
+    const p = x.parameters || {}, type = kinds.find(([re]) => re.test(x.type))[1], miss = () => notes.push(x.name + " uses an n8n expression that was kept as text. Check it."), tx = (v) => autoN8nText(v, idOf, miss), cfg = { ...AUTO_NODE_TYPES[type].cfg };
+    if (type === "trigger") { const r = p.rule?.interval?.[0]; if (r) { cfg.mode = "schedule"; cfg.everyMin = r.field === "minutes" ? r.minutesInterval || 5 : r.field === "hours" ? (r.hoursInterval || 1) * 60 : r.field === "weeks" ? 10080 : 1440 } if (!/manual|start$/i.test(x.type) && !r) notes.push(x.name + " starts from an outside event in n8n. Here it starts by hand.") }
+    if (type === "web") { cfg.url = tx(p.url); if (p.method && p.method !== "GET" || p.sendBody || p.sendHeaders || p.authentication && p.authentication !== "none") notes.push(x.name + " sends a " + (p.method || "GET") + " request with options that a Web page node does not send. It only reads the address.") }
+    if (type === "command") cfg.command = tx(p.command);
+    if (type === "wait") cfg.seconds = Math.min(3600, (Number(p.amount) || 1) * ({ minutes: 60, hours: 3600, days: 86400 }[p.unit] || 1));
+    if (type === "agent") cfg.prompt = tx(p.text || p.prompt || (p.messages?.values || []).map((m) => m.content).join("\n")) || "{{input}}";
+    if (type === "set") { const v = p.assignments?.assignments || Object.values(p.values || {}).flat(); cfg.value = p.jsonOutput ? tx(p.jsonOutput) : v.length ? v.map((f) => f.name + ": " + tx(f.value)).join("\n") : "{{input}}" }
+    if (type === "condition") { const q = p.conditions?.conditions?.[0], old = p.conditions?.string?.[0], op = q?.operator?.operation || old?.operation; if (/contains$/i.test(op || "") && !/not/i.test(op)) { cfg.test = "contains"; cfg.value = tx(q?.rightValue ?? old?.value2) } else if (/regex/i.test(op || "") && !/not/i.test(op)) { cfg.test = "regex"; cfg.value = tx(q?.rightValue ?? old?.value2) } else { cfg.test = "truthy"; notes.push(x.name + ": its test could not be carried over. It now checks that the input is not empty.") } }
+    if (type === "loop") { cfg.split = /splitInBatches$/i.test(x.type) ? "lines" : "json"; notes.push(x.name + " now loops over " + (cfg.split === "json" ? "a JSON list" : "the lines of its input") + ". Check that this fits.") }
+    if (x.onError && x.onError !== "stopWorkflow" || x.continueOnFail) cfg.onError = "continue";
+    if (x.retryOnFail) { cfg.retries = Math.min(5, (x.maxTries || 3) - 1); cfg.backoffSec = Math.max(1, Math.round((x.waitBetweenTries || 1000) / 1000)) }
+    nodes.push({ id: idOf[x.name], type, x: Math.round((xs[i] - mx) * 1.2) + 40, y: Math.round(ys[i] - my) + 60, cfg });
+  });
+  for (const [from, c] of Object.entries(d.connections || {})) outs[from] = (c.main || []).flatMap((l, o) => (l || []).map((t) => ({ to: t.node, o })));
+  const land = (name, seen = new Set()) => idOf[name] ? [name] : seen.has(name) || !skip.has(name) ? [] : (seen.add(name), (outs[name] || []).flatMap((t) => land(t.to, seen)));
+  const edges = [];
+  for (const x of list) if (idOf[x.name]) for (const t of outs[x.name] || []) for (const to of land(t.to)) {
+    const type = nodes.find((n) => n.id === idOf[x.name]).type, v3 = (x.typeVersion || 1) >= 3, branch = type === "condition" ? (t.o ? "false" : "true") : type === "loop" ? (/splitInBatches$/i.test(x.type) ? ((v3 ? t.o === 1 : t.o === 0) ? "each" : "done") : "each") : undefined;
+    const e = { from: idOf[x.name], to: idOf[to], ...(branch ? { branch } : {}) }; if (!edges.some((q) => q.from === e.from && q.to === e.to && q.branch === e.branch)) edges.push(e);
+  }
+  /* n8n loops link back to their own start; the Loop node here repeats by itself. */
+  const reach = (id, seen = new Set()) => { for (const e of edges) if (e.from === id && !seen.has(e.to)) { seen.add(e.to); reach(e.to, seen) } return seen };
+  for (const l of nodes.filter((n) => n.type === "loop")) { const body = new Set(edges.filter((e) => e.from === l.id && e.branch === "each").flatMap((e) => [e.to, ...reach(e.to)])); for (let i = edges.length - 1; i >= 0; i--) if (edges[i].to === l.id && body.has(edges[i].from)) edges.splice(i, 1) }
+  if (!nodes.some((n) => n.type === "trigger") && nodes.length) { const first = nodes.find((n) => !edges.some((e) => e.to === n.id)) || nodes[0]; nodes.forEach((n) => { n.x += 260 }); nodes.unshift({ id: "t0", type: "trigger", x: 40, y: first.y, cfg: { ...AUTO_NODE_TYPES.trigger.cfg } }); edges.push({ from: "t0", to: first.id }) }
+  return { name: d.name || "Imported from n8n", nodes, edges, notes };
+}
+function autoImport(text) {
+  let d; try { d = typeof text === "string" ? JSON.parse(text) : text } catch { throw new Error("That file is not valid JSON.") }
+  if (!d || !Array.isArray(d.nodes)) throw new Error("That file has no nodes, so it is not an automation.");
+  const n8n = d.connections && !d.swarmAutomation, r = n8n ? autoFromN8n(d) : { name: d.name, nodes: d.nodes, edges: Array.isArray(d.edges) ? d.edges : [], notes: [] };
+  if (!r.nodes.length) throw new Error("None of the nodes in that file can run here.");
+  const au = { id: uid("auto"), enabled: false, runs: [], memo: {}, name: String(r.name || "Imported automation").slice(0, 80), importNotes: r.notes, nodes: r.nodes.slice(0, 100).map((x, i) => ({ id: String(x.id || "n" + (i + 1)).replace(/[^a-zA-Z0-9_]/g, "_"), type: String(x.type || ""), x: Math.max(0, Number(x.x) || 40 + i * 260), y: Math.max(0, Number(x.y) || 120), cfg: { ...(Object.prototype.hasOwnProperty.call(AUTO_NODE_TYPES, x.type) ? AUTO_NODE_TYPES[x.type].cfg : {}), ...(x.cfg && typeof x.cfg === "object" ? x.cfg : {}) } })), edges: r.edges.filter((e) => e && e.from && e.to).map((e) => ({ from: String(e.from).replace(/[^a-zA-Z0-9_]/g, "_"), to: String(e.to).replace(/[^a-zA-Z0-9_]/g, "_"), ...(e.branch ? { branch: String(e.branch).replace(/[^a-z]/g, "") } : {}) })) };
+  return au;
+}
 /* [/slot:js:auto] */
 
 
@@ -15548,6 +15793,7 @@ Object.assign(window.SWARM, {
   /* [/slot:exports:board] */
 
   /* [slot:exports:auto] */
+  autoValidate, autoPath, autoImport, autoExport, autoItems, AUTO, AUTO_GALLERY,
   /* [/slot:exports:auto] */
 
   /* [slot:exports:desk] */
