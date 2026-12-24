@@ -15373,6 +15373,9 @@ function selfTest() {
     const got = autoShell("echo {{input}}", { input: "a'; rm -rf x; '", out: {} });
     return got === "SWARM_V0='a'\\''; rm -rf x; '\\'''\necho \"$SWARM_V0\"" ? true : "got: " + got;
   });
+  check("An automation step fails when no model was really called", () => {
+    try { autoReal("## Local draft \u2014 nothing was sent"); return "a local draft passed as a result" } catch { return autoReal("ok") === "ok" ? true : "a real answer was refused" }
+  });
   check("An n8n export maps its nodes and lists the ones it cannot", () => {
     const au = autoImport({ name: "N", nodes: [{ name: "Go", type: "n8n-nodes-base.manualTrigger", position: [0, 0] }, { name: "Get", type: "n8n-nodes-base.httpRequest", position: [200, 0], parameters: { url: "https://e.x/{{ $json.id }}" } }, { name: "Chat", type: "n8n-nodes-base.slack", position: [400, 0] }, { name: "Hold", type: "n8n-nodes-base.wait", position: [600, 0], parameters: { amount: 2, unit: "minutes" } }], connections: { Go: { main: [[{ node: "Get" }]] }, Get: { main: [[{ node: "Chat" }]] }, Chat: { main: [[{ node: "Hold" }]] } } });
     if (au.nodes.map((x) => x.type).join() !== "trigger,web,wait") return "nodes: " + au.nodes.map((x) => x.type).join();
@@ -15680,7 +15683,7 @@ async function autoDo(au, run, ctx, node, input, step) {
     case "agent": {
       const a = await runAgent({ role: c.role || "researcher", task: fillTemplate(c.prompt, ctx), model: c.model || undefined }, currentSwarm() || null, {});
       if (a.status !== "done") throw new Error("Agent failed: " + (a.error || "no output"));
-      return { out: a.output };
+      return { out: autoReal(a.output) };
     }
     case "swarm": {
       if (RUN.active) throw new Error("A swarm is already running. Try again when it finishes.");
@@ -15689,7 +15692,7 @@ async function autoDo(au, run, ctx, node, input, step) {
       const m = sess.messages.slice(had).reverse().find((x) => x.role === "assistant"), sw = state.swarms.find((x) => x.id === m?.swarmId) || state.swarms.find((x) => !known.has(x.id));
       if (sw) step.swarm = sw.id;
       if (!m?.content || m.error || ["failed", "stopped", "interrupted"].includes(sw?.status)) throw new Error("The swarm did not finish: " + (m?.error?.message || m?.error || sw?.error || sw?.status || "no answer") + ".");
-      return { out: m.content };
+      return { out: autoReal(m.content) };
     }
     case "command": { const r = await computeExec(autoShell(c.command, ctx), { timeoutSec: c.timeoutSec }); step.exit = r.exitCode; if (r.timedOut) throw new Error("The command timed out."); if (r.exitCode && c.failOnExit) throw new Error("The command ended with exit code " + r.exitCode + ". " + String(r.output || "").slice(-300)); return { out: r.output } }
     case "web": {
@@ -15737,6 +15740,8 @@ async function autoDo(au, run, ctx, node, input, step) {
   }
   throw new Error("Unknown node type: " + node.type);
 }
+/* With no provider key the app answers with a local draft. That is not a result, so the step must fail. */
+function autoReal(text) { if (/^\W*Local draft\b/.test(String(text || ""))) throw new Error("No model was called because no provider key is saved. Add one in Providers & Keys."); return text }
 function autoNotify(au, msg) {
   toast(msg.slice(0, 160)); logEvent("workflow", "Automation notice: " + au.name + ": " + msg.slice(0, 200), { level: "info", detail: msg.slice(0, 2000) });
   try { if (window.Notification && Notification.permission === "granted") new Notification("SWARM OS: " + au.name, { body: msg.slice(0, 200) }) } catch { }
