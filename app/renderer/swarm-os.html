@@ -739,6 +739,15 @@ html[data-theme=paper] .rt-chart,html[data-theme=light] .rt-chart,html[data-them
 /* [/slot:css:desk] */
 
 /* [slot:css:route] */
+.route-sort{all:unset;cursor:pointer;display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
+.route-sort:hover{color:var(--text)}.route-sort:focus-visible{outline:2px solid var(--accent);outline-offset:3px;border-radius:4px}
+.route-sort svg{width:12px;height:12px}
+.route-bar{margin:0 0 12px}.route-bar .row{justify-content:space-between;font-size:12.5px;margin-bottom:5px}.route-bar b{font-variant-numeric:tabular-nums}
+.route-track{height:7px;border-radius:99px;background:var(--panel3);overflow:hidden}
+.route-track i{display:block;height:100%;border-radius:99px;background:var(--accent)}.route-track i.warn{background:var(--amber)}.route-track i.bad{background:var(--red)}
+.route-model{overflow-wrap:anywhere;font-size:11.5px;margin-top:3px}
+.route-on td{background:var(--panel3)}
+.route-rest{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.route-rest>div{flex:1;min-width:160px}
 /* [/slot:css:route] */
 
 /* [slot:css:shell] */
@@ -6764,10 +6773,13 @@ function renderProviders() {
       <div class="metric"><b>${activeSearchEngine()}</b><span>Search engine</span></div>
     </div>
 
+    ${routeHealthStrip()}
+    ${routeTestPanel()}
+
     <div class="panel">
       <div class="panel-title"><div><h3>The swarm's line-up</h3><p>Pick the provider and model for each job. Mixing is the point — a cheap model can judge an expensive one.</p></div></div>
       <div class="cols2">
-        ${slot("orchestratorModel", "Orchestrator — the model you talk to", modelSupports(parseRef(s.orchestratorModel).model, "tools") ? "✓ supports tool calling" : "⚠ may not support tool calling — the swarm needs it")}
+        ${slot("orchestratorModel", "Orchestrator — the model you talk to", modelSupports(parseRef(s.orchestratorModel).model, "tools") ? "Supports tool calling" : "May not support tool calling, which the swarm needs")}
         ${slot("defaultAgentModel", "Default agent", "Used when the orchestrator names no model.")}
         ${slot("judgeModel", "Judge", "Scores contributions. A different family from the agents is healthier.")}
         ${slot("verifierModel", "Verifier — checks the Definition of Done", "Independent of whoever did the work.")}
@@ -6803,7 +6815,7 @@ function renderProviders() {
             </div>
             ${p.note ? `<p class="subtle" style="margin:0">${esc(p.note)}</p>` : ""}
             ${fromBridge
-              ? `<div class="banner ok" style="padding:7px 10px;width:100%"><span>✓</span><div style="font-size:11.5px">Supplied by the bridge from <span class="mono">${esc((state.bridge.cli || []).find(c => c.provider === pid || c.provider === p.sharesKeyWith)?.source || "your machine")}</span>. The value stays out of this browser.</div></div>`
+              ? `<div class="banner ok" style="padding:7px 10px;width:100%"><span>${I.check}</span><div style="font-size:11.5px">Supplied by the bridge from <span class="mono">${esc((state.bridge.cli || []).find(c => c.provider === pid || c.provider === p.sharesKeyWith)?.source || "your machine")}</span>. The value stays out of this browser.</div></div>`
               : `<div class="row" style="width:100%">
                    <input type="password" autocomplete="off" data-key="${pid}" placeholder="${esc(p.keyHint || "API key")}" value="${esc(state.keys[pid] || "")}" style="flex:2">
                    <button class="btn tiny" data-action="test-provider" data-provider="${pid}">Test</button>
@@ -6935,9 +6947,9 @@ function renderFree() {
       <div class="metric"><b>${cont?.present ? (cont.models || []).length : "—"}</b><span>Continue models</span></div>
     </div>
 
-    ${HOSTED ? `<div class="banner"><span>☁</span><div>You are using the web version. Model servers on your own computer are not reachable from here — the free route on this device is the <b>OpenRouter free pool</b> below (sign in, then turn free mode on). For unlimited local models, use the Mac app.</div></div>`
-      : !b.connected ? `<div class="banner warn"><span>⚠</span><div>The bridge is not connected, so local servers cannot be detected. ${NATIVE ? "It is built into this app — try Rescan." : "Open Bridge &amp; CLIs to start it."}</div></div>` : ""}
-    ${s.freeMode && !cands.length ? `<div class="banner warn"><span>⚠</span><div>Free mode is on but no free model is reachable, so every call will be refused. Start a local server below, or add a free OpenRouter key.</div></div>` : ""}
+    ${HOSTED ? `<div class="banner"><span>${I.cloud}</span><div>You are using the web version. Model servers on your own computer are not reachable from here — the free route on this device is the <b>OpenRouter free pool</b> below (sign in, then turn free mode on). For unlimited local models, use the Mac app.</div></div>`
+      : !b.connected ? `<div class="banner warn"><span>${I.triangleAlert}</span><div>The bridge is not connected, so local servers cannot be detected. ${NATIVE ? "It is built into this app — try Rescan." : "Open Bridge &amp; CLIs to start it."}</div></div>` : ""}
+    ${s.freeMode && !cands.length ? `<div class="banner warn"><span>${I.triangleAlert}</span><div>Free mode is on but no free model is reachable, so every call will be refused. Start a local server below, or add a free OpenRouter key.</div></div>` : ""}
 
     ${renderNoKeyPanel()}
 
@@ -9927,7 +9939,7 @@ function renderRouter() {
   return `<div class="grid">
     ${hero("Router", "Every agent's model is chosen here. System One (S1) decides how hard a task really is in about half a second, and the cheapest tier that can do it gets the work — or the cascade starts cheap and climbs only when the output fails a check. In free mode the tiers are filled from your free models.",
       `<div class="seg">${Object.entries(ROUTE_STRATEGIES).map(([k, v]) => `<button class="${strat === k ? "active" : ""}" data-action="route-strategy" data-s="${k}" title="${esc(v.hint)}">${esc(v.label)}</button>`).join("")}</div>`)}
-    <div class="banner ${strat === "s1" && !jevReady() ? "warn" : ""}"><span>⇢</span><div><b>${esc(ROUTE_STRATEGIES[strat].label)}.</b> ${esc(ROUTE_STRATEGIES[strat].hint)}${strat === "s1" && !jevReady() ? (s.freeMode ? " S1 is metered, so free mode uses the local heuristic instead." : " S1 has no key yet, so the local heuristic decides (reported with zero confidence).") : ""}</div></div>
+    <div class="banner ${strat === "s1" && !jevReady() ? "warn" : ""}"><span>${I.workflow}</span><div><b>${esc(ROUTE_STRATEGIES[strat].label)}.</b> ${esc(ROUTE_STRATEGIES[strat].hint)}${strat === "s1" && !jevReady() ? (s.freeMode ? " S1 is metered, so free mode uses the local heuristic instead." : " S1 has no key yet, so the local heuristic decides (reported with zero confidence).") : ""}</div></div>
     <div class="grid two">
       <section class="panel">
         <div class="panel-title"><div><h3>Tiers${s.freeMode ? " · free ladder" : ""}</h3><p>${s.freeMode ? "Filled from your free models, weakest and fastest first. Pick one to pin it." : "Leave a tier on automatic to use your default agent model (lower tiers) or the orchestrator model (upper tiers)."}</p></div></div>
@@ -9937,10 +9949,10 @@ function renderRouter() {
         </tbody></table>
       </section>
       <section class="panel">
-        <div class="panel-title"><div><h3>Try it</h3><p>See where a task would go, without running it.</p></div></div>
+        <div class="panel-title"><div><h3>Try it</h3><p>See which model each strategy would pick for a task, and why. Nothing is run.</p></div></div>
         <textarea id="routeTry" rows="3" placeholder="e.g. Audit this login flow for session fixation">${esc(tr?.text || "")}</textarea>
-        <div class="row"><button class="btn primary" data-action="route-try">Route it</button></div>
-        ${tr ? tr.ref ? `<p><span class="pill accent">${esc(tr.tier)}</span> → <b class="mono">${esc(refLabel(tr.ref))}</b></p><p class="subtle">${esc(tr.source)}${tr.confidence ? " · confidence " + Math.round(tr.confidence * 100) + "%" : ""}${tr.needsWeb ? " · needs the web" : ""}${tr.needsCode ? " · needs code" : ""}</p>` : `<p class="subtle">Routing is off (Fixed): the agent's own model is used.</p>` : ""}
+        <div class="row"><button class="btn primary" data-action="route-preview">Preview the route</button></div>
+        ${routePreviewTable()}
         <h3 style="margin-top:14px">Options</h3>
         <label class="check"><input type="checkbox" data-set="routeOrchestrator" ${s.routeOrchestrator ? "checked" : ""}> Route the orchestrator too: short, simple messages go to the lowest tier</label>
         <label class="check"><input type="checkbox" data-set="cascadeS1" ${s.cascadeS1 !== false ? "checked" : ""}> Cascade asks S1 whether the work is complete (when S1 is available)</label>
@@ -9948,6 +9960,8 @@ function renderRouter() {
         <label class="field"><span>S1 model</span><input data-set="jevModel" value="${esc(s.jevModel || "")}" placeholder="jev-latest"></label>
       </section>
     </div>
+    ${routeScoreboard()}
+    <div class="grid two">${routeBudgetPanel()}${routeTestPanel()}</div>
     <section class="panel">
       <div class="panel-title"><div><h3>Work routed to each tier</h3><p>Every routing decision so far${RUN.metrics.escalations ? " · " + RUN.metrics.escalations + " cascade escalation" + (RUN.metrics.escalations === 1 ? "" : "s") + " this run" : ""}.</p></div></div>
       ${routeChart()}
@@ -14844,6 +14858,10 @@ async function doAction(action, el) {
     /* [/slot:actions:desk] */
 
     /* [slot:actions:route] */
+    case "route-sort": { const k = el.dataset.k; ROUTE_UI.dir = ROUTE_UI.sort === k ? -ROUTE_UI.dir : k === "key" || k === "median" || k === "per1k" ? 1 : -1; ROUTE_UI.sort = k; return render() }
+    case "route-wake": { delete ROUTE_H.cool[el.dataset.k]; routeSave(); toast("It will be used again from the next call."); return render() }
+    case "route-test": return routeTestAll();
+    case "route-preview": { const text = ($("#routeTry")?.value || "").trim(); if (!text) return toast("Type a task first."); state.routeTry = { text }; ROUTE_UI.preview = await routePreview(text); return render() }
     /* [/slot:actions:route] */
 
     /* [slot:actions:shell] */
@@ -15635,6 +15653,98 @@ function routeBudgetText(b) {
   if (b.level === "stop") return "You have used all of " + what + " (" + sum + "). " + (routeFreeOnly() ? "Carrying on with free models only." : "New model calls are stopped until you raise it.");
   return b.level === "warn" ? "You have used " + Math.round(b.pct * 100) + "% of " + what + " (" + sum + ")." : "Spending is within your limits.";
 }
+/* ------------------------------------------------- router and provider panels */
+function routeLeft(ms) { const s = Math.max(1, Math.ceil(ms / 1000)); return s < 90 ? s + " s" : s < 5400 ? Math.round(s / 60) + " min" : Math.round(s / 3600) + " h" }
+function routeAccepted() {
+  const by = {};
+  for (const sw of state.swarms || []) for (const a of sw.agents || []) {
+    if (!a.verdict || !a.ref) continue;
+    const r = parseRef(a.ref), k = r.provider + ":" + r.model, x = by[k] || (by[k] = { yes: 0, n: 0 });
+    x.n++; if (a.verdict.accepted) x.yes++;
+  }
+  return by;
+}
+const ROUTE_COLS = [["key", "Model"], ["health", "Health"], ["calls", "Calls"], ["rate", "Success"], ["median", "Median time"], ["per1k", "Cost per 1k tokens"], ["accepted", "Accepted"]];
+function routeRows() {
+  const now = Date.now(), acc = routeAccepted(), k = ROUTE_UI.sort;
+  const rows = routeStats(ROUTE_H, now).map((r) => { const c = routeCooling(ROUTE_H, r.pid, r.model, now), a = acc[r.key]; return { ...r, cool: c, health: c ? 0 : r.lastKind ? 1 : 2, accepted: a ? a.yes / a.n : null, judged: a?.n || 0 } });
+  return rows.sort((a, b) => a[k] == null ? 1 : b[k] == null ? -1 : (typeof a[k] === "string" ? a[k].localeCompare(b[k]) : a[k] - b[k]) * ROUTE_UI.dir);
+}
+function routeHealthCell(r) {
+  if (r.cool) return `<span class="pill warn">resting ${esc(routeLeft(r.cool.until - Date.now()))}</span><div class="subtle">${esc(ROUTE_ERRORS[r.cool.kind] || ROUTE_ERRORS.other)}</div><button class="btn tiny" data-action="route-wake" data-k="${esc(r.cool.key)}">${I.refreshCw} Try again now</button>`;
+  return r.lastKind ? `<span class="pill bad">last call failed</span><div class="subtle">${esc(ROUTE_ERRORS[r.lastKind] || ROUTE_ERRORS.other)}</div>` : `<span class="pill ok">working</span>`;
+}
+function routeScoreboard() {
+  const rows = routeRows(), pct = (v) => v == null ? `<span class="subtle">none yet</span>` : Math.round(v * 100) + "%";
+  return `<section class="panel"><div class="panel-title"><div><h3>Model scoreboard</h3><p>From your own calls in the last 24 hours. A model that keeps failing rests for a while and routing uses the next best one.</p></div></div>
+    ${rows.length ? `<table class="data"><thead><tr>${ROUTE_COLS.map(([k, l]) => `<th aria-sort="${ROUTE_UI.sort === k ? (ROUTE_UI.dir > 0 ? "ascending" : "descending") : "none"}"><button class="route-sort" data-action="route-sort" data-k="${k}">${l}${ROUTE_UI.sort === k ? (ROUTE_UI.dir > 0 ? I.arrowUp : I.arrowDown) : ""}</button></th>`).join("")}</tr></thead><tbody>
+      ${rows.map((r) => `<tr><td><b class="mono">${esc(r.model)}</b><div class="subtle">${esc(providerCfg(r.pid).label)}</div></td><td>${routeHealthCell(r)}</td><td>${r.calls}</td><td>${pct(r.rate)}</td><td class="nowrap">${r.median == null ? `<span class="subtle">none yet</span>` : esc(fmtMs(r.median))}</td><td>${r.per1k == null ? `<span class="subtle">unknown</span>` : r.per1k ? "$" + r.per1k.toFixed(5) : "free"}</td><td>${pct(r.accepted)}${r.judged ? `<div class="subtle">${r.judged} judged</div>` : ""}</td></tr>`).join("")}</tbody></table>`
+      : `<p class="subtle">No calls yet. Run a task, or use Test my models below.</p>`}</section>`;
+}
+function routeBudgetPanel() {
+  const s = state.settings, day = ROUTE_H.spend[routeDay(Date.now())] || 0, now = routeBudgetNow();
+  const bar = (label, spent, cap) => { const p = cap > 0 ? spent / cap : 0; return `<div class="route-bar"><div class="row"><span>${label}</span><b>${esc(fmtMoney(spent))}${cap > 0 ? " of " + esc(fmtMoney(cap)) : ""}</b></div>${cap > 0 ? `<div class="route-track" role="meter" aria-label="${label}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.min(100, Math.round(p * 100))}"><i class="${p >= 1 ? "bad" : p >= .8 ? "warn" : ""}" style="width:${Math.min(100, p * 100).toFixed(1)}%"></i></div>` : `<p class="subtle">No limit set</p>`}</div>` };
+  return `<section class="panel"><div class="panel-title"><div><h3>Budget guard</h3><p>You get a warning at 80% of a limit. Set a limit to 0 to turn it off.</p></div></div>
+    ${now.level === "warn" || now.level === "stop" ? `<div class="banner warn" role="status"><span>${I.triangleAlert}</span><div>${esc(routeBudgetText(now))}</div></div>` : ""}
+    ${bar("Spent today", day, Number(s.routeDayBudget) || 0)}${bar("Spent this run", RUN.metrics.cost, s.stopOnBudget ? Number(s.budgetUsd) || 0 : 0)}
+    <div class="cols2"><div><label for="routeDayCap">Limit per day ($)</label><input id="routeDayCap" type="number" min="0" step="0.25" value="${esc(s.routeDayBudget || 0)}" data-set-num="routeDayBudget"></div>
+      <div><label for="routeRunCap">Limit per run ($)</label><input id="routeRunCap" type="number" min="0" step="0.25" value="${esc(s.budgetUsd)}" data-set-num="budgetUsd"></div></div>
+    <label class="check"><input type="checkbox" data-set="stopOnBudget" ${s.stopOnBudget ? "checked" : ""}> Use the limit per run</label>
+    <label for="routeBudgetAct">When a limit is used up</label><select id="routeBudgetAct" data-set="routeBudgetAction"><option value="stop" ${s.routeBudgetAction !== "free" ? "selected" : ""}>Stop making calls</option><option value="free" ${s.routeBudgetAction === "free" ? "selected" : ""}>Switch to free models</option></select></section>`;
+}
+async function routePreview(text) {
+  const tiers = routeTiers(), local = localDifficulty(text), at = (i) => tiers[clamp(i, 0, tiers.length - 1)], own = state.settings.defaultAgentModel;
+  const words = text.trim().split(/\s+/).length, size = words + (words === 1 ? " word" : " words"), rows = [];
+  let s1 = null;
+  if (jevReady()) try { s1 = await jevRoute(text, {}) } catch (e) { s1 = { error: String(e.message || e) } }
+  const s1ok = s1 && !s1.error && s1.ok !== false && s1.difficulty != null;
+  rows.push(["s1", at(s1ok ? Number(s1.difficulty) || 0 : local), s1ok ? "System One rated it level " + (Number(s1.difficulty) + 1) + " of " + tiers.length + (s1.confidence ? ", " + Math.round(s1.confidence * 100) + "% sure." : ".") : (s1 ? "System One did not answer" : "System One has no key") + ", so the local heuristic decides."]);
+  rows.push(["heuristic", at(local), "Its length (" + size + ") and keywords suggest level " + (Math.min(local, tiers.length - 1) + 1) + " of " + tiers.length + "."]);
+  rows.push(["cascade", at(Math.min(local, 1)), "Starts here and moves up a tier only if the answer fails a check."]);
+  rows.push(["fixed", null, "No routing: the default agent model does all the work."]);
+  return { text, rows: rows.map(([k, t, why]) => ({ k, tier: t ? t.label : "None", ref: t ? t.ref : own, why: why + (t?.insteadOf ? " " + refLabel(t.insteadOf) + " is resting, so the next best is used." : "") })) };
+}
+function routePreviewTable() {
+  const p = ROUTE_UI.preview; if (!p) return "";
+  return `<table class="data"><thead><tr><th>Strategy</th><th>Tier and model</th><th>Why</th></tr></thead><tbody>${p.rows.map((r) => `<tr${r.k === routeStrategy() ? ` class="route-on"` : ""}><td><b>${esc(ROUTE_STRATEGIES[r.k].label)}</b>${r.k === routeStrategy() ? `<div class="subtle">in use</div>` : ""}</td><td><span class="pill">${esc(r.tier)}</span><div class="mono route-model">${esc(refLabel(r.ref || ""))}</div></td><td class="subtle">${esc(r.why)}</td></tr>`).join("")}</tbody></table>`;
+}
+/* One tiny call to each ready provider. Models that would download weights or run on a friend's machine are left out. */
+function routeTestRefs() {
+  const free = state.settings.freeMode ? freeCandidates() : null;
+  return configuredProviders().filter((pid) => !["webllm", "preset", "peer", "horde"].includes(providerCfg(pid).wire)).map((pid) => {
+    if (free) return free.find((r) => parseRef(r).provider === pid);
+    const own = FREE_SLOTS.map((k) => parseRef(state.settings[k] || "")).find((r) => r.provider === pid && r.model);
+    const m = own?.model || localServer(pid)?.models?.find((x) => !/embed/i.test(x)) || providerCfg(pid).fallbackModels?.[0] || state.modelsByProvider[pid]?.[0]?.id;
+    return m ? makeRef(pid, m) : null;
+  }).filter(Boolean);
+}
+async function routeTestAll() {
+  if (ROUTE_UI.testing) return;
+  const refs = routeTestRefs();
+  if (!refs.length) return toast("No provider is ready to test. Add a key first.");
+  ROUTE_UI.testing = true; ROUTE_UI.tests = refs.map((ref) => ({ ref, state: "wait" })); render();
+  try {
+    await Promise.all(ROUTE_UI.tests.map(async (t) => {
+      const t0 = performance.now();
+      try {
+        const r = await callModel([{ role: "user", content: "Reply with the single word ok. (check " + uid("t") + ")" }], { ref: t.ref, maxTokens: 16, temperature: 0, allowFallback: false, ignoreBudget: true, who: "Model test" });
+        if (r.local) Object.assign(t, { state: "bad", why: "Not ready: no key, or the bridge is not connected" });
+        else Object.assign(t, { state: "ok", cost: r.cost || 0 });
+      } catch (e) { Object.assign(t, { state: "bad", why: ROUTE_ERRORS[routeErrorKind(e)] || "Stopped", raw: String(e.message || e).slice(0, 200) }) }
+      t.ms = performance.now() - t0; scheduleRender(120);
+    }));
+  } finally { ROUTE_UI.testing = false; render() }
+}
+function routeTestPanel() {
+  const l = ROUTE_UI.tests, n = routeTestRefs().length;
+  return `<section class="panel"><div class="panel-title"><div><h3>Test my models</h3><p>Sends one tiny message to each ready provider (${n} now). Paid providers charge a fraction of a cent.</p></div><button class="btn primary" data-action="route-test" ${ROUTE_UI.testing || !n ? "disabled" : ""}>${I.play} ${ROUTE_UI.testing ? "Testing" : "Test my models"}</button></div>
+    ${l.length ? `<table class="data" aria-live="polite"><thead><tr><th>Provider</th><th>Status</th><th>Time</th></tr></thead><tbody>${l.map((t) => `<tr><td><b>${esc(providerCfg(parseRef(t.ref).provider).label)}</b><div class="subtle mono route-model">${esc(parseRef(t.ref).model)}</div></td><td>${t.state === "wait" ? `<span class="pill">waiting</span>` : t.state === "ok" ? `<span class="pill ok">works</span>` : `<span class="pill bad">failed</span><div>${esc(t.why)}</div>${t.raw ? `<div class="subtle route-model">${esc(t.raw)}</div>` : ""}`}</td><td class="nowrap">${t.ms ? esc(fmtMs(t.ms)) : ""}</td></tr>`).join("")}</tbody></table>` : ""}</section>`;
+}
+function routeHealthStrip() {
+  const now = Date.now(), rest = Object.entries(ROUTE_H.cool).filter(([, c]) => c.until > now);
+  return `<div class="panel"><div class="panel-title"><div><h3>Provider health</h3><p>${rest.length ? "These are resting after errors. Other models are used until then." : "Nothing is resting. Every ready provider can be used."}</p></div><button class="btn small" data-nav="router">Open scoreboard</button></div>
+    ${rest.map(([k, c]) => `<div class="rowitem route-rest"><span class="pill warn">resting ${esc(routeLeft(c.until - now))}</span><div><b class="mono route-model">${esc(k)}</b><div class="subtle">${esc(ROUTE_ERRORS[c.kind] || ROUTE_ERRORS.other)}</div></div><button class="btn tiny" data-action="route-wake" data-k="${esc(k)}">${I.refreshCw} Try again now</button></div>`).join("")}</div>`;
+}
 /* [/slot:js:route] */
 
 
@@ -15689,7 +15799,7 @@ Object.assign(window.SWARM, {
   /* [/slot:exports:desk] */
 
   /* [slot:exports:route] */
-  ROUTE_H, ROUTE_UI, routeHealthNew, routeHealthAdd, routeCooling, routeStats, routeBudget, routeErrorKind, routeRetryMs, routeResting, routeBudgetNow, budgetExceeded,
+  ROUTE_H, ROUTE_UI, routeHealthNew, routeHealthAdd, routeCooling, routeStats, routeBudget, routeErrorKind, routeRetryMs, routeResting, routeBudgetNow, budgetExceeded, routePreview, routeRows, routeTestAll, routeTestRefs, routeSkipResting,
   /* [/slot:exports:route] */
 
   /* [slot:exports:shell] */
