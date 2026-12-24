@@ -799,6 +799,19 @@ html[data-theme=paper] .rt-chart,html[data-theme=light] .rt-chart,html[data-them
 /* [/slot:css:board] */
 
 /* [slot:css:auto] */
+.auto-gallery{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(230px,100%),1fr));gap:8px}
+.auto-card{display:grid;gap:4px;align-content:start;text-align:left;padding:12px;border:1px solid var(--line);border-radius:var(--r2);background:var(--panel);color:var(--text);cursor:pointer;font:inherit;font-size:13px}
+.auto-card:hover{border-color:var(--accent)}.auto-card span{color:var(--muted);font-size:12px;line-height:1.45}
+.auto-card:focus-visible,.auto-run-row:focus-visible,.auto-port:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.auto-kinds{display:flex;gap:6px;margin-top:4px}
+.auto-notes ul{margin:4px 0 8px;padding-left:18px}.auto-notes{margin:8px 0}
+.auto-port.auto-done{background:var(--blue)}
+.auto-policy{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;align-items:end;margin-top:12px;padding-top:4px;border-top:1px solid var(--line)}
+.auto-links{display:grid;gap:4px;margin-top:12px;font-size:12px}.auto-links .row{justify-content:space-between}
+.auto-runs{display:grid;gap:4px;max-height:168px;overflow:auto;margin-bottom:10px}
+.auto-run-row{display:grid;grid-template-columns:auto auto minmax(0,1fr) auto;gap:8px;align-items:center;padding:5px 8px;border:1px solid transparent;border-radius:var(--r2);background:var(--panel2);color:var(--text);font:inherit;font-size:12px;text-align:left;cursor:pointer}
+.auto-run-row.sel{border-color:var(--accent)}
+.auto-err{color:var(--red);font-size:12px;margin:6px 0}
 /* [/slot:css:auto] */
 
 /* [slot:css:desk] */
@@ -9192,12 +9205,18 @@ if (typeof document !== "undefined") document.addEventListener("pointerdown", (e
    Schedules run while SWARM OS is open (the Mac app, or a tab left open).
    ========================================================================== */
 const AUTO_NODE_TYPES = {
-  trigger: { icon: "⚡", label: "Trigger", color: "var(--amber)", cfg: { mode: "manual", everyMin: 60 } },
-  agent: { icon: "🤖", label: "Agent", color: "var(--accent)", cfg: { role: "researcher", prompt: "{{input}}", model: "" } },
-  command: { icon: "⌨", label: "Command", color: "var(--green)", cfg: { command: "echo hello", timeoutSec: 120 } },
-  web: { icon: "🌐", label: "Web page", color: "var(--blue)", cfg: { url: "https://example.com", via: "reader" } },
-  condition: { icon: "⑂", label: "Condition", color: "var(--violet)", cfg: { test: "changed", value: "" } },
-  output: { icon: "📤", label: "Output", color: "var(--red)", cfg: { kind: "artifact", name: "result.md" } }
+  trigger: { icon: I.zap, label: "Trigger", color: "var(--amber)", cfg: { mode: "manual", everyMin: 60 } },
+  agent: { icon: I.bot, label: "Agent", color: "var(--accent)", cfg: { role: "researcher", prompt: "{{input}}", model: "" } },
+  swarm: { icon: I.network, label: "Swarm", color: "var(--accent2)", cfg: { objective: "{{input}}" } },
+  command: { icon: I.terminal, label: "Command", color: "var(--green)", cfg: { command: "echo hello", timeoutSec: 120 } },
+  web: { icon: I.globe, label: "Web page", color: "var(--blue)", cfg: { url: "https://example.com", via: "reader" } },
+  set: { icon: I.pencil, label: "Transform", color: "var(--blue)", cfg: { op: "template", value: "{{input}}" } },
+  condition: { icon: I.gitBranch, label: "Condition", color: "var(--violet)", cfg: { test: "changed", value: "" } },
+  loop: { icon: I.refreshCw, label: "Loop", color: "var(--violet)", cfg: { split: "lines", max: 10, until: "" } },
+  merge: { icon: I.layers, label: "Merge", color: "var(--violet)", cfg: { mode: "join" } },
+  wait: { icon: I.clock, label: "Wait", color: "var(--amber)", cfg: { seconds: 5 } },
+  notify: { icon: I.radio, label: "Notify", color: "var(--red)", cfg: { message: "{{input}}" } },
+  output: { icon: I.download, label: "Output", color: "var(--red)", cfg: { kind: "artifact", name: "result.md" } }
 };
 const AUTO = { running: new Set(), timer: 0 };
 function automations() { return state.settings.automations || (state.settings.automations = []) }
@@ -9207,72 +9226,45 @@ function autoTemplate(kind) {
   if (kind === "price") return { ...base, name: "Price watch", nodes: [n("t", "trigger", 40, 120, { mode: "schedule", everyMin: 60 }), n("w", "web", 300, 120, { url: "https://example.com/product" }), n("a", "agent", 560, 120, { role: "analyst", prompt: "From this page, reply with ONLY the current price as a number, or NONE.\n\n{{input}}" }), n("c", "condition", 820, 120, { test: "changed" }), n("o", "output", 1080, 60, { kind: "notify", name: "Price changed: {{input}}" }), n("m", "output", 1080, 190, { kind: "memory", name: "Last checked price: {{input}}" })], edges: [{ from: "t", to: "w" }, { from: "w", to: "a" }, { from: "a", to: "c" }, { from: "c", to: "o", branch: "true" }, { from: "c", to: "m", branch: "true" }] };
   if (kind === "brief") return { ...base, name: "Daily research brief", nodes: [n("t", "trigger", 40, 120, { mode: "schedule", everyMin: 1440 }), n("a", "agent", 300, 120, { role: "researcher", prompt: "Research what changed in the last 24 hours in AI agent tooling. Five bullets, each with a source URL." }), n("o", "output", 560, 120, { kind: "artifact", name: "brief-{{date}}.md" })], edges: [{ from: "t", to: "a" }, { from: "a", to: "o" }] };
   if (kind === "tests") return { ...base, name: "Run tests and summarise", nodes: [n("t", "trigger", 40, 120, {}), n("c", "command", 300, 120, { command: "npm test 2>&1 | tail -60", timeoutSec: 600 }), n("a", "agent", 560, 120, { role: "qa", prompt: "Summarise these test results: what failed and the likely cause.\n\n{{input}}" }), n("o", "output", 820, 120, { kind: "artifact", name: "test-report.md" })], edges: [{ from: "t", to: "c" }, { from: "c", to: "a" }, { from: "a", to: "o" }] };
+  const line = (name, trig, list) => { const nodes = [n("t", "trigger", 40, 120, trig), ...list.map(([id, type, cfg], i) => n(id, type, 300 + i * 260, 120, cfg))]; return { ...base, name, nodes, edges: nodes.slice(1).map((x, i) => ({ from: nodes[i].id, to: x.id })) } };
+  if (kind === "watch") return { ...base, name: "Watch a page for changes", nodes: [n("t", "trigger", 40, 120, { mode: "schedule", everyMin: 180 }), n("page", "web", 300, 120, { url: "https://example.com", retries: 2, backoffSec: 5 }), n("diff", "condition", 560, 120, { test: "changed" }), n("sum", "agent", 820, 40, { role: "analyst", prompt: "This page changed since the last check. Say what it offers now in five short bullets.\n\n{{input}}" }), n("say", "notify", 1080, 40, { message: "The watched page changed: {{input}}" })], edges: [{ from: "t", to: "page" }, { from: "page", to: "diff" }, { from: "diff", to: "sum", branch: "true" }, { from: "sum", to: "say" }] };
+  if (kind === "triage") return { ...base, name: "Triage a folder", nodes: [n("t", "trigger", 40, 120, {}), n("files", "command", 300, 120, { command: "ls -1p | grep -v / | head -10" }), n("each", "loop", 560, 120, { split: "lines", max: 10 }), n("read", "command", 820, 40, { command: "head -c 3000 -- {{item}}", onError: "continue" }), n("sort", "agent", 1080, 40, { role: "analyst", prompt: "File: {{item}}\nReply with one line: file name, what it is, and keep, review or archive.\n\n{{input}}" }), n("o", "output", 820, 220, { kind: "artifact", name: "triage-{{date}}.md" })], edges: [{ from: "t", to: "files" }, { from: "files", to: "each" }, { from: "each", to: "read", branch: "each" }, { from: "read", to: "sort" }, { from: "each", to: "o", branch: "done" }] };
+  if (kind === "fix") return { ...base, name: "Test and fix loop", nodes: [n("t", "trigger", 40, 120, {}), n("tries", "loop", 300, 120, { split: "times", max: 3, until: "ALL TESTS PASSED" }), n("test", "command", 560, 40, { command: "(npm test 2>&1 && echo ALL TESTS PASSED) | tail -80", timeoutSec: 600 }), n("ok", "condition", 820, 40, { test: "contains", value: "ALL TESTS PASSED" }), n("fix", "agent", 1080, 100, { role: "coder", prompt: "These tests fail. Fix the cause in the workspace files, then say what you changed in two lines.\n\n{{input}}" }), n("o", "output", 560, 240, { kind: "artifact", name: "fix-report.md" })], edges: [{ from: "t", to: "tries" }, { from: "tries", to: "test", branch: "each" }, { from: "test", to: "ok" }, { from: "ok", to: "fix", branch: "false" }, { from: "tries", to: "o", branch: "done" }] };
+  if (kind === "critique") return line("Critique and revise", {}, [["draft", "agent", { role: "writer", prompt: "Write a one-page brief on: the main trade-offs of running AI agents locally." }], ["review", "agent", { role: "critic", prompt: "List the five most important weaknesses of this draft.\n\n{{input}}" }], ["revise", "agent", { role: "writer", prompt: "Rewrite the draft so every point in the critique is fixed.\n\nDraft:\n{{nodes.draft}}\n\nCritique:\n{{input}}" }], ["o", "output", { kind: "artifact", name: "revised-{{date}}.md" }]]);
+  if (kind === "runs") return line("Summarise swarm runs", { mode: "schedule", everyMin: 1440 }, [["list", "set", { op: "template", value: "{{runs}}" }], ["sum", "agent", { role: "analyst", prompt: "Summarise these swarm runs: what finished, what failed, and what to do next.\n\n{{input}}" }], ["o", "output", { kind: "artifact", name: "swarm-summary-{{date}}.md" }]]);
+  if (kind === "deep") return line("Swarm on an objective", {}, [["run", "swarm", { objective: "Compare three vector databases and recommend one, with sources." }], ["o", "output", { kind: "artifact", name: "swarm-result.md" }], ["say", "notify", { message: "The swarm finished its objective." }]]);
   return { ...base, name: "New automation", nodes: [n("t", "trigger", 40, 120, {})], edges: [] };
 }
 function fillTemplate(text, ctx) {
-  return String(text || "").replace(/\{\{\s*(input|date|time|nodes\.([a-z0-9_]+))\s*\}\}/gi, (m, k, id) => k === "input" ? ctx.input : k === "date" ? ts().slice(0, 10) : k === "time" ? ts().slice(11, 16) : (ctx.out[id] ?? ""));
+  return String(text || "").replace(/\{\{\s*(input|item|index|runs|date|time|nodes\.([a-z0-9_]+))((?:\.[\w-]+|\[(?:\d+|\*)\])*)\s*\}\}/gi, (m, k, id, path) => {
+    const v = id ? (ctx.out[id] ?? "") : k === "input" ? ctx.input : k === "item" ? (ctx.item ?? ctx.input) : k === "index" ? String((ctx.index ?? 0) + 1) : k === "runs" ? autoRunsText() : k === "date" ? ts().slice(0, 10) : ts().slice(11, 16);
+    return path ? autoText(autoPath(v, path)) : v;
+  });
 }
-async function runAutomation(au, why = "manual") {
+async function runAutomation(au, why = "manual", from = null) {
   if (AUTO.running.has(au.id)) return null;
-  AUTO.running.add(au.id); scheduleRender(0);
   const run = { id: uid("arun"), at: ts(), why, steps: [], status: "running" };
   au.runs = [run, ...(au.runs || [])].slice(0, 20);
-  const ctx = { input: "", out: {} };
+  const problems = autoValidate(au).filter((x) => x.level === "error");
+  if (problems.length) {
+    run.status = "failed"; run.ms = 0; run.error = "Not started. " + problems.map((x) => x.text).join(" "); au.lastRunAt = Date.now();
+    logEvent("workflow", "Automation not started: " + au.name + ": " + run.error.slice(0, 200), { level: "error" });
+    if (why !== "schedule") toast(problems[0].text);
+    await saveSettings(); scheduleRender(0); return run;
+  }
+  AUTO.running.add(au.id); scheduleRender(0);
+  const ctx = { input: "", out: { ...(from?.out || {}) }, item: from?.item, index: from?.index, why, left: 200 };
   const t0 = performance.now();
   logEvent("workflow", "Automation started: " + au.name + " (" + why + ")", { level: "info" });
   try {
-    const trig = au.nodes.find((x) => x.type === "trigger");
-    if (!trig) throw new Error("An automation needs a Trigger node.");
-    const queue = [{ id: trig.id, input: "" }];
-    let guard = 0;
-    while (queue.length && guard++ < 60) {
-      const { id, input } = queue.shift();
-      const node = au.nodes.find((x) => x.id === id); if (!node) continue;
-      ctx.input = input;
-      const step = { node: id, type: node.type, at: ts(), status: "running" }; run.steps.push(step); scheduleRender(0);
-      const c = node.cfg || {};
-      let out = input, branch = null;
-      switch (node.type) {
-        case "trigger": out = "Triggered (" + why + ") at " + ts(); break;
-        case "agent": {
-          const a = await runAgent({ role: c.role || "researcher", task: fillTemplate(c.prompt, ctx), model: c.model || undefined }, currentSwarm() || null, {});
-          if (a.status !== "done") throw new Error("Agent failed: " + (a.error || "no output"));
-          out = a.output; break;
-        }
-        case "command": { const r = await computeExec(fillTemplate(c.command, ctx), { timeoutSec: c.timeoutSec }); out = r.output; step.exit = r.exitCode; break }
-        case "web": {
-          const url = fillTemplate(c.url, ctx);
-          if (c.via === "browser") { await abAct("open", { url }); out = (await abAct("text")).text }
-          else { const r = await fetchUrl(url, 20000); if (!r.ok) throw new Error(r.error); out = r.content }
-          out = wrapUntrusted(String(out).slice(0, 20000)); break;
-        }
-        case "condition": {
-          const v = String(input || "").trim(), want = fillTemplate(c.value, ctx);
-          if (c.test === "changed") { const prev = au.memo[id]; branch = prev !== undefined && prev !== v ? "true" : "false"; if (prev === undefined) step.note = "first run: remembered " + v.slice(0, 40); au.memo[id] = v }
-          else if (c.test === "contains") branch = v.toLowerCase().includes(want.toLowerCase()) ? "true" : "false";
-          else if (c.test === "regex") { try { branch = new RegExp(want, "i").test(v) ? "true" : "false" } catch { throw new Error("Bad regex in condition") } }
-          else branch = v && !/^(none|no|false|0)$/i.test(v) ? "true" : "false";
-          step.branch = branch; break;
-        }
-        case "output": {
-          const name = fillTemplate(c.name, ctx);
-          if (c.kind === "artifact") { const a = await addArtifact({ name: name.replace(/[\\/]/g, "-"), language: langFromExt(extOf(name)) || "markdown", content: input, source: "automation:" + au.name, sessionId: currentSession().id }); step.artifact = a.id }
-          else if (c.kind === "memory") await saveMemory(name, { kind: "fact", source: "automation:" + au.name });
-          else { toast(name.slice(0, 160)); try { if (window.Notification && Notification.permission === "granted") new Notification("SWARM OS · " + au.name, { body: name.slice(0, 200) }) } catch { } }
-          out = input; break;
-        }
-      }
-      step.status = "done"; step.output = String(out || "").slice(0, 4000); ctx.out[id] = out;
-      for (const e of au.edges.filter((x) => x.from === id)) if (!e.branch || !branch || e.branch === branch) queue.push({ id: e.to, input: out });
-    }
+    await autoWalk(au, run, ctx, [from ? { id: from.id, input: from.input } : { id: au.nodes.find((x) => x.type === "trigger").id, input: "" }]);
     run.status = "done";
   } catch (e) {
-    run.status = "failed"; run.error = String(e.message || e);
-    const cur = run.steps.find((x) => x.status === "running"); if (cur) cur.status = "failed";
-    logEvent("workflow", "Automation failed: " + au.name + ": " + run.error.slice(0, 140), { level: "error" });
+    run.status = e.autoStopped ? "stopped" : "failed"; run.error = String(e.message || e);
+    logEvent("workflow", "Automation " + run.status + ": " + au.name + ": " + run.error.slice(0, 140), { level: e.autoStopped ? "warn" : "error" });
   } finally {
-    run.ms = Math.round(performance.now() - t0); au.lastRunAt = Date.now();
-    AUTO.running.delete(au.id); await saveSettings(); scheduleRender(0);
+    run.ms = Math.round(performance.now() - t0); au.lastRunAt = Date.now(); autoTrimRuns(au);
+    AUTO.running.delete(au.id); AUTO.stop?.delete(au.id); await saveSettings(); scheduleRender(0);
   }
   if (run.status === "done") logEvent("workflow", "Automation done: " + au.name + " · " + run.steps.length + " steps", { level: "info", ms: run.ms });
   return run;
@@ -9306,47 +9298,48 @@ function renderAutomations() {
   const W = 200, H = 70;
   const pos = (id) => au.nodes.find((x) => x.id === id);
   const edgePath = (a, b) => { const x1 = a.x + W, y1 = a.y + H / 2, x2 = b.x, y2 = b.y + H / 2, dx = Math.max(40, Math.abs(x2 - x1) / 2); return `M${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}` };
-  const lastRun = au?.runs?.[0];
+  const lastRun = au?.runs?.find((x) => x.id === state.autoRunSel) || au?.runs?.[0], problems = au ? autoValidate(au) : [];
   return `<div class="grid">
-    ${hero("Automations", "Node workflows like n8n — a trigger, then agents, shell commands, web pages, conditions and outputs — run on demand or on a schedule while SWARM OS is open, the way Nod runs its scheduled checks.",
-      `<button class="btn" data-action="auto-new" data-t="blank">＋ New</button><button class="btn" data-action="auto-new" data-t="price">Price watch</button><button class="btn" data-action="auto-new" data-t="brief">Daily brief</button><button class="btn" data-action="auto-new" data-t="tests">Test runner</button>`)}
-    ${list.length ? `<div class="row" style="gap:6px">${list.map((x) => `<button class="chip ${x.id === au?.id ? "active" : ""}" data-action="auto-sel" data-id="${x.id}">${AUTO.running.has(x.id) ? "⏳ " : x.enabled ? "⏱ " : ""}${esc(x.name)}</button>`).join("")}</div>` : `<div class="empty">No automations yet — start from a template above.</div>`}
+    ${hero("Automations", "Link a trigger to agents, swarms, commands, web pages and logic. Run it by hand, or on a schedule while SWARM OS is open.",
+      `<button class="btn primary" data-action="auto-new" data-t="blank">${I.plus} New</button><button class="btn" data-action="auto-gallery" aria-expanded="${!!state.autoGallery}">${I.layers} Templates</button><button class="btn" data-action="auto-import">${I.upload} Import</button>`)}
+    ${state.autoGallery || !list.length ? `<div class="auto-gallery">${AUTO_GALLERY.map(([k, name, text]) => `<button class="auto-card" data-action="auto-use" data-t="${k}"><b>${esc(name)}</b><span>${esc(text)}</span><span class="auto-kinds">${[...new Set(autoTemplate(k).nodes.map((x) => x.type))].map((t) => AUTO_NODE_TYPES[t].icon).join("")}</span></button>`).join("")}</div>` : ""}
+    ${list.length ? `<div class="row" style="gap:6px">${list.map((x) => `<button class="chip ${x.id === au?.id ? "active" : ""}" data-action="auto-sel" data-id="${x.id}">${AUTO.running.has(x.id) ? I.hourglass + " " : x.enabled ? I.clock + " " : ""}${esc(x.name)}</button>`).join("")}</div>` : `<div class="empty">No automations yet. Pick a template above, or start with New.</div>`}
     ${au ? `<div class="panel" style="padding:12px">
       <div class="row" style="gap:8px">
         <input id="autoName" value="${esc(au.name)}" style="max-width:260px">
         <label class="check" style="padding:6px 9px"><input type="checkbox" data-action-change="auto-toggle" ${au.enabled ? "checked" : ""}>Enabled (schedules run)</label>
         <span style="flex:1"></span>
-        ${Object.entries(AUTO_NODE_TYPES).filter(([k]) => k !== "trigger").map(([k, t]) => `<button class="btn tiny" data-action="auto-add" data-type="${k}" title="Add a ${t.label} node">${t.icon} ${t.label}</button>`).join("")}
-        <button class="btn primary small" data-action="auto-run" ${AUTO.running.has(au.id) ? "disabled" : ""}>${AUTO.running.has(au.id) ? "Running…" : "▶ Run now"}</button>
+        ${Object.entries(AUTO_NODE_TYPES).filter(([k]) => k !== "trigger").map(([k, t]) => `<button class="btn tiny" data-action="auto-add" data-type="${k}" title="Add a ${esc(t.label)} node">${t.icon} ${t.label}</button>`).join("")}
+        <span style="flex:1"></span>
+        <button class="btn small" data-action="auto-export">${I.download} Export</button>${AUTO.running.has(au.id) ? `<button class="btn small" data-action="auto-stop">${I.square} ${AUTO.stop?.has(au.id) ? "Stopping after this step" : "Stop"}</button>` : `<button class="btn primary small" data-action="auto-run">${I.play} Run now</button>`}
         <button class="btn ghost small" data-action="auto-del">Delete</button>
       </div>
-      <p class="subtle" style="margin:8px 0">${state.autoLink ? `Connecting from <b>${esc(state.autoLink.from)}</b>${state.autoLink.branch ? " (" + state.autoLink.branch + ")" : ""} — click the node it should feed. <button class="btn tiny" data-action="auto-link-cancel">cancel</button>` : "Drag nodes to arrange. Click ● on a node, then another node, to connect them. Conditions have true and false outputs."}</p>
+      <p class="subtle" style="margin:8px 0">${state.autoLink ? `Connecting from <b>${esc(state.autoLink.from)}</b>${state.autoLink.branch ? " (" + state.autoLink.branch + ")" : ""}. Click the node it should feed. <button class="btn tiny" data-action="auto-link-cancel">cancel</button>` : "Drag nodes to arrange them. To link two nodes, press the round button on the first, then click the second."}</p>
+      ${au.importNotes?.length ? `<div class="banner warn auto-notes"><span>${I.info}</span><div><b>Imported from n8n. Check these before you run it:</b><ul>${au.importNotes.map((x) => `<li>${esc(x)}</li>`).join("")}</ul><button class="btn tiny" data-action="auto-notes-clear">Dismiss</button></div></div>` : ""}
+      ${problems.length ? `<div class="banner ${problems.some((x) => x.level === "error") ? "bad" : "warn"} auto-notes" role="status"><span>${I.triangleAlert}</span><div>${problems.map((x) => `<div>${esc(x.text)}${x.node && pos(x.node) ? ` <button class="btn tiny" data-action="auto-pick" data-id="${esc(x.node)}">Show node</button>` : ""}</div>`).join("")}</div></div>` : ""}
       <div class="nb-wrap auto-canvas"><div class="nb-canvas" style="width:${Math.max(900, ...au.nodes.map((x) => x.x + W + 60))}px;height:${Math.max(360, ...au.nodes.map((x) => x.y + H + 60))}px">
         <svg class="nb-edges" width="100%" height="100%" aria-hidden="true">${au.edges.filter((e) => pos(e.from) && pos(e.to)).map((e, i) => `<path class="nb-edge ${e.branch === "false" ? "handoff" : "spawn"}" d="${edgePath(pos(e.from), pos(e.to))}"/>`).join("")}</svg>
-        ${au.nodes.map((x) => { const T = AUTO_NODE_TYPES[x.type], st = lastRun?.steps?.find((s2) => s2.node === x.id); return `<div class="nb-node auto-node ${state.autoNode === x.id ? "sel" : ""} st-${st ? STATUS_CLASS(st.status) : "idle"}" style="left:${x.x}px;top:${x.y}px;width:${W}px;height:${H}px;border-left:4px solid ${T.color}" data-auto-node="${x.id}">
+        ${au.nodes.map((x) => { const T = AUTO_NODE_TYPES[x.type] || { icon: I.triangleAlert, label: x.type, color: "var(--red)" }, st = lastRun?.steps?.findLast((s2) => s2.node === x.id); return `<div class="nb-node auto-node ${state.autoNode === x.id ? "sel" : ""} st-${st ? STATUS_CLASS(st.status) : "idle"}" style="left:${x.x}px;top:${x.y}px;width:${W}px;height:${H}px;border-left:4px solid ${T.color}" data-auto-node="${x.id}">
           <b class="nowrap">${T.icon} ${esc(T.label)} <span class="subtle mono">${esc(x.id)}</span></b>
-          <span class="nowrap subtle">${esc(x.type === "trigger" ? (x.cfg.mode === "schedule" ? "every " + x.cfg.everyMin + " min" : x.cfg.mode) : x.type === "agent" ? (x.cfg.role + ": " + x.cfg.prompt) : x.type === "command" ? x.cfg.command : x.type === "web" ? x.cfg.url : x.type === "condition" ? x.cfg.test + " " + (x.cfg.value || "") : x.cfg.kind + ": " + x.cfg.name)}</span>
-          ${st ? `<span class="nb-meta">${esc(st.status)}${st.branch ? " → " + st.branch : ""}</span>` : ""}
-          ${x.type === "condition" ? `<button class="auto-port t" data-action="auto-link" data-id="${x.id}" data-branch="true" title="true output">T</button><button class="auto-port f" data-action="auto-link" data-id="${x.id}" data-branch="false" title="false output">F</button>` : x.type !== "output" ? `<button class="auto-port" data-action="auto-link" data-id="${x.id}" title="connect output">●</button>` : ""}
+          <span class="nowrap subtle">${esc(x.type === "trigger" ? (x.cfg.mode === "schedule" ? "every " + x.cfg.everyMin + " min" : x.cfg.mode) : x.type === "agent" ? (x.cfg.role + ": " + x.cfg.prompt) : x.type === "command" ? x.cfg.command : x.type === "web" ? x.cfg.url : x.type === "condition" ? x.cfg.test + " " + (x.cfg.value || "") : autoLine(x))}</span>
+          ${st ? `<span class="nb-meta">${esc(st.status)}${st.branch ? ": " + esc(st.branch) : ""}${st.tries > 1 ? ", try " + st.tries : ""}</span>` : ""}
+          ${x.type === "condition" ? `<button class="auto-port t" data-action="auto-link" data-id="${x.id}" data-branch="true" title="true output">T</button><button class="auto-port f" data-action="auto-link" data-id="${x.id}" data-branch="false" title="false output">F</button>` : x.type === "loop" ? `<button class="auto-port t" data-action="auto-link" data-id="${x.id}" data-branch="each" title="Each item" aria-label="Link the each item output">E</button><button class="auto-port f auto-done" data-action="auto-link" data-id="${x.id}" data-branch="done" title="When done" aria-label="Link the done output">D</button>` : x.type !== "output" ? `<button class="auto-port" data-action="auto-link" data-id="${x.id}" title="Link output" aria-label="Link the output of ${x.id}">${I.plus}</button>` : ""}
         </div>` }).join("")}
       </div></div>
     </div>
     <div class="cols2">
-      <div class="panel">${node ? `<div class="spread"><h3 style="margin:0">${AUTO_NODE_TYPES[node.type].icon} ${esc(node.id)}</h3>${node.type !== "trigger" ? `<button class="btn tiny ghost" data-action="auto-node-del">Delete node</button>` : ""}</div>
+      <div class="panel">${node ? `<div class="spread"><h3 style="margin:0">${AUTO_NODE_TYPES[node.type]?.icon || I.triangleAlert} ${esc(AUTO_NODE_TYPES[node.type]?.label || node.type)} <span class="subtle mono">${esc(node.id)}</span></h3>${node.type !== "trigger" ? `<button class="btn tiny ghost" data-action="auto-node-del">Delete node</button>` : ""}</div>
         ${node.type === "trigger" ? `<label>When</label><select data-auto-cfg="mode">${["manual", "schedule", "startup"].map((m) => `<option ${node.cfg.mode === m ? "selected" : ""}>${m}</option>`).join("")}</select><label style="margin-top:8px">Every (minutes)</label><input type="number" min="1" data-auto-cfg="everyMin" value="${esc(node.cfg.everyMin)}">` : ""}
         ${node.type === "agent" ? `<label>Role</label><select data-auto-cfg="role">${ROLE_KEYS.map((r) => `<option ${node.cfg.role === r ? "selected" : ""}>${r}</option>`).join("")}</select><label style="margin-top:8px">Prompt ({{input}}, {{nodes.ID}}, {{date}})</label><textarea rows="5" data-auto-cfg="prompt">${esc(node.cfg.prompt)}</textarea><label style="margin-top:8px">Model (blank = routed)</label><select data-auto-cfg="model"><option value="">Route by role</option>${modelOptions(node.cfg.model, "default")}</select>` : ""}
         ${node.type === "command" ? `<label>Shell command (runs on the connected Linux)</label><textarea rows="3" class="mono" data-auto-cfg="command">${esc(node.cfg.command)}</textarea><label style="margin-top:8px">Timeout (s)</label><input type="number" data-auto-cfg="timeoutSec" value="${esc(node.cfg.timeoutSec)}">` : ""}
         ${node.type === "web" ? `<label>URL</label><input data-auto-cfg="url" value="${esc(node.cfg.url)}"><label style="margin-top:8px">Read with</label><select data-auto-cfg="via">${["reader", "browser"].map((m) => `<option ${node.cfg.via === m ? "selected" : ""}>${m}</option>`).join("")}</select>` : ""}
         ${node.type === "condition" ? `<label>Test</label><select data-auto-cfg="test">${["changed", "contains", "regex", "truthy"].map((m) => `<option ${node.cfg.test === m ? "selected" : ""}>${m}</option>`).join("")}</select><label style="margin-top:8px">Value</label><input data-auto-cfg="value" value="${esc(node.cfg.value)}">` : ""}
-        ${node.type === "output" ? `<label>Send to</label><select data-auto-cfg="kind">${["artifact", "memory", "notify"].map((m) => `<option ${node.cfg.kind === m ? "selected" : ""}>${m}</option>`).join("")}</select><label style="margin-top:8px">Name / message</label><input data-auto-cfg="name" value="${esc(node.cfg.name)}">` : ""}`
+        ${node.type === "output" ? `<label>Send to</label><select data-auto-cfg="kind">${["artifact", "memory", "notify"].map((m) => `<option ${node.cfg.kind === m ? "selected" : ""}>${m}</option>`).join("")}</select><label style="margin-top:8px">Name / message</label><input data-auto-cfg="name" value="${esc(node.cfg.name)}">` : ""}${autoNodeForm(au, node)}`
       : `<p class="subtle">Click a node to edit it.</p>`}</div>
-      <div class="panel"><h3 style="margin:0 0 8px">Last run ${lastRun ? `<span class="pill ${lastRun.status === "done" ? "ok" : lastRun.status === "failed" ? "bad" : "info"}">${esc(lastRun.status)}</span> <span class="subtle">${fmtTime(lastRun.at)} · ${esc(lastRun.why)}${lastRun.ms ? " · " + fmtMs(lastRun.ms) : ""}</span>` : ""}</h3>
-        ${lastRun?.error ? `<div class="banner bad"><span>✗</span><div>${esc(lastRun.error)}</div></div>` : ""}
-        ${(lastRun?.steps || []).map((st) => `<details class="wf-stage" style="margin-bottom:6px"><summary><b>${AUTO_NODE_TYPES[st.type]?.icon || ""} ${esc(st.node)}</b> <span class="pill ${st.status === "done" ? "ok" : st.status === "failed" ? "bad" : "info"}">${esc(st.status)}</span>${st.branch ? ` <span class="pill">→ ${st.branch}</span>` : ""}${st.artifact ? ` <a class="xref" data-goto="artifact:${st.artifact}">◇ artifact</a>` : ""}</summary><pre class="nb-out">${esc(st.note ? st.note + "\n" : "")}${esc(st.output || "")}</pre></details>`).join("") || `<p class="subtle">Not run yet.</p>`}
-      </div>
+      <div class="panel">${autoHistory(au, lastRun)}</div>
     </div>` : ""}
     <details class="panel"><summary style="cursor:pointer"><b>Vault</b> <span class="subtle">· ${(state.settings.vault || []).length} secret(s) · typed into websites as {{vault:name}}, never shown to a model</span></summary>
-      <div class="grid" style="gap:6px;margin-top:10px">${(state.settings.vault || []).map((v, i) => `<div class="row"><span class="mono">{{vault:${esc(v.name)}}}</span><span class="subtle">••••••</span><button class="btn tiny ghost" data-action="vault-del" data-i="${i}">remove</button></div>`).join("")}
+      <div class="grid" style="gap:6px;margin-top:10px">${(state.settings.vault || []).map((v, i) => `<div class="row"><span class="mono">{{vault:${esc(v.name)}}}</span><span class="subtle">hidden</span><button class="btn tiny ghost" data-action="vault-del" data-i="${i}">remove</button></div>`).join("")}
         <div class="row"><input id="vaultName" placeholder="name (e.g. github_password)" style="max-width:220px"><input id="vaultValue" type="password" placeholder="value" style="max-width:260px"><button class="btn small" data-action="vault-add">Add</button></div>
         <p class="subtle">Stored on this device with the rest of your settings. An agent using the browser types the placeholder; the value is filled in only at the moment of typing.</p></div>
     </details>
@@ -14791,10 +14784,10 @@ async function doAction(action, el) {
     case "auto-toggle": { const au = automations().find((x) => x.id === state.autoSel) || automations()[0]; if (au) { au.enabled = !!el?.checked; if (au.enabled) au.lastRunAt = au.lastRunAt || 0; await saveSettings(); try { if (au.enabled && window.Notification && Notification.permission === "default") Notification.requestPermission() } catch { } } return render() }
     case "auto-add": {
       const au = automations().find((x) => x.id === state.autoSel) || automations()[0]; if (!au) return;
-      const type = el?.dataset.type, id = type.slice(0, 1) + (au.nodes.length + 1);
+      const type = el?.dataset.type; let k = au.nodes.length + 1; while (au.nodes.some((x) => x.id === type.slice(0, 1) + k)) k++; const id = type.slice(0, 1) + k;
       const last = au.nodes[au.nodes.length - 1];
       au.nodes.push({ id, type, x: (last?.x || 40) + 260, y: last?.y || 120, cfg: { ...AUTO_NODE_TYPES[type].cfg } });
-      if (last && last.type !== "output" && last.type !== "condition") au.edges.push({ from: last.id, to: id });
+      if (last && last.type !== "output" && last.type !== "condition") au.edges.push({ from: last.id, to: id, ...(last.type === "loop" ? { branch: "each" } : {}) });
       state.autoNode = id; await saveSettings(); return render();
     }
     case "auto-run": { const au = automations().find((x) => x.id === state.autoSel) || automations()[0]; if (au) runAutomation(au, "manual"); return }
@@ -15138,6 +15131,24 @@ async function doAction(action, el) {
     /* [/slot:actions:board] */
 
     /* [slot:actions:auto] */
+    case "auto-gallery": state.autoGallery = !state.autoGallery; return render();
+    case "auto-use": { const au = autoTemplate(el?.dataset.t); automations().push(au); state.autoSel = au.id; state.autoNode = null; state.autoGallery = false; await saveSettings(); toast("Added " + au.name + ". Check its settings, then run it."); return render() }
+    case "auto-stop": { const au = autoCurrent(); if (au && AUTO.running.has(au.id)) (AUTO.stop = AUTO.stop || new Set()).add(au.id); return render() }
+    case "auto-pick": state.autoNode = el?.dataset.id; return render();
+    case "auto-run-pick": state.autoRunSel = el?.dataset.id; return render();
+    case "auto-notes-clear": { const au = autoCurrent(); if (au) { delete au.importNotes; await saveSettings() } return render() }
+    case "auto-unlink": { const au = autoCurrent(); if (au) { au.edges.splice(Number(el?.dataset.i), 1); await saveSettings() } return render() }
+    case "auto-export": { const au = autoCurrent(); if (au) { download((au.name || "automation").replace(/[^\w-]+/g, "-").toLowerCase() + ".json", autoExport(au)); toast("Exported " + au.name + ".") } return }
+    case "auto-rerun": {
+      const au = autoCurrent(), run = au?.runs?.find((r) => r.id === el?.dataset.run), i = Number(el?.dataset.i), st = run?.steps?.[i]; if (!st) return;
+      const out = {}; for (const x of run.steps.slice(0, i)) out[x.node] = x.output || "";
+      state.autoRunSel = null; runAutomation(au, "again from " + st.node, { id: st.node, input: st.input || "", out, item: st.item, index: st.index }); return;
+    }
+    case "auto-import": {
+      const pick = document.createElement("input"); pick.type = "file"; pick.accept = ".json,application/json";
+      pick.onchange = async () => { const f = pick.files?.[0]; if (!f) return; try { const au = autoImport(await f.text()); automations().push(au); state.autoSel = au.id; state.autoNode = null; await saveSettings(); toast("Imported " + au.name + ". It is switched off until you enable it."); render() } catch (e) { toast(String(e.message || e)) } };
+      pick.click(); return;
+    }
     /* [/slot:actions:auto] */
 
     /* [slot:actions:desk] */
@@ -15727,6 +15738,35 @@ function selfTest() {
   /* [/slot:selftest:board] */
 
   /* [slot:selftest:auto] */
+  check("Every automation in the gallery is a valid graph", () => {
+    for (const [k] of AUTO_GALLERY) { const au = autoTemplate(k), p = autoValidate(au); if (au.nodes.length < 3) return k + " fell back to the blank template"; if (p.length) return k + ": " + p[0].text }
+    return Object.values(AUTO_NODE_TYPES).every((t) => /<svg/.test(t.icon)) ? true : "a node type has no icon";
+  });
+  check("Automation checks catch circles, unknown types and broken links", () => {
+    const au = autoTemplate("critique"), has = (re) => autoValidate(au).some((x) => x.level === "error" && re.test(x.text));
+    au.edges.push({ from: "o", to: "draft" }); if (!has(/circle/)) return "a circle was accepted"; au.edges.pop();
+    au.edges.push({ from: "o", to: "ghost" }); if (!has(/does not exist/)) return "a broken link was accepted"; au.edges.pop();
+    au.nodes[1].type = "nope"; return has(/unknown type/) ? true : "an unknown type was accepted";
+  });
+  check("Automation templates read JSON paths without running code", () => {
+    const ctx = { input: 'note {"a":{"b":[{"c":"x"},{"c":"y"}]}}', out: {} };
+    const got = fillTemplate("{{input.a.b[1].c}} {{input.a.b[*].c}} {{input.constructor}}", ctx);
+    return got === 'y ["x","y"] ' ? true : "got: " + got;
+  });
+  check("Automation commands treat {{input}} as data, not as shell code", () => {
+    const got = autoShell("echo {{input}}", { input: "a'; rm -rf x; '", out: {} });
+    return got === "SWARM_V0='a'\\''; rm -rf x; '\\'''\necho \"$SWARM_V0\"" ? true : "got: " + got;
+  });
+  check("An automation step fails when no model was really called", () => {
+    try { autoReal("## Local draft \u2014 nothing was sent"); return "a local draft passed as a result" } catch { return autoReal("ok") === "ok" ? true : "a real answer was refused" }
+  });
+  check("An n8n export maps its nodes and lists the ones it cannot", () => {
+    const au = autoImport({ name: "N", nodes: [{ name: "Go", type: "n8n-nodes-base.manualTrigger", position: [0, 0] }, { name: "Get", type: "n8n-nodes-base.httpRequest", position: [200, 0], parameters: { url: "https://e.x/{{ $json.id }}" } }, { name: "Chat", type: "n8n-nodes-base.slack", position: [400, 0] }, { name: "Hold", type: "n8n-nodes-base.wait", position: [600, 0], parameters: { amount: 2, unit: "minutes" } }], connections: { Go: { main: [[{ node: "Get" }]] }, Get: { main: [[{ node: "Chat" }]] }, Chat: { main: [[{ node: "Hold" }]] } } });
+    if (au.nodes.map((x) => x.type).join() !== "trigger,web,wait") return "nodes: " + au.nodes.map((x) => x.type).join();
+    if (!/\/\{\{input\.id\}\}$/.test(au.nodes[1].cfg.url) || au.nodes[2].cfg.seconds !== 120) return "settings were not carried over";
+    if (au.enabled || autoValidate(au).length) return "the import is not a valid, switched-off automation";
+    return au.importNotes.some((x) => /^Chat \(slack\)/.test(x)) ? true : "the Slack node was not listed";
+  });
   /* [/slot:selftest:auto] */
 
   /* [slot:selftest:desk] */
@@ -16401,6 +16441,275 @@ if (typeof document !== "undefined") {
 
 
 /* [slot:js:auto] */
+function autoLine(x) {
+  const c = x.cfg || {};
+  return x.type === "swarm" ? c.objective : x.type === "set" ? ({ template: "text", json: "JSON path", regex: "match", first: "first lines" }[c.op] || c.op) + ": " + c.value : x.type === "loop" ? (c.split === "times" ? "repeat " + c.max + " times" : "each " + (c.split === "json" ? "list item" : "line") + ", up to " + c.max) : x.type === "merge" ? ({ join: "join all inputs", json: "JSON list of inputs", first: "first with text" }[c.mode] || c.mode) : x.type === "wait" ? c.seconds + " s" : x.type === "notify" ? c.message : c.kind ? c.kind + ": " + c.name : "cannot run here";
+}
+function autoNodeForm(au, node) {
+  const c = node.cfg || {}, sel = (k, label, opts) => `<label for="autoF_${k}" style="margin-top:8px">${label}</label><select id="autoF_${k}" data-auto-cfg="${k}">${opts.map(([v, t]) => `<option value="${v}" ${String(c[k] ?? opts[0][0]) === String(v) ? "selected" : ""}>${t}</option>`).join("")}</select>`;
+  const num = (k, label, min, max, def) => `<label for="autoF_${k}" style="margin-top:8px">${label}</label><input id="autoF_${k}" type="number" min="${min}" max="${max}" data-auto-cfg="${k}" value="${esc(c[k] ?? def)}">`;
+  const area = (k, label) => `<label for="autoF_${k}" style="margin-top:8px">${label}</label><textarea id="autoF_${k}" rows="4" data-auto-cfg="${k}">${esc(c[k])}</textarea>`;
+  const links = au.edges.map((e, i) => [e, i]).filter(([e]) => e.from === node.id || e.to === node.id);
+  return (node.type === "swarm" ? area("objective", "Objective for the orchestrator") : "")
+    + (node.type === "set" ? sel("op", "Do this", [["template", "Write text from a template"], ["json", "Pick a value from JSON"], ["regex", "Keep what a pattern matches"], ["first", "Keep the first lines"]]) + area("value", { json: "Path, such as items[0].title or items[*].id", regex: "Pattern (the first group, if there is one)", first: "How many lines" }[c.op] || "Text. {{input}}, {{input.a.b}}, {{nodes.ID}}, {{item}}, {{date}} and {{runs}} are filled in") : "")
+    + (node.type === "loop" ? sel("split", "Go over", [["lines", "Each line of the input"], ["json", "Each item of a JSON list"], ["times", "The same input, several times"]]) + num("max", "At most", 1, 50, 10) + `<label for="autoF_until" style="margin-top:8px">Stop early when a result contains (optional)</label><input id="autoF_until" data-auto-cfg="until" value="${esc(c.until || "")}">` : "")
+    + (node.type === "merge" ? sel("mode", "Combine inputs as", [["join", "One text"], ["json", "A JSON list"], ["first", "The first that is not empty"]]) : "")
+    + (node.type === "wait" ? num("seconds", "Seconds (up to 3600)", 0, 3600, 5) : "") + (node.type === "notify" ? area("message", "Message") : "")
+    + (node.type === "trigger" ? "" : `<div class="auto-policy"><div>${sel("onError", "If it fails", [["stop", "Stop here"], ["continue", "Continue with the error text"]])}</div><div>${num("retries", "Extra tries", 0, 5, 0)}</div><div>${num("backoffSec", "Pause in s, then doubles", 1, 300, 2)}</div></div>`)
+    + (links.length ? `<div class="auto-links"><b>Links</b>${links.map(([e, i]) => `<div class="row"><span class="mono">${esc(e.from)} to ${esc(e.to)}${e.branch ? " (" + esc(e.branch) + ")" : ""}</span><button class="btn tiny ghost" data-action="auto-unlink" data-i="${i}">Remove</button></div>`).join("")}</div>` : "");
+}
+function autoHistory(au, run) {
+  const tone = (s) => s === "done" ? "ok" : s === "failed" ? "bad" : "info", busy = AUTO.running.has(au.id);
+  if (!run) return `<h3 style="margin:0 0 8px">${I.history} Run history</h3><p class="subtle">Not run yet.</p>`;
+  return `<h3 style="margin:0 0 8px">${I.history} Run history</h3>
+    <div class="auto-runs">${au.runs.map((r) => `<button class="auto-run-row ${r.id === run.id ? "sel" : ""}" data-action="auto-run-pick" data-id="${esc(r.id)}" aria-pressed="${r.id === run.id}"><span class="pill ${tone(r.status)}">${esc(r.status)}</span><span>${fmtTime(r.at)}</span><span class="subtle nowrap">${esc(r.why)}</span><span class="mono">${r.ms != null ? fmtMs(r.ms) : ""}</span></button>`).join("")}</div>
+    ${run.error ? `<div class="banner bad"><span>${I.circleX}</span><div>${esc(run.error)}</div></div>` : ""}
+    ${(run.steps || []).map((st, i) => `<details class="wf-stage" style="margin-bottom:6px" ${st.status === "failed" ? "open" : ""}><summary>${AUTO_NODE_TYPES[st.type]?.icon || ""} <b>${esc(st.node)}</b> <span class="pill ${tone(st.status)}">${esc(st.status)}</span>${st.index !== undefined ? ` <span class="pill">item ${st.index + 1}</span>` : ""}${st.branch ? ` <span class="pill">${esc(st.branch)}</span>` : ""}${st.tries > 1 ? ` <span class="pill">${st.tries} tries</span>` : ""} <span class="subtle mono">${st.ms != null ? fmtMs(st.ms) : ""}</span>${st.artifact ? ` <a class="xref" data-goto="artifact:${st.artifact}">Open artifact</a>` : ""}</summary>
+      ${st.note ? `<p class="subtle">${esc(st.note)}</p>` : ""}${st.error ? `<p class="auto-err">${esc(st.error)}</p>` : ""}${st.type === "trigger" ? "" : `<b class="subtle">Input${st.inCut ? " (shortened)" : ""}</b><pre class="nb-out">${esc(st.input || "(empty)")}</pre>`}<b class="subtle">Output</b><pre class="nb-out">${esc(st.output || "(empty)")}</pre>
+      ${st.type !== "trigger" && au.nodes.some((x) => x.id === st.node) && !busy ? `<button class="btn tiny" data-action="auto-rerun" data-run="${esc(run.id)}" data-i="${i}">${I.rotateCw} Run again from this node</button>${st.inCut ? ` <span class="subtle">Uses the shortened input.</span>` : ""}` : ""}</details>`).join("")}`;
+}
+/* Automations engine: graph checks, the node walk, transforms, history and import/export. */
+const AUTO_GALLERY = [["brief", "Daily research brief", "Research a topic every day and save the brief."], ["watch", "Watch a page", "Check a page every three hours and tell you what changed."], ["triage", "Triage a folder", "Read each file and suggest keep, review or archive."], ["fix", "Test and fix loop", "Run the tests, let a coder fix them, and try again up to three times."], ["critique", "Critique and revise", "Draft, get a critique, then rewrite."], ["runs", "Summarise swarm runs", "A daily summary of what your swarms finished and what failed."], ["price", "Price watch", "Tell you when a price changes."], ["tests", "Run tests and summarise", "Run a test command and explain the failures."], ["deep", "Swarm on an objective", "Hand an objective to the full orchestrator and save the result."]];
+function autoText(v) { return v == null ? "" : typeof v === "string" ? v : JSON.stringify(v) }
+/* JSON out of plain text: the whole text, or the first complete object or array inside it. */
+function autoJson(v) {
+  if (typeof v !== "string") return v;
+  try { return JSON.parse(v) } catch { }
+  let tries = 0;
+  for (let i = 0; i < v.length && tries < 20; i++) {
+    if (v[i] !== "{" && v[i] !== "[") continue;
+    tries++; let depth = 0, str = false;
+    for (let j = i; j < v.length; j++) {
+      const c = v[j];
+      if (str) { if (c === "\\") j++; else if (c === '"') str = false; continue }
+      if (c === '"') str = true; else if (c === "{" || c === "[") depth++; else if (c === "}" || c === "]") { if (!--depth) { try { return JSON.parse(v.slice(i, j + 1)) } catch { break } } }
+    }
+  }
+  return undefined;
+}
+/* a.b[0].c and [*] over parsed JSON. Own keys only; nothing is evaluated. */
+function autoPath(value, path) {
+  let cur = [autoJson(value)], many = false;
+  for (const t of String(path || "").replace(/^\$/, "").match(/\[(\d+|\*)\]|[^.[\]]+/g) || []) {
+    const k = t.replace(/^\[|\]$/g, "");
+    if (k === "*") { many = true; cur = cur.flatMap((x) => Array.isArray(x) ? x : x && typeof x === "object" ? Object.values(x) : []) }
+    else cur = cur.map((x) => x != null && typeof x === "object" && Object.prototype.hasOwnProperty.call(x, k) ? x[k] : undefined).filter((x) => x !== undefined);
+  }
+  return many ? cur : cur[0];
+}
+function autoItems(input, cfg) {
+  const max = Math.max(1, Math.min(50, Number(cfg.max) || 10));
+  if (cfg.split === "times") return { items: Array.from({ length: max }, () => input), total: max };
+  let all;
+  if (cfg.split === "json") { const j = autoJson(input); if (!Array.isArray(j)) throw new Error("The loop expected a JSON list, but its input is not one."); all = j.map(autoText) }
+  else all = String(input || "").split("\n").map((x) => x.trim()).filter(Boolean);
+  return { items: all.slice(0, max), total: all.length };
+}
+function autoRunsText() {
+  return state.swarms.slice(0, 15).map((s) => "- " + (s.status || "unknown") + ": " + String(s.objective || "").slice(0, 160) + " (" + (s.agents || []).filter((a) => a.status === "done").length + " of " + (s.agents || []).length + " agents done, " + String(s.created || "").slice(0, 16) + ")").join("\n") || "No swarm runs yet.";
+}
+/* Values from other nodes reach the shell as quoted variables, so text from a page or a model is never run as code. */
+function autoShell(command, ctx) {
+  const vars = [];
+  const body = String(command || "").replace(/\{\{[^{}]+\}\}/g, (m) => { const v = fillTemplate(m, ctx); if (v === m) return m; vars.push("SWARM_V" + vars.length + "='" + String(v).replace(/'/g, "'\\''") + "'"); return '"$SWARM_V' + (vars.length - 1) + '"' });
+  return vars.length ? vars.join("\n") + "\n" + body : body;
+}
+function autoValidate(au) {
+  const out = [], bad = (text, node) => out.push({ level: "error", text, node }), warn = (text, node) => out.push({ level: "warn", text, node });
+  const nodes = au?.nodes || [], edges = au?.edges || [], ids = new Map(nodes.map((x) => [x.id, x]));
+  const trigs = nodes.filter((x) => x.type === "trigger");
+  if (!trigs.length) bad("Add a Trigger node: every automation starts from one.");
+  if (trigs.length > 1) warn("Only the first trigger (" + trigs[0].id + ") starts this automation.", trigs[1].id);
+  if (ids.size !== nodes.length) bad("Two nodes share the same id. Delete one and add it again.");
+  for (const x of nodes) if (!AUTO_NODE_TYPES[x.type]) bad("Node " + x.id + " has an unknown type: " + x.type + ".", x.id);
+  for (const e of edges) if (!ids.has(e.from) || !ids.has(e.to)) bad("A link from " + e.from + " to " + e.to + " points to a node that does not exist.");
+  const next = (id) => edges.filter((e) => e.from === id && ids.has(e.to)).map((e) => e.to);
+  const color = {}, path = []; let cycle = null;
+  const visit = (id) => { color[id] = 1; path.push(id); for (const t of next(id)) { if (cycle) break; if (color[t] === 1) cycle = [...path.slice(path.indexOf(t)), t]; else if (!color[t]) visit(t) } path.pop(); color[id] = 2 };
+  for (const x of nodes) if (!color[x.id] && !cycle) visit(x.id);
+  if (cycle) bad("These nodes form a circle: " + cycle.join(" to ") + ". Remove one link, or use a Loop node to repeat steps.", cycle[0]);
+  const seen = new Set(), todo = trigs.length ? [trigs[0].id] : [];
+  while (todo.length) { const id = todo.pop(); if (seen.has(id)) continue; seen.add(id); todo.push(...next(id)) }
+  const need = { agent: ["prompt", "a prompt"], command: ["command", "a command"], web: ["url", "a web address"], swarm: ["objective", "an objective"], notify: ["message", "a message"] };
+  for (const x of nodes) {
+    if (trigs.length && !seen.has(x.id) && x.type !== "trigger") { warn("Node " + x.id + " is not linked to the trigger, so it will not run.", x.id); continue }
+    const r = need[x.type]; if (r && !String(x.cfg?.[r[0]] || "").trim()) bad("Node " + x.id + " needs " + r[1] + ".", x.id);
+    if (x.type === "loop" && !edges.some((e) => e.from === x.id && e.branch === "each")) bad("Loop " + x.id + " has nothing linked to its Each output.", x.id);
+    if (x.type === "set" && x.cfg?.op === "regex") { try { new RegExp(x.cfg.value || "") } catch { bad("Node " + x.id + " has a pattern that is not valid.", x.id) } }
+  }
+  return out;
+}
+const autoStopError = () => Object.assign(new Error("Stopped by you."), { autoStopped: true });
+async function autoSleep(au, ms) { const end = Date.now() + ms; while (Date.now() < end) { if (AUTO.stop?.has(au.id)) throw autoStopError(); await sleep(Math.min(250, Math.max(1, end - Date.now()))) } }
+/* Runs nodes from a list of starts and returns the outputs of the last nodes reached. */
+async function autoWalk(au, run, ctx, starts) {
+  const queue = [...starts], parked = new Map(), ends = [];
+  while (queue.length || parked.size) {
+    if (AUTO.stop?.has(au.id)) throw autoStopError();
+    let { id, input, ready } = queue.shift() || {};
+    if (id === undefined) { const [k, v] = parked.entries().next().value; parked.delete(k); id = k; input = v; ready = true }
+    const node = au.nodes.find((x) => x.id === id); if (!node) continue;
+    if (node.type === "merge" && !ready) {
+      const got = [...(parked.get(id) || []), input]; parked.delete(id);
+      if (got.length < au.edges.filter((e) => e.to === id).length) { parked.set(id, got); continue }
+      input = got;
+    }
+    if (ctx.left-- <= 0) throw new Error("Stopped after 200 steps. Lower a loop's limit.");
+    const { out, branch } = await autoStep(au, run, ctx, node, input);
+    const go = au.edges.filter((x) => x.from === id && (!x.branch || !branch || x.branch === branch));
+    if (go.length) for (const e of go) queue.push({ id: e.to, input: out }); else ends.push(out);
+  }
+  return ends;
+}
+async function autoStep(au, run, ctx, node, input) {
+  const c = node.cfg || {}, t0 = performance.now(), shown = Array.isArray(input) ? input.join("\n\n") : String(input ?? "");
+  const step = { node: node.id, type: node.type, at: ts(), status: "running", input: shown.slice(0, 8000), inCut: shown.length > 8000 || undefined, ...(ctx.index !== undefined ? { item: autoText(ctx.item).slice(0, 2000), index: ctx.index } : {}) };
+  run.steps.push(step); scheduleRender(0);
+  const tries = 1 + Math.max(0, Math.min(5, Number(c.retries) || 0));
+  for (let n = 1; ; n++) {
+    ctx.input = shown; step.tries = n;
+    try {
+      const r = await autoDo(au, run, ctx, node, input, step);
+      step.status = "done"; delete step.error; step.ms = Math.round(performance.now() - t0);
+      step.output = autoText(r.out).slice(0, 8000); ctx.out[node.id] = r.out; scheduleRender(0);
+      return r;
+    } catch (e) {
+      step.error = String(e.message || e); step.ms = Math.round(performance.now() - t0);
+      if (e.autoStopped) { step.status = "stopped"; throw e }
+      if (n < tries) { const wait = Math.min(300, (Number(c.backoffSec) || 2) * 2 ** (n - 1)); step.note = "Try " + n + " failed. Trying again in " + wait + " s."; scheduleRender(0); await autoSleep(au, wait * 1000); continue }
+      step.status = "failed"; delete step.note;
+      logEvent("workflow", "Automation step failed: " + au.name + " / " + node.id + ": " + step.error.slice(0, 140), { level: "warn" });
+      if (c.onError !== "continue") throw e;
+      const out = "Error in " + node.id + ": " + step.error; step.output = out; ctx.out[node.id] = out;
+      return { out, branch: node.type === "condition" ? "false" : node.type === "loop" ? "done" : null };
+    }
+  }
+}
+async function autoDo(au, run, ctx, node, input, step) {
+  const c = node.cfg || {}, text = ctx.input;
+  switch (node.type) {
+    case "trigger": return { out: "Triggered (" + ctx.why + ") at " + ts() };
+    case "agent": {
+      const a = await runAgent({ role: c.role || "researcher", task: fillTemplate(c.prompt, ctx), model: c.model || undefined }, currentSwarm() || null, {});
+      if (a.status !== "done") throw new Error("Agent failed: " + (a.error || "no output"));
+      return { out: autoReal(a.output) };
+    }
+    case "swarm": {
+      if (RUN.active) throw new Error("A swarm is already running. Try again when it finishes.");
+      const known = new Set(state.swarms.map((x) => x.id)), sess = currentSession(), had = sess.messages.length;
+      await runOrchestrator(fillTemplate(c.objective, ctx));
+      const m = sess.messages.slice(had).reverse().find((x) => x.role === "assistant"), sw = state.swarms.find((x) => x.id === m?.swarmId) || state.swarms.find((x) => !known.has(x.id));
+      if (sw) step.swarm = sw.id;
+      if (!m?.content || m.error || ["failed", "stopped", "interrupted"].includes(sw?.status)) throw new Error("The swarm did not finish: " + (m?.error?.message || m?.error || sw?.error || sw?.status || "no answer") + ".");
+      return { out: autoReal(m.content) };
+    }
+    case "command": { const r = await computeExec(autoShell(c.command, ctx), { timeoutSec: c.timeoutSec }); step.exit = r.exitCode; if (r.timedOut) throw new Error("The command timed out."); if (r.exitCode && c.failOnExit) throw new Error("The command ended with exit code " + r.exitCode + ". " + String(r.output || "").slice(-300)); return { out: r.output } }
+    case "web": {
+      const url = fillTemplate(c.url, ctx); let out;
+      if (c.via === "browser") { await abAct("open", { url }); out = (await abAct("text")).text }
+      else { const r = await fetchUrl(url, 20000); if (!r.ok) throw new Error(r.error); out = r.content }
+      return { out: wrapUntrusted(String(out).slice(0, 20000)) };
+    }
+    case "set": {
+      if (c.op === "json") { const v = autoPath(text, c.value); if (v === undefined) throw new Error("Nothing found at " + (c.value || "the JSON path") + " in the input."); return { out: autoText(v) } }
+      if (c.op === "regex") { const m = new RegExp(c.value || "", "i").exec(text); if (!m) throw new Error("The pattern matched nothing in the input."); return { out: m[1] ?? m[0] } }
+      if (c.op === "first") return { out: text.split("\n").slice(0, Math.max(1, Number(c.value) || 10)).join("\n") };
+      return { out: fillTemplate(c.value, ctx) };
+    }
+    case "condition": {
+      const v = text.trim(), want = fillTemplate(c.value, ctx), id = node.id; let branch; au.memo = au.memo || {};
+      if (c.test === "changed") { const prev = au.memo[id]; branch = prev !== undefined && prev !== v ? "true" : "false"; if (prev === undefined) step.note = "First run: remembered " + v.slice(0, 40); au.memo[id] = v }
+      else if (c.test === "contains") branch = v.toLowerCase().includes(want.toLowerCase()) ? "true" : "false";
+      else if (c.test === "regex") { try { branch = new RegExp(want, "i").test(v) ? "true" : "false" } catch { throw new Error("Bad regex in condition") } }
+      else branch = v && !/^(none|no|false|0)$/i.test(v) ? "true" : "false";
+      step.branch = branch; return { out: text, branch };
+    }
+    case "loop": {
+      const { items, total } = autoItems(text, c), body = au.edges.filter((e) => e.from === node.id && e.branch === "each"), results = [], keep = { item: ctx.item, index: ctx.index };
+      let hit = false;
+      for (let i = 0; i < items.length && !hit; i++) {
+        ctx.item = items[i]; ctx.index = i; step.note = "Item " + (i + 1) + " of " + items.length;
+        const r = (await autoWalk(au, run, ctx, body.map((e) => ({ id: e.to, input: items[i] })))).map(autoText).join("\n"); results.push(r);
+        hit = !!c.until && r.toLowerCase().includes(String(c.until).toLowerCase());
+      }
+      ctx.item = keep.item; ctx.index = keep.index;
+      step.note = results.length + " of " + total + " items done" + (hit ? ". Stopped early: the result contains the stop text." : total > items.length ? ". The rest are over this loop's limit." : ".");
+      return { out: results.join("\n\n"), branch: "done" };
+    }
+    case "merge": { const all = (Array.isArray(input) ? input : [input]).map(autoText); return { out: c.mode === "json" ? JSON.stringify(all) : c.mode === "first" ? all.find((x) => x.trim()) || "" : all.join("\n\n") } }
+    case "wait": await autoSleep(au, Math.max(0, Math.min(3600, Number(c.seconds) || 0)) * 1000); return { out: text };
+    case "notify": autoNotify(au, fillTemplate(c.message, ctx)); return { out: text };
+    case "output": {
+      const name = fillTemplate(c.name, ctx);
+      if (c.kind === "artifact") { const a = await addArtifact({ name: name.replace(/[\\/]/g, "-"), language: langFromExt(extOf(name)) || "markdown", content: text, source: "automation:" + au.name, sessionId: currentSession().id }); step.artifact = a.id }
+      else if (c.kind === "memory") await saveMemory(name, { kind: "fact", source: "automation:" + au.name });
+      else autoNotify(au, name);
+      return { out: text };
+    }
+  }
+  throw new Error("Unknown node type: " + node.type);
+}
+/* With no provider key the app answers with a local draft. That is not a result, so the step must fail. */
+function autoReal(text) { if (/^\W*Local draft\b/.test(String(text || ""))) throw new Error("No model was called because no provider key is saved. Add one in Providers & Keys."); return text }
+function autoNotify(au, msg) {
+  toast(msg.slice(0, 160)); logEvent("workflow", "Automation notice: " + au.name + ": " + msg.slice(0, 200), { level: "info", detail: msg.slice(0, 2000) });
+  try { if (window.Notification && Notification.permission === "granted") new Notification("SWARM OS: " + au.name, { body: msg.slice(0, 200) }) } catch { }
+}
+/* Settings are saved whole, so only the newest runs keep their full inputs and outputs. */
+function autoTrimRuns(au) { (au.runs || []).slice(5).forEach((r) => (r.steps || []).forEach((x) => { if ((x.input || "").length > 400) { x.input = x.input.slice(0, 400); x.inCut = true } x.output = String(x.output || "").slice(0, 400) })) }
+function autoCurrent() { return automations().find((x) => x.id === state.autoSel) || automations()[0] || null }
+function autoExport(au) { return JSON.stringify({ swarmAutomation: 1, name: au.name, nodes: au.nodes.map(({ id, type, x, y, cfg }) => ({ id, type, x, y, cfg })), edges: au.edges }, null, 2) }
+/* n8n expressions we can carry over: $json paths and values from named nodes. */
+function autoN8nText(v, idOf, miss) {
+  let t = String(v ?? "").replace(/^=/, "");
+  const dots = (p) => String(p || "").replace(/\[["']([^"']+)["']\]/g, ".$1");
+  t = t.replace(/\{\{\s*\$json((?:\.[\w-]+|\[[^\]]+\])*)\s*\}\}/g, (m, p) => "{{input" + dots(p) + "}}")
+    .replace(/\{\{\s*(?:\$node\[["']([^"']+)["']\]|\$\(["']([^"']+)["']\)(?:\.item|\.first\(\))?)\.json((?:\.[\w-]+|\[[^\]]+\])*)\s*\}\}/g, (m, a, b, p) => idOf[a || b] ? "{{nodes." + idOf[a || b] + dots(p) + "}}" : m);
+  if (/\{\{[^}]*\$/.test(t)) miss();
+  return t;
+}
+function autoFromN8n(d) {
+  const notes = [], nodes = [], idOf = {}, skip = new Set(), outs = {};
+  const kinds = [[/(manualTrigger|scheduleTrigger|cron|interval|webhook|\.start|Trigger)$/i, "trigger"], [/httpRequest(Tool)?$/i, "web"], [/executeCommand$/i, "command"], [/\.(if|filter)$/i, "condition"], [/\.(set|editFields)$/i, "set"], [/\.wait$/i, "wait"], [/\.merge$/i, "merge"], [/\.(splitInBatches|splitOut|itemLists)$/i, "loop"], [/(langchain\.(agent|openAi|anthropic|chainLlm)|\.openAi)$/i, "agent"]];
+  const list = (d.nodes || []).filter((x) => x && x.name && !/stickyNote$/.test(x.type || ""));
+  const xs = list.map((x) => x.position?.[0] || 0), ys = list.map((x) => x.position?.[1] || 0), mx = Math.min(...xs), my = Math.min(...ys);
+  for (const x of list) { const k = kinds.find(([re]) => re.test(x.type || "")); if (k) idOf[x.name] = k[1].slice(0, 1) + (Object.keys(idOf).length + 1); else { skip.add(x.name); if (!/noOp$/i.test(x.type || "")) notes.push(x.name + " (" + String(x.type || "no type").replace(/^.*\./, "") + ") has no match here. It was left out and its links were joined.") } }
+  list.forEach((x, i) => {
+    if (!idOf[x.name]) return;
+    const p = x.parameters || {}, type = kinds.find(([re]) => re.test(x.type))[1], miss = () => notes.push(x.name + " uses an n8n expression that was kept as text. Check it."), tx = (v) => autoN8nText(v, idOf, miss), cfg = { ...AUTO_NODE_TYPES[type].cfg };
+    if (type === "trigger") { const r = p.rule?.interval?.[0]; if (r) { cfg.mode = "schedule"; cfg.everyMin = r.field === "minutes" ? r.minutesInterval || 5 : r.field === "hours" ? (r.hoursInterval || 1) * 60 : r.field === "weeks" ? 10080 : 1440 } if (!/manual|start$/i.test(x.type) && !r) notes.push(x.name + " starts from an outside event in n8n. Here it starts by hand.") }
+    if (type === "web") { cfg.url = tx(p.url); if (p.method && p.method !== "GET" || p.sendBody || p.sendHeaders || p.authentication && p.authentication !== "none") notes.push(x.name + " sends a " + (p.method || "GET") + " request with options that a Web page node does not send. It only reads the address.") }
+    if (type === "command") cfg.command = tx(p.command);
+    if (type === "wait") cfg.seconds = Math.min(3600, (Number(p.amount) || 1) * ({ minutes: 60, hours: 3600, days: 86400 }[p.unit] || 1));
+    if (type === "agent") cfg.prompt = tx(p.text || p.prompt || (p.messages?.values || []).map((m) => m.content).join("\n")) || "{{input}}";
+    if (type === "set") { const v = p.assignments?.assignments || Object.values(p.values || {}).flat(); cfg.value = p.jsonOutput ? tx(p.jsonOutput) : v.length ? v.map((f) => f.name + ": " + tx(f.value)).join("\n") : "{{input}}" }
+    if (type === "condition") { const q = p.conditions?.conditions?.[0], old = p.conditions?.string?.[0], op = q?.operator?.operation || old?.operation; if (/contains$/i.test(op || "") && !/not/i.test(op)) { cfg.test = "contains"; cfg.value = tx(q?.rightValue ?? old?.value2) } else if (/regex/i.test(op || "") && !/not/i.test(op)) { cfg.test = "regex"; cfg.value = tx(q?.rightValue ?? old?.value2) } else { cfg.test = "truthy"; notes.push(x.name + ": its test could not be carried over. It now checks that the input is not empty.") } }
+    if (type === "loop") { cfg.split = /splitInBatches$/i.test(x.type) ? "lines" : "json"; notes.push(x.name + " now loops over " + (cfg.split === "json" ? "a JSON list" : "the lines of its input") + ". Check that this fits.") }
+    if (x.onError && x.onError !== "stopWorkflow" || x.continueOnFail) cfg.onError = "continue";
+    if (x.retryOnFail) { cfg.retries = Math.min(5, (x.maxTries || 3) - 1); cfg.backoffSec = Math.max(1, Math.round((x.waitBetweenTries || 1000) / 1000)) }
+    nodes.push({ id: idOf[x.name], type, x: Math.round((xs[i] - mx) * 1.2) + 40, y: Math.round(ys[i] - my) + 60, cfg });
+  });
+  for (const [from, c] of Object.entries(d.connections || {})) outs[from] = (c.main || []).flatMap((l, o) => (l || []).map((t) => ({ to: t.node, o })));
+  const land = (name, seen = new Set()) => idOf[name] ? [name] : seen.has(name) || !skip.has(name) ? [] : (seen.add(name), (outs[name] || []).flatMap((t) => land(t.to, seen)));
+  const edges = [];
+  for (const x of list) if (idOf[x.name]) for (const t of outs[x.name] || []) for (const to of land(t.to)) {
+    const type = nodes.find((n) => n.id === idOf[x.name]).type, v3 = (x.typeVersion || 1) >= 3, branch = type === "condition" ? (t.o ? "false" : "true") : type === "loop" ? (/splitInBatches$/i.test(x.type) ? ((v3 ? t.o === 1 : t.o === 0) ? "each" : "done") : "each") : undefined;
+    const e = { from: idOf[x.name], to: idOf[to], ...(branch ? { branch } : {}) }; if (!edges.some((q) => q.from === e.from && q.to === e.to && q.branch === e.branch)) edges.push(e);
+  }
+  /* n8n loops link back to their own start; the Loop node here repeats by itself. */
+  const reach = (id, seen = new Set()) => { for (const e of edges) if (e.from === id && !seen.has(e.to)) { seen.add(e.to); reach(e.to, seen) } return seen };
+  for (const l of nodes.filter((n) => n.type === "loop")) { const body = new Set(edges.filter((e) => e.from === l.id && e.branch === "each").flatMap((e) => [e.to, ...reach(e.to)])); for (let i = edges.length - 1; i >= 0; i--) if (edges[i].to === l.id && body.has(edges[i].from)) edges.splice(i, 1) }
+  if (!nodes.some((n) => n.type === "trigger") && nodes.length) { const first = nodes.find((n) => !edges.some((e) => e.to === n.id)) || nodes[0]; nodes.forEach((n) => { n.x += 260 }); nodes.unshift({ id: "t0", type: "trigger", x: 40, y: first.y, cfg: { ...AUTO_NODE_TYPES.trigger.cfg } }); edges.push({ from: "t0", to: first.id }) }
+  return { name: d.name || "Imported from n8n", nodes, edges, notes };
+}
+function autoImport(text) {
+  let d; try { d = typeof text === "string" ? JSON.parse(text) : text } catch { throw new Error("That file is not valid JSON.") }
+  if (!d || !Array.isArray(d.nodes)) throw new Error("That file has no nodes, so it is not an automation.");
+  const n8n = d.connections && !d.swarmAutomation, r = n8n ? autoFromN8n(d) : { name: d.name, nodes: d.nodes, edges: Array.isArray(d.edges) ? d.edges : [], notes: [] };
+  if (!r.nodes.length) throw new Error("None of the nodes in that file can run here.");
+  const au = { id: uid("auto"), enabled: false, runs: [], memo: {}, name: String(r.name || "Imported automation").slice(0, 80), importNotes: r.notes, nodes: r.nodes.slice(0, 100).map((x, i) => ({ id: String(x.id || "n" + (i + 1)).replace(/[^a-zA-Z0-9_]/g, "_"), type: String(x.type || ""), x: Math.max(0, Number(x.x) || 40 + i * 260), y: Math.max(0, Number(x.y) || 120), cfg: { ...(Object.prototype.hasOwnProperty.call(AUTO_NODE_TYPES, x.type) ? AUTO_NODE_TYPES[x.type].cfg : {}), ...(x.cfg && typeof x.cfg === "object" ? x.cfg : {}) } })), edges: r.edges.filter((e) => e && e.from && e.to).map((e) => ({ from: String(e.from).replace(/[^a-zA-Z0-9_]/g, "_"), to: String(e.to).replace(/[^a-zA-Z0-9_]/g, "_"), ...(e.branch ? { branch: String(e.branch).replace(/[^a-z]/g, "") } : {}) })) };
+  return au;
+}
 /* [/slot:js:auto] */
 
 
@@ -17027,6 +17336,7 @@ Object.assign(window.SWARM, {
   /* [/slot:exports:board] */
 
   /* [slot:exports:auto] */
+  autoValidate, autoPath, autoImport, autoExport, autoItems, AUTO, AUTO_GALLERY,
   /* [/slot:exports:auto] */
 
   /* [slot:exports:desk] */
