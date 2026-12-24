@@ -874,6 +874,20 @@ input:focus-visible,select:focus-visible,textarea:focus-visible{outline:none}
   table.data{display:block;overflow-x:auto;-webkit-overflow-scrolling:touch}
 }
 @media (prefers-reduced-motion:reduce){.shell-toast,.cmdk-box,.shell-sheet-box,.shell-skel span{animation:none!important}}
+
+/* ---- glass buttons and tabs, legible on every accent ---- */
+html[data-glass] .btn.primary,.btn.primary,html[data-glass] .icon-btn.send,.icon-btn.send{color:var(--on-accent,#0b0f18)}
+html[data-glass] .btn.primary{box-shadow:0 4px 14px color-mix(in srgb,var(--accent) 24%,transparent),inset 0 1px rgba(255,255,255,.22)}
+.badge{color:var(--bg)}
+.shell-toast-text{flex:1}
+select:not([multiple]):not([size]){background-size:6px 6px,6px 6px!important;background-position:calc(100% - 18px) 50%,calc(100% - 12px) 50%!important}
+.subtabs{scroll-behavior:auto;overscroll-behavior-x:contain}
+@media (max-width:940px){
+  .top-right{flex:none}
+  .subtabs{mask-image:linear-gradient(90deg,transparent 0,#000 10px,#000 calc(100% - 18px),transparent);-webkit-mask-image:linear-gradient(90deg,transparent 0,#000 10px,#000 calc(100% - 18px),transparent)}
+  .mobile-nav{padding-bottom:max(6px,env(safe-area-inset-bottom))}
+  .mobile-nav button{min-height:48px;touch-action:manipulation}
+}
 /* [/slot:css:shell] */
 
 /* [slot:css:chat] */
@@ -7131,7 +7145,7 @@ function renderLibrary() {
       ${presets.length ? `<table class="data"><thead><tr><th>Name</th><th>Base model</th><th>Instructions</th><th></th></tr></thead><tbody>
         ${presets.map(x => `<tr><td><b>${esc(x.name)}</b><div class="subtle mono">preset:${esc(x.id)}</div></td><td class="mono">${esc(refLabel(x.base))}</td><td class="subtle" style="max-width:420px">${esc(String(x.system || "").slice(0, 160))}${String(x.system || "").length > 160 ? "…" : ""}</td>
           <td class="row" style="gap:6px"><button class="btn tiny" data-action="preset-use" data-id="${esc(x.id)}">Use for chat</button><button class="btn tiny" data-action="preset-del" data-id="${esc(x.id)}">Delete</button></td></tr>`).join("")}
-      </tbody></table>` : `${shellEmpty("library", "No presets yet", "Save a line-up of models and settings above to reuse it here.")}`}
+      </tbody></table>` : `${shellEmpty("library", "No presets yet", "Fill in the form below and save it. It then shows up in every model picker.")}`}
       <div class="cols2" style="margin-top:14px">
         <div><label>Name</label><input id="presetName" placeholder="Terse code reviewer"></div>
         <div><label>Base model</label><select id="presetBase">${baseOpts}</select></div>
@@ -13260,6 +13274,7 @@ function renderRail() {
 const MOD = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent || "") ? "⌘" : "Ctrl+";
 function renderTopbar(g) {
   const st = runStatus();
+  requestAnimationFrame(shellTabIntoView);
   return `<header class="topbar">
     <button class="icon-btn top-menu" data-action="side-open" aria-label="Menu" title="Menu (${MOD}B)">☰</button>
     <nav class="subtabs" aria-label="${esc(g.label)}">${g.views.map(id => { const v = viewMeta(id), c = v.count(); return `<button data-nav="${id}" data-subtab="${id}" class="${state.view === id ? "active" : ""}"><span class="st-g">${v.glyph}</span>${esc(v.label)}${c != null ? `<span class="count">${fmtNum(c)}</span>` : ""}</button>` }).join("")}</nav>
@@ -13984,7 +13999,8 @@ function applySkin(k, save = true) {
   set("--panel3", rgba(s.text, dark ? .05 : .045));
   set("--line", rgba(s.text, s.lineStrength / 100));
   set("--line2", rgba(s.text, Math.min(.6, (s.lineStrength + 13) / 100)));
-  set("--text", s.text); set("--muted", s.muted); set("--soft", rgba(s.text, .8));
+  set("--text", s.text); set("--muted", shellReadable(s.muted, s.bg, s.text)); set("--on-accent", shellOnAccent(s.accent, s.accent2));
+  set("--amber", dark ? "#f6b342" : "#8f5600"); set("--danger", dark ? "#ff6b78" : "#c21f3a"); st.colorScheme = dark ? "dark" : "light"; set("--soft", rgba(s.text, .8));
   set("--accent", s.accent); set("--accent2", s.accent2);
   set("--blue", s.blue); set("--violet", s.violet); set("--green", s.green);
   set("--r", s.radius + "px"); set("--r2", Math.max(6, Math.round(s.radius * .7)) + "px");
@@ -15513,6 +15529,10 @@ function selfTest() {
     shellToastDrop(a); shellToastDrop(b);
     return ok && !a.el.isConnected && !b.el.isConnected ? true : "toast stack is wrong";
   });
+  check("Muted text and primary buttons stay readable in every theme", () => {
+    const bad = THEMES.filter((t) => { const k = { ...defaultSkin(), ...themeSkin(t) }, on = shellOnAccent(k.accent, k.accent2); return shellContrast(shellReadable(k.muted, k.bg, k.text), k.bg) < 4.5 || Math.min(shellContrast(on, k.accent), shellContrast(on, k.accent2)) < 3 });
+    return bad.length ? "hard to read: " + bad.join(", ") : true;
+  });
   /* [/slot:selftest:shell] */
 
   /* [slot:selftest:chat] */
@@ -15856,6 +15876,29 @@ function shellKey(e) {
   if (k === "c" && !e.shiftKey) { e.preventDefault(); if (!$("#chatInput")) go("orchestrator"); $("#chatInput")?.focus() }
 }
 document.addEventListener("keydown", shellKey, true);
+
+/* ------------------------------------------- shell: contrast that always holds */
+function shellRgb(hex) { const m = /^#?([0-9a-f]{6})/i.exec(normHex(hex, "#888888") || "#888888"), n = parseInt(m ? m[1] : "888888", 16); return [n >> 16 & 255, n >> 8 & 255, n & 255] }
+function shellContrast(a, b) {
+  const lum = (h) => { const [r, g, c] = shellRgb(h).map((v) => (v /= 255) <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4); return .2126 * r + .7152 * g + .0722 * c };
+  const x = lum(a), y = lum(b); return (Math.max(x, y) + .05) / (Math.min(x, y) + .05);
+}
+/* Move a colour towards the text colour until it reads on the background. */
+function shellReadable(color, bg, toward, want = 5) {
+  if (!/^#[0-9a-f]{6}$/i.test(normHex(color, "")) || !/^#[0-9a-f]{6}$/i.test(normHex(bg, ""))) return color;
+  const from = shellRgb(color), to = shellRgb(toward);
+  for (let i = 0; i <= 10; i++) {
+    const c = "#" + from.map((v, k) => Math.round(v + (to[k] - v) * i / 10).toString(16).padStart(2, "0")).join("");
+    if (shellContrast(c, bg) >= want) return i ? c : color;
+  }
+  return toward;
+}
+function shellOnAccent(a, b) { const worst = (t) => Math.min(shellContrast(t, a), shellContrast(t, b)); return worst("#ffffff") > worst("#0b0f18") ? "#ffffff" : "#0b0f18" }
+function shellTabIntoView() {
+  const nav = $(".topbar .subtabs"), on = nav?.querySelector("button.active"); if (!on) return;
+  const l = on.offsetLeft - nav.offsetLeft, r = l + on.offsetWidth;
+  if (l < nav.scrollLeft) nav.scrollLeft = Math.max(0, l - 16); else if (r > nav.scrollLeft + nav.clientWidth) nav.scrollLeft = r - nav.clientWidth + 16;
+}
 /* [/slot:js:shell] */
 
 
@@ -15910,6 +15953,7 @@ Object.assign(window.SWARM, {
 
   /* [slot:exports:shell] */
   toast, shellToast, shellEmpty, shellSkeleton, shellFuzzy, shellRank, shellKeysOpen, shellKeysClose, openCmdk, closeCmdk, shellTyping,
+  shellContrast, shellReadable, shellOnAccent, shellApplySkin: applySkin, shellThemeSkin: themeSkin,
   /* [/slot:exports:shell] */
 
   /* [slot:exports:chat] */
