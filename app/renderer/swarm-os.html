@@ -743,6 +743,7 @@ html[data-theme=paper] .rt-chart,html[data-theme=light] .rt-chart,html[data-them
 .route-sort:hover{color:var(--text)}.route-sort:focus-visible{outline:2px solid var(--accent);outline-offset:3px;border-radius:4px}
 .route-sort svg{width:12px;height:12px}
 .route-bar{margin:0 0 12px}.route-bar .row{justify-content:space-between;font-size:12.5px;margin-bottom:5px}.route-bar b{font-variant-numeric:tabular-nums}
+.route-budget .banner{margin-bottom:12px}.route-budget .check{margin:12px 0}
 .route-track{height:7px;border-radius:99px;background:var(--panel3);overflow:hidden}
 .route-track i{display:block;height:100%;border-radius:99px;background:var(--accent)}.route-track i.warn{background:var(--amber)}.route-track i.bad{background:var(--red)}
 .route-model{overflow-wrap:anywhere;font-size:11.5px;margin-top:3px}
@@ -9952,7 +9953,7 @@ function renderRouter() {
         </tbody></table>
       </section>
       <section class="panel">
-        <div class="panel-title"><div><h3>Try it</h3><p>See which model each strategy would pick for a task, and why. Nothing is run.</p></div></div>
+        <div class="panel-title"><div><h3>Try it</h3><p>See which model each strategy would pick for a task, and why. The task itself is not run; System One is asked once if it has a key.</p></div></div>
         <textarea id="routeTry" rows="3" placeholder="e.g. Audit this login flow for session fixation">${esc(tr?.text || "")}</textarea>
         <div class="row"><button class="btn primary" data-action="route-preview">Preview the route</button></div>
         ${routePreviewTable()}
@@ -15621,6 +15622,8 @@ function routeBudget({ run, runCap, day, dayCap }) {
 const ROUTE_H = (() => { try { return { ...routeHealthNew(), ...JSON.parse(localStorage.getItem(ROUTE_STORE) || "{}") } } catch { return routeHealthNew() } })();
 const ROUTE_UI = { sort: "calls", dir: -1, preview: null, testing: false, tests: [], told: "", toldStop: 0 };
 let routeSaveT = 0;
+/* Keep a half-typed preview task through live re-renders. */
+document.addEventListener("input", (e) => { if (e.target?.id === "routeTry") state.routeTry = { ...state.routeTry, text: e.target.value } });
 function routeSave() { clearTimeout(routeSaveT); routeSaveT = setTimeout(() => { try { localStorage.setItem(ROUTE_STORE, JSON.stringify(ROUTE_H)) } catch {} }, 300) }
 function routeNote(pid, model, out, err, t0) {
   if (out?.cached || out?.local) return;
@@ -15687,7 +15690,7 @@ function routeScoreboard() {
 function routeBudgetPanel() {
   const s = state.settings, day = ROUTE_H.spend[routeDay(Date.now())] || 0, now = routeBudgetNow();
   const bar = (label, spent, cap) => { const p = cap > 0 ? spent / cap : 0; return `<div class="route-bar"><div class="row"><span>${label}</span><b>${esc(fmtMoney(spent))}${cap > 0 ? " of " + esc(fmtMoney(cap)) : ""}</b></div>${cap > 0 ? `<div class="route-track" role="meter" aria-label="${label}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.min(100, Math.round(p * 100))}"><i class="${p >= 1 ? "bad" : p >= .8 ? "warn" : ""}" style="width:${Math.min(100, p * 100).toFixed(1)}%"></i></div>` : `<p class="subtle">No limit set</p>`}</div>` };
-  return `<section class="panel"><div class="panel-title"><div><h3>Budget guard</h3><p>You get a warning at 80% of a limit. Set a limit to 0 to turn it off.</p></div></div>
+  return `<section class="panel route-budget"><div class="panel-title"><div><h3>Budget guard</h3><p>You get a warning at 80% of a limit. Set a limit to 0 to turn it off.</p></div></div>
     ${now.level === "warn" || now.level === "stop" ? `<div class="banner warn" role="status"><span>${I.triangleAlert}</span><div>${esc(routeBudgetText(now))}</div></div>` : ""}
     ${bar("Spent today", day, Number(s.routeDayBudget) || 0)}${bar("Spent this run", RUN.metrics.cost, s.stopOnBudget ? Number(s.budgetUsd) || 0 : 0)}
     <div class="cols2"><div><label for="routeDayCap">Limit per day ($)</label><input id="routeDayCap" type="number" min="0" step="0.25" value="${esc(s.routeDayBudget || 0)}" data-set-num="routeDayBudget"></div>
