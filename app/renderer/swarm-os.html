@@ -761,7 +761,7 @@ html[data-theme=paper] .rt-chart,html[data-theme=light] .rt-chart,html[data-them
 .runs-key{display:flex;gap:12px;flex-wrap:wrap;font-size:11px;color:var(--muted);margin-top:9px}
 .runs-key i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:5px;vertical-align:-1px}
 @media (prefers-reduced-motion:no-preference){.runs-bar.running{transition:width .9s linear}}
-@media (max-width:760px){.runs-tl{--runs-lab:104px}.runs-head{flex-wrap:wrap}.runs-facts{flex:1 1 100%;justify-content:flex-start}.runs-steer select{max-width:100%;flex:1 1 140px}}
+@media (max-width:760px){.runs-tl{--runs-lab:104px}.runs-axis span:nth-child(2),.runs-axis span:nth-child(4){display:none}.runs-head{flex-wrap:wrap}.runs-facts{flex:1 1 100%;justify-content:flex-start}.runs-steer select{max-width:100%;flex:1 1 140px}}
 /* [/slot:css:runs] */
 
 /* [slot:css:board] */
@@ -5904,8 +5904,8 @@ async function runAgent(spec, swarm, opts = {}) {
     let final = "";
     for (let hop = 1; hop <= maxHops; hop++) {
       if (RUN.abort?.signal.aborted) throw new Error("Stopped by user");
-      const res = await callModel(messages, {
-        ref, role, who, signal: runsAgentSignal(agent),
+      const res = await runsCall(agent, messages, {
+        ref, role, who,
         temperature: spec.temperature ?? R.temp,
         maxTokens: spec.max_tokens || s.agentMaxTokens,
         web: wantsWeb && !toolsSupported,        // native web only when we cannot give it the tool
@@ -15649,6 +15649,16 @@ function runsAgentSignal(agent) {
   if (!c) { c = new AbortController(); RUNS_CTL.set(agent.id, c) }
   if (agent.stopRequested && !c.signal.aborted) c.abort();
   return c.signal;
+}
+/* Stop must be immediate whatever the provider does: callModel may still be in a
+   retry or trying its fallback providers, so its late words are dropped here. */
+function runsCall(agent, messages, opt) {
+  const signal = runsAgentSignal(agent);
+  const stop = new Promise((_, no) => { const f = () => no(new Error("Stopped by user")); if (signal.aborted) f(); else signal.addEventListener("abort", f, { once: true }) });
+  stop.catch(() => { });
+  if (signal.aborted) return stop;
+  const quiet = fn => fn && ((...x) => { if (!signal.aborted) return fn(...x) });
+  return Promise.race([callModel(messages, { ...opt, signal, onDelta: quiet(opt.onDelta), onToolDelta: quiet(opt.onToolDelta) }), stop]);
 }
 async function runsStop(id) {
   const { sw, a } = runsFind(id); if (!a) { toast("That agent is no longer in this run."); return false }
