@@ -15594,6 +15594,7 @@ function insightTip(target, x, y) {
   el.style.left = Math.max(6, Math.min(innerWidth - r.width - 6, x + 14)) + "px"; el.style.top = (y + r.height + 22 > innerHeight ? y - r.height - 10 : y + 16) + "px";
 }
 document.addEventListener("pointermove", e => insightTip(e.target, e.clientX, e.clientY), { passive: true });
+["pointerdown", "keydown", "wheel"].forEach(ev => document.addEventListener(ev, () => insightTip(null), { passive: true }));
 document.addEventListener("input", e => { const k = e.target?.dataset?.insightIn; if (k) { insightUi()[k] = e.target.value; scheduleRender(120) } });
 document.addEventListener("change", e => { const k = e.target?.dataset?.insightSel; if (k) { insightUi()[k] = e.target.value; render() } });
 function insightDur(ms) { const m = Math.round(ms / 60000); return ms < 60000 ? fmtMs(ms) : m < 60 ? `${Math.floor(ms / 60000)}m ${Math.round(ms % 60000 / 1000)}s` : `${Math.floor(m / 60)}h ${m % 60}m` }
@@ -15645,7 +15646,7 @@ async function insightImport(file) {
   try {
     const j = JSON.parse(await file.text()), list = Array.isArray(j) ? j : j.memories; if (!Array.isArray(list)) throw new Error("it has no list of memories");
     let added = 0, skipped = 0; for (const m of list) { const r = await saveMemory(typeof m === "string" ? m : m?.text, { kind: m?.kind, tag: m?.tag, source: "import", pinned: m?.pinned }); r.op === "add" || r.op === "update" ? added++ : skipped++ }
-    toast(`Imported ${added} memories. ${skipped} skipped as empty or already known.`);
+    toast(`Imported ${added} ${added === 1 ? "memory" : "memories"}. ${skipped} skipped as empty or already known.`);
   } catch (e) { toast("Could not import that file: " + e.message) }
   render();
 }
