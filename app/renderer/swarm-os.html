@@ -4729,7 +4729,10 @@ function recordUsage(pid, model, usage, ms) {
 /* True when a limit is used up and the swarm must stop. With "switch to free
    models" chosen, freeGate swaps the model instead and the run carries on. */
 function budgetExceeded() {
-  return routeBudgetNow().level === "stop" && !routeFreeOnly();
+  const b = routeBudgetNow();
+  if (b.level !== "stop" || routeFreeOnly()) return false;
+  if (b.scope === "day" && Date.now() - ROUTE_UI.toldStop > 1e4) { ROUTE_UI.toldStop = Date.now(); toast(routeBudgetText(b)) }   // say which limit it was
+  return true;
 }
 
 /* ------------------------------------------------------------------ tracing
@@ -15616,7 +15619,7 @@ function routeBudget({ run, runCap, day, dayCap }) {
 }
 
 const ROUTE_H = (() => { try { return { ...routeHealthNew(), ...JSON.parse(localStorage.getItem(ROUTE_STORE) || "{}") } } catch { return routeHealthNew() } })();
-const ROUTE_UI = { sort: "calls", dir: -1, preview: null, testing: false, tests: [], told: "" };
+const ROUTE_UI = { sort: "calls", dir: -1, preview: null, testing: false, tests: [], told: "", toldStop: 0 };
 let routeSaveT = 0;
 function routeSave() { clearTimeout(routeSaveT); routeSaveT = setTimeout(() => { try { localStorage.setItem(ROUTE_STORE, JSON.stringify(ROUTE_H)) } catch {} }, 300) }
 function routeNote(pid, model, out, err, t0) {
