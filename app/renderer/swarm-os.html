@@ -770,6 +770,8 @@ html[data-theme=paper] .rt-chart,html[data-theme=light] .rt-chart,html[data-them
 .insight-detail dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:3px 14px;margin:0 0 9px}.insight-detail dt{color:var(--muted)}.insight-detail dd{margin:0;overflow-wrap:anywhere}
 @media(max-width:620px){.insight-span{grid-template-columns:minmax(0,1fr) 30% 52px;gap:7px}}
 @media(prefers-reduced-motion:reduce){.insight-tw svg{transition:none}}
+.insight-file{margin:0;text-transform:none;letter-spacing:0;position:relative}.insight-file input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;padding:0}.insight-file:focus-within{outline:2px solid var(--accent);outline-offset:2px}
+.insight-refs svg,.insight-group svg{width:12px;height:12px;vertical-align:-2px}
 .insight-group{margin:14px 0 4px;font-size:12.5px;font-weight:650}.insight-group .subtle{font-weight:400;margin-left:8px}
 .insight-cmp th:first-child{width:22%}.insight-cmp td{overflow-wrap:anywhere}.insight-best{color:var(--green);font-weight:650}
 .insight-dupe{border:1px solid var(--line2);border-radius:var(--r3);padding:10px 12px;margin-bottom:8px;font-size:12.5px}.insight-dupe p{margin:0 0 6px}
@@ -7490,7 +7492,7 @@ function renderMemory() {
     ${hero("Long-term memory", "Core memory rides along in every prompt. Archival memories are recalled by relevance to each request. Facts are extracted after every turn, near-duplicates are merged, and runs that miss their criteria leave a lesson.",
       `<button class="btn" data-nav="dreams">${I.moon} Dreaming</button>
        <button class="btn" data-action="insight-mem-dupes">${I.copy} Find duplicates</button>
-       <label class="btn" style="margin:0" tabindex="0">Import<input id="insightMemFile" type="file" accept=".json,application/json" hidden></label>
+       <label class="btn insight-file">Import<input id="insightMemFile" type="file" accept=".json,application/json"></label>
        <button class="btn" data-action="mem-export">${I.download} Export</button>
        <button class="btn ghost" data-action="clear-memories">Forget all</button>`)}
     <div class="cols2">
@@ -10046,7 +10048,7 @@ function renderActivity() {
             <time datetime="${esc(e.created)}" title="${esc(e.created)}${e.started ? " · started " + esc(e.started) : ""}">${esc(clock(e.created))}</time>
             <span class="pill ${e.level === "error" ? "bad" : e.level === "warn" ? "warn" : e.ok === false ? "bad" : "info"}">${esc(e.type)}</span>
             <span class="audit-label">${esc(e.label)}</span>
-            <span class="audit-refs">${refChips(e)}</span>
+            <span class="audit-refs insight-refs">${insightRefs(e)}</span>
             <span class="audit-ms">${e.ms != null ? fmtMs(e.ms) : ""}${e.cost ? " · " + fmtMoney(e.cost) : ""}</span>
           </summary>
           <pre class="audit-detail">${esc(JSON.stringify({ id: e.id, at: e.created, started: e.started, ms: e.ms, ok: e.ok, model: e.model, provider: e.provider, tool: e.tool, url: e.url, tokens: e.tokens, cost: e.cost, error: e.error, refs: e.refs, detail: e.detail }, (k, v) => v === undefined ? undefined : v, 2))}</pre>
@@ -13694,7 +13696,7 @@ function renderNodeInspector() {
 function renderHistory() {
   return `<div class="grid">
     ${hero("History", "Every swarm and every lane run is kept. Open one to read its agents, or replay it against a different model line-up.",
-      `<label class="btn" style="margin:0">Import a run<input id="importRun" type="file" accept=".json,application/json" hidden></label>
+      `<label class="btn insight-file">Import a run<input id="importRun" type="file" accept=".json,application/json"></label>
        <button class="btn danger" data-action="clear-history">Clear history</button>`)}
     ${insightHistory()}
     <div class="panel">
@@ -15594,6 +15596,7 @@ function insightTip(target, x, y) {
 document.addEventListener("pointermove", e => insightTip(e.target, e.clientX, e.clientY), { passive: true });
 document.addEventListener("input", e => { const k = e.target?.dataset?.insightIn; if (k) { insightUi()[k] = e.target.value; scheduleRender(120) } });
 document.addEventListener("change", e => { const k = e.target?.dataset?.insightSel; if (k) { insightUi()[k] = e.target.value; render() } });
+function insightDur(ms) { const m = Math.round(ms / 60000); return ms < 60000 ? fmtMs(ms) : m < 60 ? `${Math.floor(ms / 60000)}m ${Math.round(ms % 60000 / 1000)}s` : `${Math.floor(m / 60)}h ${m % 60}m` }
 function insightSpend() {
   const prov = Object.entries(RUN.metrics.byProvider || {}).sort((a, b) => b[1].calls - a[1].calls);
   return prov.length ? `<div class="panel"><div class="panel-title"><div><h3>Spend by provider</h3><p>Providers on a subscription are marked. Their usage counts against that plan, not the dollar total.</p></div></div><table class="data"><thead><tr><th>Provider</th><th>Calls</th><th>Tokens</th><th>Cost</th></tr></thead><tbody>${prov.map(([pid, v]) => `<tr><td>${esc(providerCfg(pid)?.label || pid)} ${v.subscription ? `<span class="pill accent">plan</span>` : ""}</td><td>${v.calls}</td><td>${fmtNum(v.tokens)}</td><td>${v.subscription && !v.cost ? "on plan" : fmtMoney(v.cost)}</td></tr>`).join("")}</tbody></table></div>` : "";
@@ -15612,17 +15615,17 @@ function insightRunList(ui) {
 function insightHistory() {
   const ui = insightUi(), rows = insightRunList(ui); ui.cmp = ui.cmp.filter(id => state.swarms.some(x => x.id === id));
   const [a, b] = ui.cmp.map(id => insightRun(state.swarms.find(x => x.id === id))), pill = r => `<span class="pill ${r.status === "complete" ? "ok" : r.status === "failed" ? "bad" : ""}">${esc(r.status)}</span>`, sc = r => r.score == null ? "No criteria set" : `${r.met} of ${r.criteria} met`;
-  const line = (label, f, v, low) => { const x = v?.(a), y = v?.(b), w = x == null || y == null || x === y ? "" : (x < y) === low ? "a" : "b"; return `<tr><th scope="row">${label}</th>${[[a, "a"], [b, "b"]].map(([r, k]) => `<td class="${w === k ? "insight-best" : ""}">${f(r)}${w === k ? " (better)" : ""}</td>`).join("")}</tr>` };
+  const line = (label, f, v, low) => { const x = v?.(a), y = v?.(b), w = x == null || y == null || x === y || a.status === "running" || b.status === "running" ? "" : (x < y) === low ? "a" : "b"; return `<tr><th scope="row">${label}</th>${[[a, "a"], [b, "b"]].map(([r, k]) => `<td class="${w === k ? "insight-best" : ""}">${f(r)}${w === k ? " (better)" : ""}</td>`).join("")}</tr>` };
   return `${a && b ? `<section class="panel"><div class="panel-title"><div><h3>Side by side</h3><p>Better values are marked where one run clearly wins.</p></div><button class="btn small" data-action="insight-cmp-clear">${I.x} Close comparison</button></div><table class="data insight-cmp"><thead><tr><th></th><th>Run A</th><th>Run B</th></tr></thead><tbody>
-    ${line("Objective", r => esc(r.objective))}${line("Started", r => esc(fmtTime(r.created)))}${line("Outcome", pill)}${line("Criteria", sc, r => r.score, false)}${line("Time", r => r.ms == null ? "Not recorded" : fmtMs(r.ms), r => r.ms, true)}${line("Cost", r => fmtMoney(r.cost), r => r.cost, true)}${line("Tokens", r => fmtNum(r.tokens), r => r.tokens, true)}${line("Agents", r => `${r.agents}${r.failed ? `, ${r.failed} failed` : ""}`)}${line("Models", r => esc(r.models.join(", ") || "Not recorded"))}
+    ${line("Objective", r => esc(r.objective))}${line("Started", r => esc(fmtTime(r.created)))}${line("Outcome", pill)}${line("Criteria", sc, r => r.score, false)}${line("Time", r => r.ms == null ? "Not recorded" : insightDur(r.ms), r => r.ms, true)}${line("Cost", r => fmtMoney(r.cost), r => r.cost, true)}${line("Tokens", r => fmtNum(r.tokens), r => r.tokens, true)}${line("Agents", r => `${r.agents}${r.failed ? `, ${r.failed} failed` : ""}`)}${line("Models", r => esc(r.models.join(", ") || "Not recorded"))}
     <tr><th scope="row"></th>${[a, b].map(r => `<td><button class="btn tiny" data-open-swarm="${r.id}">Open</button> <button class="btn tiny" data-replay-swarm="${r.id}">Run again</button></td>`).join("")}</tr></tbody></table></section>` : ""}
   <div class="panel"><div class="panel-title"><div><h3>Swarm runs</h3><p>${state.swarms.length} recorded. ${ui.cmp.length === 1 ? "Pick one more run to compare." : "Tick two runs to compare them."}</p></div></div>
     <div class="insight-tools"><input id="insightHq" data-insight-in="hq" placeholder="Search objective, model or status" aria-label="Search runs" value="${esc(ui.hq)}"><select id="insightHsort" data-insight-sel="hsort" aria-label="Sort runs">${[["new", "Newest first"], ["old", "Oldest first"], ["cost", "Highest cost"], ["tokens", "Most tokens"], ["time", "Longest"], ["score", "Best score"]].map(([k, l]) => `<option value="${k}" ${ui.hsort === k ? "selected" : ""}>${l}</option>`).join("")}</select></div>
-    ${rows.length ? `<table class="data"><thead><tr><th>Compare</th><th>When</th><th>Objective</th><th>Agents</th><th>Time</th><th>Tokens</th><th>Cost</th><th>Criteria</th><th>Status</th><th></th></tr></thead><tbody>${rows.slice(0, 100).map(r => `<tr><td><input type="checkbox" data-insight-cmp="${r.id}" aria-label="Compare ${esc(r.objective.slice(0, 60))}" ${ui.cmp.includes(r.id) ? "checked" : ""}></td><td>${esc(fmtTime(r.created))}</td><td style="max-width:340px">${esc(r.objective.slice(0, 130))}</td><td>${r.agents}</td><td>${r.ms == null ? "" : fmtMs(r.ms)}</td><td>${fmtNum(r.tokens)}</td><td>${fmtMoney(r.cost)}</td><td>${sc(r)}</td><td>${pill(r)}</td><td class="row"><button class="btn tiny" data-open-swarm="${r.id}">Open</button><button class="btn tiny" data-replay-swarm="${r.id}">Run again</button></td></tr>`).join("")}</tbody></table>${rows.length > 100 ? `<p class="subtle">Showing 100 of ${rows.length}. Search to narrow the list.</p>` : ""}` : `<div class="empty">${state.swarms.length ? "No run matches this search." : "No runs yet."}</div>`}</div>`;
+    ${rows.length ? `<table class="data"><thead><tr><th>Compare</th><th>When</th><th>Objective</th><th>Agents</th><th>Time</th><th>Tokens</th><th>Cost</th><th>Criteria</th><th>Status</th><th></th></tr></thead><tbody>${rows.slice(0, 100).map(r => `<tr><td><input type="checkbox" data-insight-cmp="${r.id}" aria-label="Compare ${esc(r.objective.slice(0, 60))}" ${ui.cmp.includes(r.id) ? "checked" : ""}></td><td>${esc(fmtTime(r.created))}</td><td style="max-width:340px">${esc(r.objective.slice(0, 130))}</td><td>${r.agents}</td><td>${r.ms == null ? "" : insightDur(r.ms)}</td><td>${fmtNum(r.tokens)}</td><td>${fmtMoney(r.cost)}</td><td>${sc(r)}</td><td>${pill(r)}</td><td class="row"><button class="btn tiny" data-open-swarm="${r.id}">Open</button><button class="btn tiny" data-replay-swarm="${r.id}">Run again</button></td></tr>`).join("")}</tbody></table>${rows.length > 100 ? `<p class="subtle">Showing 100 of ${rows.length}. Search to narrow the list.</p>` : ""}` : `<div class="empty">${state.swarms.length ? "No run matches this search." : "No runs yet."}</div>`}</div>`;
 }
 /* Memory: edit in place, confirmed merges, import. */
 function insightMemRow(m) {
-  if (insightUi().edit !== m.id) return memoryRow(m).replace('<div class="row" style="gap:4px;flex:none">', `<div class="row" style="gap:4px;flex:none"><button class="btn tiny" data-action="insight-mem-edit" data-id="${m.id}">${I.pencil} Edit</button>`);
+  if (insightUi().edit !== m.id) return memoryRow(m).replace(/(<span class="ico"[^>]*>)[^<]*/, (x, tag) => tag + (I[{ preference: "heart", lesson: "graduationCap", dream: "moon" }[m.kind]] || I.brain)).replace(/✕<\/button>/, I.trash2 + " Forget</button>").replace('<div class="row" style="gap:4px;flex:none">', `<div class="row" style="gap:4px;flex:none"><button class="btn tiny" data-action="insight-mem-edit" data-id="${m.id}">${I.pencil} Edit</button>`);
   return `<div class="rowitem" data-mem="${m.id}" style="display:block"><textarea id="insightMemText" rows="3" maxlength="600" aria-label="Memory text">${esc(m.text)}</textarea><div class="row" style="margin-top:7px"><button class="btn tiny primary" data-action="insight-mem-save" data-id="${m.id}">Save</button><button class="btn tiny" data-action="insight-mem-edit" data-id="">Cancel</button></div></div>`;
 }
 function insightDupePairs(list, min = .5) {
@@ -15647,6 +15650,8 @@ async function insightImport(file) {
   render();
 }
 /* Activity: saved filters and grouping. */
+const INSIGHT_REF_ICONS = { session: "messageSquare", agent: "bot", swarm: "network", artifact: "fileText", pipeline: "workflow", memory: "brain" };
+function insightRefs(e) { return refChips(e).replace(/(<a class="xref" (?:data-goto="([a-z]+):)?[^>]*>)[^\w\s<&"'(]{1,3} ?/gu, (all, tag, k) => tag + (I[INSIGHT_REF_ICONS[k]] || I.externalLink) + " ") }
 function insightFilterBar() {
   const list = state.settings.insightFilters || [], f = state.auditFilter || {}, on = f.q || f.kind || f.level;
   return `<div class="insight-tools"><button class="chip ${insightUi().group ? "active" : ""}" aria-pressed="${insightUi().group}" data-action="insight-group">Group by run</button>${list.map((x, i) => `<span class="row" style="gap:2px"><button class="chip" data-action="insight-filter-use" data-i="${i}">${esc(x.name)}</button><button class="btn tiny ghost" data-action="insight-filter-del" data-i="${i}" aria-label="Delete saved filter ${esc(x.name)}">${I.x}</button></span>`).join("")}${on ? `<button class="btn tiny" data-action="insight-filter-save">${I.plus} Save this filter</button>` : ""}<span class="subtle">Export saves exactly what the filter shows.</span></div>`;
