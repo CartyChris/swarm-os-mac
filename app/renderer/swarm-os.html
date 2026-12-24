@@ -750,6 +750,8 @@ html[data-theme=paper] .rt-chart,html[data-theme=light] .rt-chart,html[data-them
 .desk-step img{width:112px;border-radius:7px;border:1px solid var(--line);display:block}
 .desk-answer{padding:10px 12px;border-radius:var(--r2);border:1px solid var(--line2);background:var(--panel3);white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px}
 @media (max-width:640px){.desk-step{grid-template-columns:20px minmax(0,1fr)}.desk-step img{grid-column:2;width:100%;max-width:220px}.desk-wb[data-desk-wm=left],.desk-wb[data-desk-wm=right],.desk-wb[data-desk-wm=max]{display:none}}
+.desk-cmd{display:flex;gap:6px;flex-wrap:wrap;align-items:center;min-width:0}.desk-cmd input{min-width:0}.desk-cmd #deskCmd{flex:3 1 240px;font-family:var(--mono);font-size:12.5px}.desk-cmd #deskFind{flex:1 1 130px;font-size:12.5px}
+.desk-hist{display:flex;gap:5px;flex-wrap:wrap;min-width:0}.desk-hist .chip{max-width:min(320px,100%);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var(--mono);font-size:11.5px}.desk-snip{display:inline-flex;gap:2px;align-items:center;max-width:100%;min-width:0}
 /* [/slot:css:desk] */
 
 /* [slot:css:route] */
@@ -8250,7 +8252,7 @@ async function termOpenInner() {
   if (!TERMUI.term && !TERMUI.basic) {
     const X = await loadXterm();
     if (X) {
-      TERMUI.term = new X.Terminal({ cursorBlink: true, fontSize: 13, fontFamily: getComputedStyle(document.documentElement).getPropertyValue("--mono") || "monospace", theme: termTheme(), scrollback: 5000, convertEol: false });
+      TERMUI.term = new X.Terminal({ cursorBlink: true, fontSize: Number(state.settings.termFont) || 13, fontFamily: getComputedStyle(document.documentElement).getPropertyValue("--mono") || "monospace", theme: termTheme(), scrollback: 5000, convertEol: false });
       TERMUI.fit = new X.FitAddon(); TERMUI.term.loadAddon(TERMUI.fit); TERMUI.term.open(TERMUI.el);
       TERMUI.term.onData((d) => TERMUI.conn && TERMUI.conn.send(d));
       TERMUI.term.onResize(({ cols, rows }) => TERMUI.conn && TERMUI.conn.resize(cols, rows));
@@ -8668,7 +8670,7 @@ function renderTerminal() {
     ${state.settings._remoteForm ? `<div class="panel row" style="padding:10px"><input id="remoteTermUrl" placeholder="https://your-host:8080" value="${esc(s.remoteTermUrl || "")}" style="flex:2;min-width:200px"><input id="remoteTermToken" type="password" placeholder="pfterm token" value="${esc(s.remoteTermToken || "")}" style="flex:1;min-width:140px"><button class="btn primary small" data-action="compute-remote-go">Connect</button><a class="xref" href="pfterm.py" download>${I.download} pfterm.py</a></div>` : ""}
     ${state.settings._cloudUnlock ? `<div class="panel row" style="padding:10px"><input id="sandboxCode" type="password" placeholder="Access code (SWARM_SANDBOX_CODE or SWARM_BRIDGE_TOKEN)" style="flex:1;min-width:220px"><button class="btn primary small" data-action="sandbox-unlock">Unlock</button><span class="subtle">Sandboxes bill the deployer, so creating one needs the code.</span></div>` : ""}
     ${computeReady() ? `<div class="term-bar">
-        <span class="pill ok">${esc(computeLabel())}</span>${TERMUI.conn ? `<span class="pill info">${esc(TERMUI.conn.transport)}</span>` : ""}
+        <span class="pill">${esc(computeLabel())}</span>${deskTermState()}${TERMUI.conn ? `<span class="pill info">${esc(TERMUI.conn.transport)}</span>` : ""}
         ${left != null ? `<span class="pill ${left < 5 ? "warn" : ""}">${left} min left</span><button class="btn tiny" data-action="sandbox-extend">+15 min</button>` : ""}
         <span class="subtle">workspace: <span class="mono">${esc(COMPUTE.info?.root || "")}</span></span>
         <span style="flex:1"></span>
@@ -8676,12 +8678,13 @@ function renderTerminal() {
         <button class="btn tiny" data-action="term-pull" title="Bring text files from the workspace back as artifacts">${I.download} Files to artifacts</button>
       </div>
       <div class="term-mount" id="termMount"></div>
+      ${deskTermTools()}
       <div class="term-keys" role="toolbar" aria-label="Terminal keys">${Object.keys(TERM_KEYS).map((n) => `<button class="btn tiny" data-action="term-key" data-k="${n}" onmousedown="event.preventDefault()">${{ esc: "Esc", tab: "Tab", ctrlc: "Ctrl-C", ctrld: "Ctrl-D", up: I.arrowUp, down: I.arrowDown, left: I.arrowLeft, right: I.arrowRight, pipe: "|", tilde: "~", slash: "/" }[n]}</button>`).join("")}</div>
       <div class="chips">${TERM_PRESETS.map(([label, cmd], i) => `<button class="chip" data-action="term-preset" data-i="${i}" title="${esc(cmd)}">${esc(label)}</button>`).join("")}</div>
       ${COMPUTE.kind === "cloud" && sb?.ports ? `<div class="row" style="gap:6px">${Object.entries(sb.ports).filter(([p]) => p !== "8080").map(([p, u]) => `<a class="xref" href="${esc(u)}" target="_blank" rel="noopener noreferrer">${I.externalLink} port ${esc(p)}</a><button class="btn tiny" data-action="term-preview" data-url="${esc(u)}">preview</button>`).join("")}</div>` : ""}
       ${COMPUTE.kind === "local" ? `<div class="row" style="gap:6px"><span class="subtle">Dev server previews:</span>${[3000, 5173, 8000].map((p) => `<button class="btn tiny" data-action="term-preview" data-url="http://127.0.0.1:${p}/">:${p}</button>`).join("")}</div>` : ""}
       ${state.termPreview ? `<div class="panel" style="padding:8px"><div class="spread"><span class="mono subtle">${esc(state.termPreview)}</span><button class="btn tiny" data-action="term-preview" data-url="">close</button></div><iframe class="preview-frame" style="height:420px" src="${esc(state.termPreview)}" credentialless sandbox="allow-scripts allow-forms allow-same-origin allow-popups"></iframe></div>` : ""}`
-    : `<div class="empty">Pick where to run. Nothing connects until you choose — and agents will start the best available one themselves when they need a shell.</div>`}
+    : deskTermLost() + `<div class="empty">Pick where to run. Nothing connects until you choose — and agents will start the best available one themselves when they need a shell.</div>`}
     <details class="panel"><summary style="cursor:pointer"><b>Settings</b> <span class="subtle">· approvals, in-browser Linux, sandbox length</span></summary>
       <div class="cols2" style="margin-top:10px">
         <div><label>Ask before agents act</label><select data-set="computeApproval">${[["local", "On this computer only (default)"], ["always", "Always"], ["never", "Never ask"]].map(([v, l]) => `<option value="${v}" ${(s.computeApproval || "local") === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>
@@ -14859,6 +14862,14 @@ async function doAction(action, el) {
     case "deskap-stop": return deskPilotStop();
     case "deskap-clear": { const p = deskAP(); if (p.status !== "running" && p.status !== "paused") { p.steps = []; p.answer = p.err = ""; p.status = "idle" } return deskPaint() }
     case "deskap-copy": { try { await navigator.clipboard.writeText(deskAP().answer); toast("Copied.") } catch { toast("The browser blocked copying.") } return }
+    case "deskterm-run": return deskCmdRun();
+    case "deskterm-pick": { TERMUI.cmd = el?.dataset.c || ""; render(); $("#deskCmd")?.focus(); return }
+    case "deskterm-snip": { const c = el?.dataset.c || ""; if (c && !termType(c)) toast("Open a shell first."); return }
+    case "deskterm-save": { const c = (TERMUI.cmd || "").trim(); if (!c) return toast("Type the command to save first."); state.settings.termSnippets = [c, ...(state.settings.termSnippets || []).filter((x) => x !== c)].slice(0, 30); await saveSettings(); toast("Snippet saved."); return render() }
+    case "deskterm-unsnip": { state.settings.termSnippets = (state.settings.termSnippets || []).filter((x) => x !== el?.dataset.c); await saveSettings(); return render() }
+    case "deskterm-forget": { state.settings.termHistory = []; await saveSettings(); return render() }
+    case "deskterm-find": return deskFind(Number(el?.dataset.d) || -1);
+    case "deskterm-font": { const n = Math.min(24, Math.max(9, (Number(state.settings.termFont) || 13) + Number(el?.dataset.d))); state.settings.termFont = n; if (TERMUI.term) { TERMUI.term.options.fontSize = n; try { TERMUI.fit.fit() } catch { } } if (TERMUI.basic && TERMUI.el) TERMUI.el.style.fontSize = n + "px"; await saveSettings(); return render() }
     /* [/slot:actions:desk] */
 
     /* [slot:actions:route] */
@@ -15377,6 +15388,7 @@ function selfTest() {
   check("desk: tiling fills the area without gaps", () => { const g = deskGrid(5); const area = g.reduce((n, c) => n + c.w * c.h, 0); return g.length === 5 && Math.abs(area - 10000) < 1 ? true : "covers " + area });
   check("desk: autopilot refuses the screen for a model known to be blind", () => deskBlocked("desktop", false) && !deskBlocked("browser", false) && !deskBlocked("desktop", true) && !deskBlocked("desktop", null) ? true : "wrong vision rule");
   check("desk: autopilot keeps only the newest two screenshots", () => { const m = [1, 2, 3].map((i) => deskImg("s" + i, "data:x" + i)); deskTrim(m); const n = m.filter((x) => Array.isArray(x.content)).length; return n === 2 && typeof m[0].content === "string" ? true : n + " kept" });
+  check("desk: terminal history finds by any word order and never keeps secrets", () => { let h = deskHistAdd([], "git push origin main"); h = deskHistAdd(h, "npm test"); h = deskHistAdd(h, "export API_KEY=abc"); h = deskHistAdd(h, "npm test"); return h.length === 2 && deskHistFind(h, "main git")[0] === "git push origin main" ? true : JSON.stringify(h) });
   /* [/slot:selftest:desk] */
 
   /* [slot:selftest:route] */
@@ -15687,6 +15699,51 @@ function deskInput(e) {
   if (k === "task") p.task = v; else if (k === "target") { p.target = v; deskPaint() } else if (e.type === "change") { if (k === "model") state.settings.deskModel = v; if (k === "max") state.settings.deskMax = Math.min(60, Math.max(1, Number(v) || 20)); saveSettings(); deskPaint() }
 }
 document.addEventListener("input", deskInput); document.addEventListener("change", deskInput);
+/* ---- terminal: command box with history and snippets, find, connection state.
+   Only commands run from the box are remembered, never raw keystrokes, so a
+   password typed at a prompt is not stored. ---- */
+function deskTermState() {
+  TERMUI.lastKind = COMPUTE.kind;
+  if (TERMUI.conn) { TERMUI.had = true; return `<span class="pill ok">Shell connected</span>` }
+  if (TERMUI.opening) return `<span class="pill warn">Connecting</span>`;
+  return `<span class="pill bad">${TERMUI.had ? "Shell ended" : "No shell open"}</span><button class="btn tiny primary" data-action="term-open">${I.refreshCw} ${TERMUI.had ? "Reconnect" : "Open shell"}</button>`;
+}
+function deskTermLost() {
+  const k = TERMUI.lastKind; if (!k || !COMPUTE_KINDS[k]) return "";
+  if (COMPUTE.status === "connecting") return `<div class="banner">${I.loaderCircle}<div>Connecting to ${esc(COMPUTE_KINDS[k].label)}</div></div>`;
+  return `<div class="banner warn">${I.wifiOff}<div>Disconnected from ${esc(COMPUTE_KINDS[k].label)}. <button class="btn tiny primary" data-action="compute-connect" data-kind="${esc(k)}">${I.refreshCw} Reconnect</button></div></div>`;
+}
+function deskSecret(c) { return /^\s/.test(c) || /(pass(word|wd)?|token|secret|api[_-]?key|bearer)["']?\s*[=: ]\s*\S/i.test(c) }
+function deskHistAdd(list, c) { return deskSecret(c) || !c.trim() ? list : [c.trim(), ...list.filter((x) => x !== c.trim())].slice(0, 200) }
+function deskHistFind(list, q) { const w = String(q || "").toLowerCase().split(/\s+/).filter(Boolean); return list.filter((c) => w.every((x) => c.toLowerCase().includes(x))).slice(0, 8) }
+async function deskCmdRun() {
+  const c = TERMUI.cmd || ""; if (!c.trim()) return toast("Type a command first.");
+  if (!termType(c)) return toast("Open a shell first.");
+  state.settings.termHistory = deskHistAdd(state.settings.termHistory || [], c); TERMUI.cmd = ""; TERMUI.at = -1; await saveSettings(); render(); $("#deskCmd")?.focus();
+}
+function deskHistHtml() {
+  const s = state.settings, sn = s.termSnippets || [], h = deskHistFind(s.termHistory || [], TERMUI.cmd);
+  return sn.map((c) => `<span class="desk-snip"><button class="chip" data-action="deskterm-snip" data-c="${esc(c)}" title="Run ${esc(c)}">${I.bookmark} ${esc(c)}</button><button class="btn tiny" data-action="deskterm-unsnip" data-c="${esc(c)}" aria-label="Remove this snippet">${I.x}</button></span>`).join("")
+    + h.map((c) => `<button class="chip" data-action="deskterm-pick" data-c="${esc(c)}" title="Put in the box: ${esc(c)}">${I.history} ${esc(c)}</button>`).join("") + ((s.termHistory || []).length ? `<button class="btn tiny" data-action="deskterm-forget">Clear history</button>` : "");
+}
+function deskTermTools() {
+  return `<div class="desk-cmd"><input id="deskCmd" data-desk-term="cmd" value="${esc(TERMUI.cmd || "")}" placeholder="Run a command, or search your history" aria-label="Command" autocomplete="off" autocapitalize="off" spellcheck="false"><button class="btn small primary" data-action="deskterm-run">${I.cornerDownLeft} Run</button><button class="btn small" data-action="deskterm-save">${I.bookmark} Save snippet</button>
+    <input id="deskFind" data-desk-term="find" value="${esc(TERMUI.q || "")}" placeholder="Find in output" aria-label="Find in output"><button class="btn small" data-action="deskterm-find" data-d="-1" aria-label="Previous match">${I.chevronUp}</button><button class="btn small" data-action="deskterm-find" data-d="1" aria-label="Next match">${I.chevronDown}</button>
+    <button class="btn small" data-action="deskterm-font" data-d="-1" aria-label="Smaller text">${I.zoomOut}</button><button class="btn small" data-action="deskterm-font" data-d="1" aria-label="Larger text">${I.zoomIn}</button></div><div class="desk-hist" id="deskHist">${deskHistHtml()}</div>`;
+}
+function deskFind(dir) {
+  const t = TERMUI.term, q = (TERMUI.q || "").toLowerCase(); if (!q) return toast("Type what to find first.");
+  if (!t) return toast("Find needs the full terminal, which did not load here.");
+  const b = t.buffer.active, n = b.length, from = TERMUI.hit == null ? (dir < 0 ? n : -1) : TERMUI.hit;
+  for (let k = 1; k <= n; k++) { const y = (((from + dir * k) % n) + n) % n, col = (b.getLine(y)?.translateToString(true) || "").toLowerCase().indexOf(q); if (col >= 0) { TERMUI.hit = y; t.select(col, y, q.length); t.scrollToLine(Math.max(0, y - Math.floor(t.rows / 2))); return } }
+  TERMUI.hit = null; toast("Not found in the terminal output.");
+}
+document.addEventListener("input", (e) => { const k = e.target?.dataset?.deskTerm; if (k === "find") { TERMUI.q = e.target.value; TERMUI.hit = null } if (k === "cmd") { TERMUI.cmd = e.target.value; TERMUI.at = -1; const h = $("#deskHist"); if (h) h.innerHTML = deskHistHtml() } });
+document.addEventListener("keydown", (e) => {
+  const k = e.target?.dataset?.deskTerm; if (!k || e.isComposing) return;
+  if (e.key === "Enter") { e.preventDefault(); return k === "cmd" ? deskCmdRun() : deskFind(e.shiftKey ? 1 : -1) }
+  if (k === "cmd" && /^Arrow(Up|Down)$/.test(e.key)) { const h = state.settings.termHistory || []; if (!h.length) return; e.preventDefault(); TERMUI.at = Math.min(h.length - 1, Math.max(-1, (TERMUI.at ?? -1) + (e.key === "ArrowUp" ? 1 : -1))); e.target.value = TERMUI.cmd = h[TERMUI.at] || "" }
+});
 /* [/slot:js:desk] */
 
 
