@@ -10202,7 +10202,7 @@ function renderChatTab() {
   return `<div class="grid view-fit">
     ${hero("Chat", "The same conversation as the simple layout, inside the full console. Everything else stays one click away.",
       `<button class="btn" data-action="layout-simple">Open the simple window</button>
-       <button class="btn" data-action="chats-toggle">☰ Chats</button>
+       <button class="btn" data-action="chats-toggle">${I.messagesSquare} Chats</button>
        <button class="btn" data-action="new-session">New session</button>
        <button class="btn" data-nav="swarm">Swarm map</button>`)}
     <div class="chat-shell">
@@ -10214,8 +10214,8 @@ function renderChatTab() {
         <div class="composer-row">
           ${busy ? `<button class="btn danger" data-action="stop">Stop</button><button class="btn" data-action="send" title="Sends when this run ends">Queue</button>` : `<button class="btn primary" data-action="send">Send</button>`}
           <label class="btn small" style="width:auto;margin:0">Attach<input id="chatFiles" type="file" multiple hidden></label>
-          <button class="btn small" data-action="toggle-web">${state.settings.webSearch ? "✓ " : ""}Web</button>
-          <button class="btn small" data-action="toggle-workspace">${state.settings.includeWorkspace ? "✓ " : ""}Workspace</button>
+          <button class="btn small" data-action="toggle-web">${state.settings.webSearch ? I.check + " " : ""}Web</button>
+          <button class="btn small" data-action="toggle-workspace">${state.settings.includeWorkspace ? I.check + " " : ""}Workspace</button>
           <button class="btn small" data-action="chat-at" title="Name a role, a model, a file or an artifact">Mention</button><span class="subtle" id="chatMeter"></span>
           <button class="btn small ${REC ? "on" : ""}" data-action="voice">${I.mic} ${REC ? "Listening…" : "Dictate"}</button>
         </div>
@@ -12042,21 +12042,21 @@ function renderChatsDrawer() {
   const row = s => state.renamingId === s.id
     ? `<div class="chat-row editing"><input id="renameInput" value="${esc(s.title)}" data-rename="${s.id}"><button class="btn tiny" data-action="chat-rename-save" data-sid="${s.id}">Save</button></div>`
     : `<div class="chat-row ${s.id === cur ? "active" : ""}">
-        <button class="chat-open" data-open-session="${s.id}" title="${esc(s.title)}">${s.temporary ? "⏱ " : ""}${esc(s.title || "Untitled")}</button>
+        <button class="chat-open" data-open-session="${s.id}" title="${esc(s.title)}">${s.temporary ? "Temporary: " : ""}${esc(s.title || "Untitled")}</button>
         <span class="chat-acts">
-          <button title="Rename" data-action="chat-rename" data-sid="${s.id}">✎</button>
-          <button title="${s.pinned ? "Unpin" : "Pin"}" data-action="chat-pin" data-sid="${s.id}">${s.pinned ? "★" : "☆"}</button>
-          <button title="Export" data-action="chat-export" data-sid="${s.id}">⤓</button>
-          <button title="${s.archived ? "Unarchive" : "Archive"}" data-action="chat-archive" data-sid="${s.id}">${s.archived ? "⇧" : "🗄"}</button>
-          <button title="Delete" data-action="chat-delete" data-sid="${s.id}">🗑</button>
+          <button title="Rename" data-action="chat-rename" data-sid="${s.id}" aria-label="Rename">${I.pencil}</button>
+          <button title="${s.pinned ? "Unpin" : "Pin"}" data-action="chat-pin" data-sid="${s.id}">${s.pinned ? I.pin : I.star}</button>
+          <button title="Export" data-action="chat-export" data-sid="${s.id}" aria-label="Export">${I.download}</button>
+          <button title="${s.archived ? "Unarchive" : "Archive"}" data-action="chat-archive" data-sid="${s.id}">${s.archived ? I.archiveRestore : I.archive}</button>
+          <button title="Delete" data-action="chat-delete" data-sid="${s.id}" aria-label="Delete">${I.trash2}</button>
         </span></div>${state.exportingId === s.id ? `<div class="chat-export">Export as <button data-action="chat-export-fmt" data-sid="${s.id}" data-fmt="md">Markdown</button><button data-action="chat-export-fmt" data-sid="${s.id}" data-fmt="json">JSON</button><button data-action="chat-export-fmt" data-sid="${s.id}" data-fmt="html">Web page (share)</button></div>` : ""}`;
   const groups = sessionGroups(state.chatQuery);
   return `<div class="chats-scrim" data-action="chats-close"></div>
   <aside class="chats-drawer" aria-label="Chats">
-    <div class="chats-head"><b>Chats</b><button class="btn tiny" data-action="chats-close" title="Close">✕</button></div>
+    <div class="chats-head"><b>Chats</b><button class="btn tiny" data-action="chats-close" title="Close" aria-label="Close">${I.x}</button></div>
     <div class="row" style="gap:6px;padding:0 12px 10px">
-      <button class="btn small primary" data-action="new-session" style="flex:1">＋ New chat</button>
-      <button class="btn small" data-action="new-temp-session" title="Not saved; gone when you leave it">⏱ Temporary</button>
+      <button class="btn small primary" data-action="new-session" style="flex:1">${I.plus} New chat</button>
+      <button class="btn small" data-action="new-temp-session" title="Not saved; gone when you leave it">${I.timer} Temporary</button>
     </div>
     <div style="padding:0 12px 10px"><input id="chatSearch" placeholder="Search chats and messages…" value="${esc(state.chatQuery || "")}" autocomplete="off"></div>
     <div class="chats-list">
@@ -13225,13 +13225,13 @@ function renderOrchestrator() {
   return `<div class="grid view-fit">
     ${hero("Talk to the orchestrator",
       "One model runs the conversation and calls the others as tools. Ask for something real — it will declare what &ldquo;done&rdquo; means, build a swarm if the job needs one, and show you every agent it spent your money on.",
-      `<button class="btn" data-action="chats-toggle">☰ Chats</button>
+      `<button class="btn" data-action="chats-toggle">${I.messagesSquare} Chats</button>
        <button class="btn" data-nav="swarm">Swarm map</button>
        <button class="btn" data-nav="dod">Definition of Done</button>
        <button class="btn" data-action="new-session">New session</button>
        ${sw ? `<button class="btn" data-action="export-run">Export this run</button>` : ""}`)}
 
-    ${!configuredProviders().length ? `<div class="banner warn"><span>⚠</span><div><b>No provider configured.</b> The app runs offline in local-draft mode, but no model will actually answer. Add an OpenRouter key, sign in with one click, or paste a z.ai GLM Coding Plan key. <button class="btn tiny" data-nav="providers">Set up a provider</button></div></div>` : ""}
+    ${!configuredProviders().length ? `<div class="banner warn"><span>${I.triangleAlert}</span><div><b>No provider configured.</b> The app runs offline in local-draft mode, but no model will actually answer. Add an OpenRouter key, sign in with one click, or paste a z.ai GLM Coding Plan key. <button class="btn tiny" data-nav="providers">Set up a provider</button></div></div>` : ""}
     ${state.approvalQueue.length ? renderApprovalBar() : ""}
 
     <div class="chat-layout">
@@ -13245,7 +13245,7 @@ function renderOrchestrator() {
           <div class="composer-row">
             <select data-set="orchestratorModel" style="flex:2;min-width:230px">${modelOptions(state.settings.orchestratorModel, "orchestrator")}</select>
             <select data-set="blueprint" style="flex:1;min-width:170px" title="Pre-seeds the roster and the Definition of Done">
-              ${Object.entries(BLUEPRINTS).map(([k, b]) => `<option value="${k}" ${state.settings.blueprint === k ? "selected" : ""}>${b.icon} ${esc(b.label)}</option>`).join("")}
+              ${Object.entries(BLUEPRINTS).map(([k, b]) => `<option value="${k}" ${state.settings.blueprint === k ? "selected" : ""}>${esc(b.label)}</option>`).join("")}
             </select>
             <select data-set="preset" style="flex:1;min-width:130px">
               ${Object.entries(ORCH_PRESETS).map(([k, p]) => `<option value="${k}" ${state.settings.preset === k ? "selected" : ""}>${esc(p.label)}</option>`).join("")}
@@ -13257,9 +13257,9 @@ function renderOrchestrator() {
               ? `<button class="btn danger" data-action="stop">Stop</button><button class="btn" data-action="send" title="Sends when this run ends">Queue</button><span class="typing"><i></i><i></i><i></i></span><span class="subtle">hop ${RUN.hop}/${state.settings.maxHops} · ${RUN.metrics.agents} agents · ${fmtMoney(RUN.metrics.cost)}</span>`
               : `<button class="btn primary" data-action="send">Send to orchestrator</button>`}
             <label class="btn small" style="width:auto;margin:0">Attach<input id="chatFiles" type="file" multiple hidden></label>
-            <button class="btn small" data-action="toggle-workspace" title="Let agents read your imported files">${state.settings.includeWorkspace ? "✓ " : ""}Workspace context</button>
-            <button class="btn small" data-action="toggle-web" title="Give every agent live web search">${state.settings.webSearch ? "✓ " : ""}Web search</button>
-            <button class="btn small" data-nav="skills" title="Skills are prepended to agent system prompts">✦ Skills${(state.skills || []).filter(x => x.enabled).length ? " (" + (state.skills || []).filter(x => x.enabled).length + ")" : ""}</button>
+            <button class="btn small" data-action="toggle-workspace" title="Let agents read your imported files">${state.settings.includeWorkspace ? I.check + " " : ""}Workspace context</button>
+            <button class="btn small" data-action="toggle-web" title="Give every agent live web search">${state.settings.webSearch ? I.check + " " : ""}Web search</button>
+            <button class="btn small" data-nav="skills" title="Skills are prepended to agent system prompts">${I.graduationCap} Skills${(state.skills || []).filter(x => x.enabled).length ? " (" + (state.skills || []).filter(x => x.enabled).length + ")" : ""}</button>
             <button class="btn small" data-action="chat-at" title="Name a role, a model, a file or an artifact">Mention</button><span class="subtle" id="chatMeter"></span>
           </div>
         </div>
@@ -13298,14 +13298,14 @@ function renderOrchestrator() {
         <div class="mini-card">
           <h4>Recent artifacts</h4>
           <div class="grid" style="gap:6px">
-            ${state.artifacts.slice(0, 5).map(a => `<div class="rowitem" style="padding:7px 9px"><span class="ico">◇</span><div class="info"><b class="nowrap">${esc(a.name)}</b><p>${esc(a.language)} · ${bytes(a.content.length)}</p></div><button class="btn tiny" data-open-artifact="${a.id}">open</button></div>`).join("") || `<p class="subtle">Code blocks become real files automatically.</p>`}
+            ${state.artifacts.slice(0, 5).map(a => `<div class="rowitem" style="padding:7px 9px"><span class="ico">${I.file}</span><div class="info"><b class="nowrap">${esc(a.name)}</b><p>${esc(a.language)} · ${bytes(a.content.length)}</p></div><button class="btn tiny" data-open-artifact="${a.id}">open</button></div>`).join("") || `<p class="subtle">Code blocks become real files automatically.</p>`}
           </div>
         </div>
 
         <div class="mini-card">
           <h4>Sessions</h4>
           <div class="grid" style="gap:6px">
-            ${state.sessions.slice(0, 6).map(x => `<div class="rowitem" style="padding:7px 9px"><span class="ico">◈</span><div class="info"><b class="nowrap">${esc(x.title)}</b><p>${x.messages.length} msgs · ${fmtTime(x.updated)}</p></div><button class="btn tiny" data-open-session="${x.id}">open</button></div>`).join("")}
+            ${state.sessions.slice(0, 6).map(x => `<div class="rowitem" style="padding:7px 9px"><span class="ico">${I.messageSquare}</span><div class="info"><b class="nowrap">${esc(x.title)}</b><p>${x.messages.length} msgs · ${fmtTime(x.updated)}</p></div><button class="btn tiny" data-open-session="${x.id}">open</button></div>`).join("")}
           </div>
         </div>
       </aside>
