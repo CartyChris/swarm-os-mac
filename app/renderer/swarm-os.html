@@ -15583,7 +15583,7 @@ function insightTraceView() {
     ${insightSpend()}
     <div class="panel"><div class="panel-title"><div><h3>Waterfall</h3><p>${spans.length ? `${spans.length} spans over ${fmtMs(w)}, ${bad} failed.` : "Nothing recorded yet."}</p></div></div>
       <div class="insight-tools"><input id="insightTq" data-insight-in="tq" placeholder="Find a span" aria-label="Find a span" value="${esc(ui.tq)}"><button class="chip ${ui.errs ? "active" : ""}" aria-pressed="${ui.errs}" data-action="insight-errs">Failed only (${bad})</button>${z ? `<button class="btn small" data-action="insight-zoom" data-id="">${I.x} Leave zoom: ${esc(z.label.slice(0, 40))}</button>` : ""}</div>
-      ${rows.length ? `<div class="insight-wf">${rows.map(row).join("")}</div><div class="insight-axis"><span>0</span><span>${fmtMs(w / 2)}</span><span>${fmtMs(w)}</span></div>` : `<div class="empty">${spans.length ? "No span matches these filters." : state.settings.traceEnabled ? "Nothing recorded yet. Run a swarm and its calls appear here live." : "Tracing is off. Turn it on in Settings to record spans."}</div>`}
+      ${rows.length ? `<div class="insight-wf">${rows.map(row).join("")}<div class="insight-span" style="min-height:0;background:none"><span></span><div class="insight-axis" style="margin:0"><span>0</span><span>${fmtMs(w / 2)}</span><span>${fmtMs(w)}</span></div><span></span></div></div>` : `<div class="empty">${spans.length ? "No span matches these filters." : state.settings.traceEnabled ? "Nothing recorded yet. Run a swarm and its calls appear here live." : "Tracing is off. Turn it on in Settings to record spans."}</div>`}
     </div></div>`;
 }
 function insightTip(target, x, y) {
