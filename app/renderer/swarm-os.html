@@ -768,7 +768,7 @@ html[data-theme=paper] .rt-chart,html[data-theme=light] .rt-chart,html[data-them
 .insight-span .ms{font-family:var(--mono);font-size:11px;color:var(--muted);text-align:right}
 .insight-detail{margin:2px 0 8px 24px;padding:10px 12px;border:1px solid var(--line);border-radius:var(--r3);background:var(--panel2);font-size:12px}
 .insight-detail dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:3px 14px;margin:0 0 9px}.insight-detail dt{color:var(--muted)}.insight-detail dd{margin:0;overflow-wrap:anywhere}
-@media(max-width:620px){.insight-span{grid-template-columns:minmax(0,1fr) 30% 52px;gap:7px}}
+@media(max-width:620px){.insight-span{grid-template-columns:minmax(0,1fr) 34% 48px;gap:7px}.insight-span .pill{display:none}.insight-detail{margin-left:0}}
 @media(prefers-reduced-motion:reduce){.insight-tw svg{transition:none}}
 .insight-file{margin:0;text-transform:none;letter-spacing:0;position:relative}.insight-file input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;padding:0}.insight-file:focus-within{outline:2px solid var(--accent);outline-offset:2px}
 .insight-refs svg,.insight-group svg{width:12px;height:12px;vertical-align:-2px}
@@ -7956,7 +7956,7 @@ function renderEvals() {
         ${run.cases.map(c => `<tr><td style="max-width:320px"><b>${esc(c.prompt.slice(0, 90))}</b><p class="subtle">${esc(c.mode)}: ${esc(c.expect.slice(0, 70))}</p></td>${run.refs.map(ref => { const x = run.results.find(r => r.ref === ref && r.caseId === c.id); return `<td>${x ? `<span class="pill ${x.ok ? "ok" : "bad"}" title="${esc((x.error || x.note || x.output || "").slice(0, 400))}">${x.ok ? "pass" : "fail"} ${c.mode === "judge" ? Math.round(x.score) : ""}</span> <span class="subtle">${fmtMs(x.ms)}</span>` : `<span class="subtle">…</span>`}</td>` }).join("")}</tr>`).join("")}
       </tbody></table></div>
     </div>` : ""}
-    ${hist.length > 1 ? `<div class="panel"><div class="panel-title"><div><h3>Pass rate over time</h3><p>Last ${hist.length} runs.</p></div><div class="chips">${models.map((m, i) => `<span class="chip"><b style="color:${palette[i]}">●</b> ${esc(refLabel(m))}</span>`).join("")}</div></div>
+    ${hist.length > 1 ? `<div class="panel"><div class="panel-title"><div><h3>Pass rate over time</h3><p>Last ${hist.length} runs.</p></div><div class="chips">${models.map((m, i) => `<span class="chip"><i style="display:inline-block;width:9px;height:9px;border-radius:50%;background:${palette[i]}"></i> ${esc(refLabel(m))}</span>`).join("")}</div></div>
       <svg class="eval-trend" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="Pass rate per model over runs"><line x1="10" x2="${W - 10}" y1="${H - 10}" y2="${H - 10}" stroke="var(--line)"/><line x1="10" x2="${W - 10}" y1="10" y2="10" stroke="var(--line)" stroke-dasharray="3 4"/>${lines}</svg></div>` : ""}
   </div>`;
 }
@@ -10205,8 +10205,8 @@ function renderJev() {
        <button class="btn" data-action="clear-decisions">Clear the log</button>`)}
 
     ${jevReady()
-      ? `<div class="banner ok"><span>✓</span><div><b>Jev is live.</b> ${jevCalls} decision call${jevCalls === 1 ? "" : "s"} this run${jevCalls ? `, averaging ${Math.round((RUN.metrics.jevMs || 0) / jevCalls)}ms` : ""}.</div></div>`
-      : `<div class="banner warn"><span>⚠</span><div><b>Jev is not configured.</b> Everything below falls back to local heuristics and reports zero confidence — it never guesses and calls it a decision. Add a TypeSafe key in Providers, or let the bridge supply one from <span class="mono">TYPESAFE_API_KEY</span>. ${needsBridge("jev") ? "Jev's API refuses browser requests outright, so it always routes through the bridge." : ""}</div></div>`}
+      ? `<div class="banner ok"><span>${I.circleCheck}</span><div><b>Jev is live.</b> ${jevCalls} decision call${jevCalls === 1 ? "" : "s"} this run${jevCalls ? `, averaging ${Math.round((RUN.metrics.jevMs || 0) / jevCalls)}ms` : ""}.</div></div>`
+      : `<div class="banner warn"><span>${I.triangleAlert}</span><div><b>Jev is not configured.</b> Everything below falls back to local heuristics and reports zero confidence — it never guesses and calls it a decision. Add a TypeSafe key in Providers, or let the bridge supply one from <span class="mono">TYPESAFE_API_KEY</span>. ${needsBridge("jev") ? "Jev's API refuses browser requests outright, so it always routes through the bridge." : ""}</div></div>`}
 
     <div class="metrics">
       <div class="metric"><b>${jevCalls}</b><span>Jev calls</span></div>
@@ -13685,7 +13685,7 @@ function renderMonitor() {
 function renderNodeInspector() {
   const n = state.selectedNode;
   if (!n) return `<div class="empty" style="padding:14px">Click a node to inspect where it came from.</div>`;
-  return `<div class="banner"><span>${n.type === "agent" ? "◆" : n.type === "model" ? "⬡" : "·"}</span><div style="min-width:0">
+  return `<div class="banner"><span>${n.type === "agent" ? I.bot : n.type === "model" ? I.brain : I.dot}</span><div style="min-width:0">
     <b>${esc(n.label)}</b>
     <p class="subtle" style="margin-top:3px">${esc(n.detail || "")}</p>
     <p class="subtle">Type: ${esc(n.type)} · Source: ${esc(n.provenance || "local store")}</p>
@@ -15543,7 +15543,7 @@ function insightDash() {
   const ui = insightUi(), d = insightStats(ui.range), when = b => fmtTime(b.from) + " to " + fmtTime(b.to);
   const axis = `<div class="insight-axis"><span>${esc(fmtTime(d.from))}</span><span>now</span></div>`;
   const card = (title, big, sub, body) => `<section class="panel insight-card"><h3>${title}</h3>${big ? `<div class="insight-big">${big}</div>` : ""}<p class="insight-sub">${sub}</p>${body}</section>`;
-  const picker = `<div class="insight-tools"><div class="chips" role="group" aria-label="Time range">${Object.entries(INSIGHT_RANGES).map(([k, v]) => `<button class="chip ${ui.range === k ? "active" : ""}" aria-pressed="${ui.range === k}" data-action="insight-range" data-range="${k}">${v[0]}</button>`).join("")}</div><span class="subtle">${fmtNum(d.ev.length)} events, ${d.swarms.length} swarms, ${d.runs.length} lane runs</span></div>`;
+  const picker = `<div class="insight-tools"><div class="chips" role="group" aria-label="Time range">${Object.entries(INSIGHT_RANGES).map(([k, v]) => `<button class="chip ${ui.range === k ? "active" : ""}" aria-pressed="${ui.range === k}" data-action="insight-range" data-range="${k}">${v[0]}</button>`).join("")}</div><span class="subtle">${[[d.ev.length, "event"], [d.swarms.length, "swarm"], [d.runs.length, "lane run"]].map(([n, w]) => `${fmtNum(n)} ${w}${n === 1 ? "" : "s"}`).join(", ")}</span></div>`;
   if (!d.calls && !Object.keys(d.tools).length) return picker + `<div class="panel empty">No model or tool calls ${ui.range === "all" ? "recorded yet. Run a swarm or send a chat message and the charts fill in" : "in this period. Pick a longer range, or run something"}.</div>`;
   const edges = [1000, 2000, 4000, 8000, 16000, 32000, Infinity], lat = edges.map((e, i) => ({ lo: i ? edges[i - 1] : 0, hi: e, n: d.ms.filter(m => m >= (i ? edges[i - 1] : 0) && m < e).length }));
   const ln = b => b.hi === Infinity ? "over 32s" : `${b.lo / 1000} to ${b.hi / 1000}s`;
