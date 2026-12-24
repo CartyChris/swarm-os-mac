@@ -10526,7 +10526,7 @@ function renderSandbox() {
       ${list.length ? `<table class="data"><thead><tr><th>Id</th><th>Created</th><th>Runs</th><th>Seeded from</th><th></th></tr></thead><tbody>
         ${list.map(x => `<tr><td class="mono">${esc(x.id)}</td><td>${fmtTime(x.created)}</td><td>${x.runs}</td><td class="mono subtle">${esc(x.seeded || "—")}</td>
         <td><button class="btn tiny" data-sbx-use="${esc(x.id)}">${state.sbxId === x.id ? "selected" : "select"}</button><button class="btn tiny danger" data-sbx-kill="${esc(x.id)}">destroy</button></td></tr>`).join("")}
-      </tbody></table>` : `<div class="empty">None. Create one and an agent can run your code in it.</div>`}
+      </tbody></table>` : `${shellEmpty("container", "No sandboxes yet", "Create one and an agent can run your code in it.")}`}
     </div>
   </div>`;
 }
