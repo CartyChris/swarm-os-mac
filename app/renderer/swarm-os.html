@@ -727,6 +727,41 @@ html[data-theme=paper] .rt-chart,html[data-theme=light] .rt-chart,html[data-them
 /* [/slot:css:engine] */
 
 /* [slot:css:runs] */
+.runs-head{flex-wrap:nowrap}
+.runs-ico{width:28px;height:28px;border-radius:9px;display:grid;place-items:center;background:var(--panel2);border:1px solid var(--line);color:var(--soft);flex:0 0 auto}
+.runs-title{flex:1 1 180px;min-width:0}
+.runs-model{font-weight:400;color:var(--muted)}
+.runs-facts{display:flex;gap:5px;align-items:center;flex-wrap:wrap;justify-content:flex-end}
+.runs-facts .pill{font-variant-numeric:tabular-nums}
+.runs-chev{padding:3px 6px}
+.runs-live{margin:0;padding:8px 13px;border-top:1px solid var(--line);font-family:var(--mono);font-size:11px;line-height:1.5;color:var(--soft);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
+.runs-live.bad{color:var(--red)}
+.runs-steer{display:flex;gap:6px;align-items:center;flex-wrap:wrap;padding:7px 13px;border-top:1px solid var(--line)}
+.runs-steer select{width:auto;max-width:220px;padding:3px 8px;font-size:11px;min-height:0;height:26px}
+.runs-cards{display:grid;gap:9px}
+.runs-filters{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}
+.runs-filters .chip[aria-pressed=true]{border-color:var(--accent);color:var(--text);background:color-mix(in srgb,var(--accent) 14%,transparent)}
+.runs-tl{position:relative;--runs-lab:190px}
+.runs-axis{position:relative;height:18px;margin-left:var(--runs-lab);font-size:10px;color:var(--muted);font-variant-numeric:tabular-nums}
+.runs-axis span{position:absolute;transform:translateX(-50%);white-space:nowrap}
+.runs-axis span:first-child{transform:none}.runs-axis span:last-child{transform:translateX(-100%)}
+.runs-row{display:grid;grid-template-columns:var(--runs-lab) minmax(0,1fr);height:30px;align-items:center;border-top:1px solid var(--line)}
+.runs-lab{display:flex;gap:7px;align-items:center;min-width:0;padding-right:10px;font-size:11.5px;color:var(--soft)}
+.runs-lab b{font-weight:500;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.runs-track{position:relative;height:100%}
+.runs-bar{position:absolute;top:6px;height:18px;min-width:6px;border:0;border-radius:5px;padding:0 6px;cursor:pointer;background:var(--muted);color:var(--text);font-size:10px;line-height:18px;text-align:left;white-space:nowrap;overflow:hidden;font-variant-numeric:tabular-nums}
+.runs-bar.done{background:color-mix(in srgb,var(--green) 42%,var(--panel2))}
+.runs-bar.running{background:color-mix(in srgb,var(--blue) 50%,var(--panel2))}
+.runs-bar.failed{background:color-mix(in srgb,var(--red) 46%,var(--panel2))}
+.runs-bar.interrupted,.runs-bar.stopped{background:color-mix(in srgb,var(--amber) 46%,var(--panel2))}
+.runs-bar:hover{filter:brightness(1.12)}
+.runs-bar:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.runs-links{position:absolute;left:var(--runs-lab);right:0;top:18px;width:calc(100% - var(--runs-lab));pointer-events:none;overflow:visible}
+.runs-links path{fill:none;stroke:var(--amber);stroke-width:1.5;stroke-dasharray:4 3;vector-effect:non-scaling-stroke}
+.runs-key{display:flex;gap:12px;flex-wrap:wrap;font-size:11px;color:var(--muted);margin-top:9px}
+.runs-key i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:5px;vertical-align:-1px}
+@media (prefers-reduced-motion:no-preference){.runs-bar.running{transition:width .9s linear}}
+@media (max-width:760px){.runs-tl{--runs-lab:104px}.runs-head{flex-wrap:wrap}.runs-facts{flex:1 1 100%;justify-content:flex-start}.runs-steer select{max-width:100%;flex:1 1 140px}}
 /* [/slot:css:runs] */
 
 /* [slot:css:board] */
@@ -5870,7 +5905,7 @@ async function runAgent(spec, swarm, opts = {}) {
     for (let hop = 1; hop <= maxHops; hop++) {
       if (RUN.abort?.signal.aborted) throw new Error("Stopped by user");
       const res = await callModel(messages, {
-        ref, role, who,
+        ref, role, who, signal: runsAgentSignal(agent),
         temperature: spec.temperature ?? R.temp,
         maxTokens: spec.max_tokens || s.agentMaxTokens,
         web: wantsWeb && !toolsSupported,        // native web only when we cannot give it the tool
@@ -8605,12 +8640,13 @@ function alternateRef(ref) {
   return pool.find((r) => r && parseRef(r).provider !== cur.provider && providerReady(parseRef(r).provider)) || pool.find((r) => r && r !== ref) || null;
 }
 async function handOff(agent, sw, reason, opts = {}) {
+  if (agent.stopRequested && !opts.manual) return null;   // stopped by a person: do not restart it behind their back
   sw = sw || state.swarms.find((x) => x.id === agent.swarmId);
   const h = { id: uid("ho"), at: ts(), agentId: agent.id, role: agent.role, from: agent.ref, reason: String(reason || "").slice(0, 300), partialChars: (agent.output || "").length };
   if (sw) { sw.handoffs = [...(sw.handoffs || []), h]; saveSwarm(sw).catch(() => { }) }
   logEvent("handoff", "Handoff from " + (ROLES[agent.role]?.label || agent.role) + " (" + agent.ref + "): " + h.reason.slice(0, 100), { level: "warn", detail: h, refs: { agent: agent.id, swarm: sw?.id } });
   if (state.settings.autoResume === false && !opts.manual) return null;
-  if ((agent.resumeDepth || 0) >= 2) return null;
+  if ((agent.resumeDepth || 0) >= 2 && !opts.manual) return null;
   const alt = opts.model || alternateRef(agent.ref);
   if (!alt) return null;
   h.to = alt;
@@ -8629,7 +8665,8 @@ async function handOff(agent, sw, reason, opts = {}) {
 function markInterrupted() {
   for (const sw of state.swarms || []) {
     let n = 0;
-    for (const a of sw.agents || []) if (a.status === "running") { a.status = "interrupted"; a.error = a.error || "The app closed while this agent was working. Its partial output is kept."; n++ }
+    for (const a of sw.agents || []) if (a.status === "running") { a.status = "interrupted"; a.error = a.error || "The app closed while this agent was working. Its partial output is kept."; a.finished = a.finished || runsLastSeen(a); n++ }
+    if (sw.status === "running") { sw.status = "interrupted"; if (!n) saveSwarm(sw).catch(() => { }) }
     if (n) { sw.handoffs = [...(sw.handoffs || []), { id: uid("ho"), at: ts(), reason: n + " agent(s) interrupted by the app closing", interrupted: n }]; saveSwarm(sw).catch(() => { }) }
   }
 }
@@ -10164,7 +10201,7 @@ function renderWorkingStrip(sw, busy) {
       ${busy ? `<span class="typing"><i></i><i></i><i></i></span>` : `<span class="pill ok">done</span>`}
       <span class="nowrap" style="font-size:12px">${agents.length ? `${done}/${agents.length} agents` : "thinking"}${sw?.toolLog?.length ? ` · ${sw.toolLog.length} tool calls` : ""}</span>
       <div class="strip-chips">
-        ${agents.slice(-6).map(a => `<span class="strip-chip ${a.status}" title="${esc(ROLES[a.role]?.label || a.role)} · ${esc(a.ref || a.model)}">${ROLES[a.role]?.icon || "◆"}</span>`).join("")}
+        ${agents.slice(-6).map(a => `<span class="strip-chip ${a.status}" title="${esc(ROLES[a.role]?.label || a.role)} · ${esc(a.ref || a.model)} · ${RUNS_LABEL[runsStatus(a)] || esc(a.status)}">${runsIcon(a.role)}</span>`).join("")}
       </div>
     </div>
     <button class="btn tiny" data-action="layout-advanced-swarm">See the swarm</button>
@@ -10404,13 +10441,16 @@ function renderTasks() {
       <div class="metric"><b>${fmtMoney(RUN.metrics.cost)}</b><span>Spent</span></div>
     </div>
     ${state.approvalQueue.length ? renderApprovalBar() : ""}
+    ${sw ? runsRescueBar(sw) : ""}
     <div class="panel">
       <div class="panel-title"><div><h3>In flight</h3></div></div>
       ${running.length ? running.map(a => `<div class="rowitem">
-        <span class="ico">${ROLES[a.role]?.icon || "◆"}</span>
+        <span class="ico">${runsIcon(a.role)}</span>
         <div class="info"><b>${esc(ROLES[a.role]?.label || a.role)}</b><p class="mono">${esc(a.ref || a.model)} · ${esc(String(a.task || "").slice(0, 90))}</p></div>
-        <span class="typing"><i></i><i></i><i></i></span>
+        <span class="pill" data-runs-elapsed="${esc(a.id)}">${runsDur(runsElapsed(a))}</span>
         <span class="pill">${fmtNum((a.output || "").length)} chars</span>
+        <button class="btn tiny" data-action="runs-open" data-id="${esc(a.id)}">Open</button>
+        <button class="btn tiny danger" data-action="runs-stop" data-id="${esc(a.id)}" ${a.stopRequested ? "disabled" : ""}>${I.square} ${a.stopRequested ? "Stopping…" : "Stop"}</button>
       </div>`).join("") : `<div class="empty">Nothing running.</div>`}
     </div>
     <div class="panel">
@@ -13354,12 +13394,11 @@ function renderToolTrace(sw) {
 function renderSwarmView() {
   const sw = currentSwarm();
   if (!sw) return `<div class="grid">${hero("Swarm map", "Nothing has been dispatched yet. Ask the orchestrator for something that needs more than one head.", `<button class="btn primary" data-nav="orchestrator">Back to the chat</button>`)}<div class="empty">No swarm yet.</div></div>`;
-  const byRole = {};
-  sw.agents.forEach(a => (byRole[a.role] ||= []).push(a));
   const done = sw.agents.filter(a => a.status === "done").length;
   return `<div class="grid">
     ${hero("Swarm map", esc(sw.objective.slice(0, 190)),
       `<button class="btn" data-nav="orchestrator">Back to chat</button>
+       <button class="btn" data-action="runs-worklog" title="One Markdown file another person or model can pick the work up from">${I.download} Work log</button>
        <button class="btn" data-action="export-run">Export run as Markdown</button>
        <button class="btn" data-action="export-run-json">Export JSON</button>
        ${RUN.active ? `<button class="btn danger" data-action="stop">Stop</button>` : ""}`)}
@@ -13373,6 +13412,9 @@ function renderSwarmView() {
       <div class="metric"><b>${fmtNum(RUN.metrics.tokens)}</b><span>Tokens</span></div>
       <div class="metric"><b>${fmtMoney(RUN.metrics.cost)}</b><span>Cost</span></div>
     </div>
+
+    ${runsRescueBar(sw)}
+    ${runsTimeline(sw)}
 
     <div class="cols2">
       <div class="panel">
@@ -13391,15 +13433,7 @@ function renderSwarmView() {
     ${renderEvidenceLedger(sw)}
     ${renderBoard(sw)}
 
-    <div class="panel">
-      <div class="panel-title"><div><h3>Agents</h3><p>Every model the orchestrator woke up, with its full brief and full output. Click one to expand.</p></div>
-        <div class="row"><button class="btn small" data-action="expand-all-agents">Expand all</button><button class="btn small" data-action="collapse-all-agents">Collapse</button></div></div>
-      ${sw.agents.length ? Object.entries(byRole).map(([role, list]) => `
-        <div class="lane" style="margin-bottom:14px">
-          <div class="lane-head"><span>${ROLES[role]?.icon || "◆"} ${esc(ROLES[role]?.label || role)}</span><span>${list.length}</span></div>
-          ${list.map(renderAgentCard).join("")}
-        </div>`).join("") : `<div class="empty">No agents in this run.</div>`}
-    </div>
+    ${runsAgentsPanel(sw)}
 
     <div class="panel">
       <div class="panel-title"><div><h3>Orchestration trace</h3><p>Every tool call in order, with what it returned.</p></div></div>
@@ -13411,39 +13445,53 @@ function renderSwarmView() {
 }
 
 function renderAgentCard(a) {
-  const v = a.verdict;
+  const v = a.verdict, st = runsStatus(a), live = st === "running", open = runsIsOpen(a.id);
   const arts = state.artifacts.filter(x => x.agentId === a.id);
-  return `<div class="agent-card ${a.status} ${state.openAgent === a.id ? "open" : ""}" data-agent="${a.id}">
-    <header data-toggle-agent="${a.id}">
-      <span class="ico" style="width:28px;height:28px;border-radius:9px;display:grid;place-items:center;background:var(--panel3);border:1px solid var(--line)">${ROLES[a.role]?.icon || "◆"}</span>
-      <div style="flex:1;min-width:0">
-        <h4 class="nowrap">${esc(ROLES[a.role]?.label || a.role)} · <span class="mono" style="font-weight:400;color:var(--muted)">${esc(a.model)}</span></h4>
-        <p class="nowrap">${esc((a.task || "").slice(0, 120))}</p>
+  const last = (a.toolCalls || [])[(a.toolCalls || []).length - 1];
+  const tail = String(a.output || a.reasoning || "").replace(/\s+/g, " ").trim();
+  const from = a.resumeOf || a.retryOf, stuck = st === "failed" || st === "interrupted" || st === "stopped";
+  const link = (id, text) => { const o = findAgent(id); return o ? `<button class="btn tiny" data-action="runs-open" data-id="${esc(id)}">${text} ${esc(ROLES[o.role]?.label || o.role)}</button>` : "" };
+  return `<div class="agent-card ${esc(a.status)} ${open ? "open" : ""}" data-agent="${esc(a.id)}">
+    <header class="runs-head" data-action="runs-toggle" data-id="${esc(a.id)}">
+      <span class="runs-ico" aria-hidden="true">${runsIcon(a.role)}</span>
+      <div class="runs-title">
+        <h4 class="nowrap">${esc(ROLES[a.role]?.label || a.role)} <span class="mono runs-model">${esc(a.model)}</span></h4>
+        <p class="nowrap">${esc((a.task || "").slice(0, 160))}</p>
       </div>
-      <div class="row" style="flex:0 0 auto;gap:5px">
+      <div class="runs-facts">
         ${a.duplicateOf ? `<span class="pill warn" title="Near-identical to another agent's output">echo</span>` : ""}
-        ${v ? `<span class="pill ${v.accepted ? "ok" : "bad"}" title="${esc(v.reason || "")}">judge ${v.score}</span>` : ""}
-        <span class="pill">${fmtMs(a.ms)}</span>
-        <span class="pill">${fmtMoney(a.cost)}</span>
-        <span class="pill ${a.status === "done" ? "ok" : a.status === "failed" ? "bad" : "info"}">${a.status === "running" ? "working" : a.status}</span>
+        ${v ? `<span class="pill ${v.accepted ? "ok" : "bad"}" title="${esc(v.reason || "")}">judge ${esc(v.score)}</span>` : ""}
+        ${last ? `<span class="pill" title="Last tool used, of ${a.toolCalls.length}">${I.wrench} ${esc(last.name)}</span>` : ""}
+        <span class="pill" title="Tokens">${fmtNum(a.tokens)} tok</span>
+        <span class="pill" title="Cost">${fmtMoney(a.cost)}</span>
+        <span class="pill" title="Elapsed time" data-runs-elapsed="${esc(a.id)}">${runsDur(runsElapsed(a))}</span>
+        <span class="pill ${RUNS_TONE[st] || ""}">${RUNS_LABEL[st] || esc(st)}</span>
+        <button class="btn tiny runs-chev" data-action="runs-toggle" data-id="${esc(a.id)}" aria-expanded="${open}" aria-label="${open ? "Collapse" : "Expand"} ${esc(ROLES[a.role]?.label || a.role)}">${open ? I.chevronUp : I.chevronDown}</button>
       </div>
     </header>
+    ${!open && live ? `<p class="runs-live" aria-live="off">${tail ? esc(tail.slice(-220)) : "Waiting for the first words…"}</p>` : ""}
+    ${!open && stuck && a.error ? `<p class="runs-live bad">${esc(String(a.error).slice(0, 200))}</p>` : ""}
+    <div class="runs-steer">
+      ${live ? `<button class="btn tiny danger" data-action="runs-stop" data-id="${esc(a.id)}" ${a.stopRequested ? "disabled" : ""}>${I.square} ${a.stopRequested ? "Stopping…" : "Stop"}</button>`
+             : `<button class="btn tiny" data-action="runs-retry" data-id="${esc(a.id)}" title="Run the same task again from the start">${I.refreshCw} Retry</button>`}
+      ${live || stuck ? `<button class="btn tiny" data-action="runs-continue" data-id="${esc(a.id)}" title="Keeps the partial output and lets another model finish it">${I.stepForward} Continue with</button>` : ""}
+      <select id="runsModel_${esc(a.id)}" data-runs-model="${esc(a.id)}" aria-label="Model to use for retry or continue"><option value="">${live || stuck ? "another model (automatic)" : "same model"}</option>${open || RUNS_UI.model[a.id] ? modelOptions(RUNS_UI.model[a.id] || "", "agent") : runsShortModels(a)}</select>
+      ${from ? link(from, a.resumeOf ? "Continues" : "Retry of") : ""}${a.resumedBy ? link(a.resumedBy, "Finished by") : ""}
+    </div>
     <div class="body">
       <p class="subtle" style="margin-bottom:6px"><b>Brief</b></p>
       <pre style="color:var(--muted);margin-bottom:12px">${esc(a.task)}</pre>
       ${a.doneCriteria?.length ? `<p class="subtle" style="margin-bottom:6px"><b>Accountable for:</b> ${esc(a.doneCriteria.join(" · "))}</p>` : ""}
       <hr class="hr">
-      ${a.status === "failed"
-        ? `<div class="banner bad"><span>✗</span><div>${esc(a.error || "No output.")}</div></div>`
-        : `<pre>${esc(a.output || "…")}</pre>`}
-      ${v ? `<hr class="hr"><p class="subtle"><b>Judge (${v.accepted ? "admitted" : "rejected"}, ${v.score}/100):</b> ${esc(v.reason || "")}${v.defects?.length ? " — defects: " + esc(v.defects.join(", ")) : ""}</p>` : ""}
+      ${stuck ? `<div class="banner bad"><span>${I.circleX}</span><div>${esc(a.error || "No output.")}</div></div>` : ""}
+      ${a.output || !stuck ? `<pre>${esc(a.output || "Nothing written yet.")}</pre>` : ""}
+      ${v ? `<hr class="hr"><p class="subtle"><b>Judge (${v.accepted ? "admitted" : "rejected"}, ${esc(v.score)}/100):</b> ${esc(v.reason || "")}${v.defects?.length ? ". Defects: " + esc(v.defects.join(", ")) : ""}</p>` : ""}
       <div class="row" style="margin-top:11px">
-        <button class="btn tiny" data-copy-agent="${a.id}">Copy output</button>
-        <button class="btn tiny" data-artifact-agent="${a.id}">Save as artifact</button>
-        <button class="btn tiny" data-rerun-agent="${a.id}">Re-run this agent</button>
-        <button class="btn tiny" data-goto="audit:agent:${a.id}" title="Every call, tool and page this agent touched">Activity (${state.events.filter(e => e.refs?.agent === a.id).length})</button>
+        <button class="btn tiny" data-copy-agent="${esc(a.id)}">Copy output</button>
+        <button class="btn tiny" data-artifact-agent="${esc(a.id)}">Save as artifact</button>
+        <button class="btn tiny" data-goto="audit:agent:${esc(a.id)}" title="Every call, tool and page this agent touched">Activity (${state.events.filter(e => e.refs?.agent === a.id).length})</button>
       </div>
-      ${arts.length || (a.searched || []).length ? `<div class="row" style="margin-top:9px;gap:6px">${arts.map(x => `<a class="xref" data-goto="artifact:${x.id}">◇ ${esc(x.name)}</a>`).join("")}${(a.searched || []).slice(0, 6).map(q => `<span class="xref" title="searched">⌕ ${esc(q)}</span>`).join("")}</div>` : ""}
+      ${arts.length || (a.searched || []).length ? `<div class="row" style="margin-top:9px;gap:6px">${arts.map(x => `<a class="xref" data-goto="artifact:${x.id}">${I.file} ${esc(x.name)}</a>`).join("")}${(a.searched || []).slice(0, 6).map(q => `<span class="xref" title="Searched">${I.search} ${esc(q)}</span>`).join("")}</div>` : ""}
     </div>
   </div>`;
 }
@@ -14823,6 +14871,16 @@ async function doAction(action, el) {
     /* [/slot:actions:engine] */
 
     /* [slot:actions:runs] */
+    case "runs-toggle": { const id = el?.dataset.id; if (runsIsOpen(id)) { RUNS_UI.open.delete(id); if (state.openAgent === id) state.openAgent = null } else RUNS_UI.open.add(id); return render() }
+    case "runs-expand": { const sw = currentSwarm(); if (sw) runsFiltered(sw).forEach(a => RUNS_UI.open.add(a.id)); return render() }
+    case "runs-collapse": { RUNS_UI.open.clear(); state.openAgent = null; return render() }
+    case "runs-filter": { const k = el?.dataset.kind, v = el?.dataset.value || ""; if (k === "clear" || (k === "status" && !v)) { RUNS_UI.status = ""; RUNS_UI.role = "" } else if (k === "status" || k === "role") RUNS_UI[k] = RUNS_UI[k] === v ? "" : v; return render() }
+    case "runs-open": { const id = el?.dataset.id, f = runsFind(id); if (!f.a) return toast("That agent is no longer in this run."); if (!runsFiltered(f.sw).includes(f.a)) { RUNS_UI.status = ""; RUNS_UI.role = "" } return gotoRef("agent:" + f.sw.id + ":" + id) }
+    case "runs-stop": return void await runsStop(el?.dataset.id);
+    case "runs-retry": return void await runsRetry(el?.dataset.id);
+    case "runs-continue": return void await runsContinue(el?.dataset.id);
+    case "runs-continue-all": { const list = runsUnfinished(currentSwarm()); if (!list.length) return toast("Every agent has finished."); await runsInRun(() => Promise.all(list.map(a => runsContinue(a.id)))); return }
+    case "runs-worklog": { const sw = currentSwarm(); if (!sw) return toast("There is no run to export yet."); download(`work-log-${sw.id}.md`, runsWorkLog(sw), "text/markdown"); return toast("Work log saved.") }
     /* [/slot:actions:runs] */
 
     /* [slot:actions:board] */
@@ -15337,6 +15395,23 @@ function selfTest() {
   /* [/slot:selftest:engine] */
 
   /* [slot:selftest:runs] */
+  check("Runs: timeline places bars and links a continued agent", () => {
+    const t = m => new Date(1e12 + m * 1000).toISOString();
+    const g = runsSpans({ agents: [{ id: "a", role: "coder", status: "failed", started: t(0), finished: t(50) }, { id: "b", role: "coder", status: "running", started: t(50), resumeOf: "a" }] }, 1e12 + 100000);
+    const l = runsLinks(g.rows)[0];
+    return g.rows[0].width === 50 && g.rows[1].left === 50 && g.rows[1].width === 50 && l && l.from === 0 && l.to === 1 && l.x1 === 50 ? true : JSON.stringify({ rows: g.rows.map(r => [r.left, r.width]), l });
+  });
+  check("Runs: stopping one agent aborts only that agent", () => {
+    const a = { id: "_ra" }, b = { id: "_rb" }, sa = runsAgentSignal(a), sb = runsAgentSignal(b);
+    a.stopRequested = true; runsAgentSignal(a);
+    const ok = sa.aborted && !sb.aborted; RUNS_CTL.delete("_ra"); RUNS_CTL.delete("_rb");
+    return ok ? true : "a " + sa.aborted + ", b " + sb.aborted;
+  });
+  check("Runs: work log carries objective, criteria, output, findings and handoffs", () => {
+    const md = runsWorkLog({ id: "x", objective: "OBJ1", status: "interrupted", dod: { criteria: [{ text: "CRIT1", how_verified: "test", status: "met" }] }, agents: [{ id: "a", role: "coder", ref: "m1", status: "interrupted", task: "TASK1", output: "OUT1 ```js\n```", error: "ERR1" }], blackboard: [{ agent: "coder", confidence: "high", finding: "FIND1" }], handoffs: [{ at: "t", agentId: "a", role: "coder", from: "m1", to: "m2", reason: "WHY1" }] });
+    const miss = ["OBJ1", "- [x] CRIT1", "TASK1", "OUT1", "````", "ERR1", "FIND1", "m1 to m2", "WHY1", "Pick up here"].filter(x => !md.includes(x));
+    return miss.length ? "missing " + miss.join(", ") : true;
+  });
   /* [/slot:selftest:runs] */
 
   /* [slot:selftest:board] */
@@ -15484,6 +15559,162 @@ async function boot() {
 
 
 /* [slot:js:runs] */
+/* ------------------------------------------------ runs: watch, steer, keep */
+var RUNS_LABEL = { running: "working", done: "done", failed: "failed", interrupted: "interrupted", stopped: "stopped" };
+var RUNS_TONE = { running: "info", done: "ok", failed: "bad", interrupted: "warn", stopped: "warn" };
+var RUNS_UI = { open: new Set(), status: "", role: "", model: {} };
+var RUNS_CTL = new Map();
+function runsStatus(a) { return a.stoppedByUser && a.status !== "done" && a.status !== "running" ? "stopped" : a.status }
+function runsIcon(role) {
+  return ({ researcher: I.search, coder: I.codeXml, architect: I.draftingCompass, critic: I.swords, security: I.shield, qa: I.checkCheck, writer: I.penLine, designer: I.palette, analyst: I.chartColumn, planner: I.listChecks, data: I.database, synthesizer: I.gitMerge })[role] || I.bot;
+}
+function runsLastSeen(a) { const t = Math.max(Date.parse(a.started) || 0, ...(a.toolCalls || []).map(c => Date.parse(c.at) || 0)); return t ? new Date(t + 1000).toISOString() : ts() }
+function runsElapsed(a) {
+  const t0 = Date.parse(a.started) || 0;
+  if (a.status === "running") return t0 ? Math.max(0, Date.now() - t0) : 0;
+  return a.ms || (t0 && a.finished ? Math.max(0, Date.parse(a.finished) - t0) : 0);
+}
+function runsDur(ms) { const s = Math.round((Number(ms) || 0) / 1000); return s < 60 ? (ms < 10000 ? (ms / 1000).toFixed(1) : s) + "s" : s < 3600 ? Math.floor(s / 60) + "m " + String(s % 60).padStart(2, "0") + "s" : Math.floor(s / 3600) + "h " + Math.floor(s % 3600 / 60) + "m" }
+function runsFind(id) { for (const sw of state.swarms) { const a = (sw.agents || []).find(x => x.id === id); if (a) return { sw, a } } return {} }
+function runsIsOpen(id) { return RUNS_UI.open.has(id) || state.openAgent === id }
+function runsUnfinished(sw) { return (sw?.agents || []).filter(a => (a.status === "failed" || a.status === "interrupted") && !a.resumedBy && !sw.agents.some(b => (b.resumeOf === a.id || b.retryOf === a.id) && b.status !== "failed" && b.status !== "interrupted")) }
+
+/* Timeline: pure geometry first, so it can be tested without the DOM. */
+function runsSpans(sw, now = Date.now()) {
+  const rows = (sw.agents || []).filter(a => Date.parse(a.started)).map(a => {
+    const t0 = Date.parse(a.started);
+    const t1 = a.status === "running" ? now : Date.parse(a.finished) || t0 + (a.ms || 0);
+    return { a, t0, t1: Math.max(t0, t1) };
+  }).sort((x, y) => x.t0 - y.t0);
+  if (!rows.length) return { rows, t0: now, span: 1 };
+  const t0 = Math.min(...rows.map(r => r.t0)), span = Math.max(1000, Math.max(...rows.map(r => r.t1)) - t0);
+  rows.forEach(r => { r.left = (r.t0 - t0) / span * 100; r.width = (r.t1 - r.t0) / span * 100 });
+  return { rows, t0, span };
+}
+function runsLinks(rows) {
+  return rows.flatMap((r, j) => { const i = rows.findIndex(x => x.a.id === (r.a.resumeOf || r.a.retryOf)); return i < 0 ? [] : [{ from: i, to: j, x1: rows[i].left + rows[i].width, x2: r.left }] });
+}
+function runsTimeline(sw) {
+  const { rows, span } = runsSpans(sw);
+  if (!rows.length) return "";
+  const links = runsLinks(rows), H = 30, mid = i => i * H + H / 2 + 1;
+  return `<div class="panel" id="runsTimeline"><div class="panel-title"><div><h3>Timeline</h3><p>One bar per agent, from start to finish. Click a bar to open that agent.</p></div></div>
+    <div class="runs-tl"><div class="runs-axis" aria-hidden="true">${[0, .25, .5, .75, 1].map(f => `<span style="left:${f * 100}%" data-runs-tick="${f}">${runsDur(span * f)}</span>`).join("")}</div>
+      ${rows.map(r => { const st = runsStatus(r.a), name = ROLES[r.a.role]?.label || r.a.role; return `<div class="runs-row"><div class="runs-lab">${runsIcon(r.a.role)}<b title="${esc(name + " · " + (r.a.ref || r.a.model))}">${esc(name)}</b></div><div class="runs-track"><button class="runs-bar ${esc(st)}" data-action="runs-open" data-id="${esc(r.a.id)}" data-runs-bar="${esc(r.a.id)}" style="left:min(${r.left.toFixed(3)}%,calc(100% - 6px));width:${r.width.toFixed(3)}%" title="${esc(name + ": " + (RUNS_LABEL[st] || st) + ", " + runsDur(runsElapsed(r.a)) + ". " + String(r.a.task || "").slice(0, 120))}" aria-label="${esc("Open " + name + ", " + (RUNS_LABEL[st] || st) + ", " + runsDur(runsElapsed(r.a)))}">${runsDur(runsElapsed(r.a))}</button></div></div>` }).join("")}
+      ${links.length ? `<svg class="runs-links" viewBox="0 0 100 ${rows.length * H}" height="${rows.length * H}" preserveAspectRatio="none" aria-hidden="true">${links.map(l => `<path d="M${l.x1.toFixed(2)} ${mid(l.from)}V${mid(l.to) - (l.to > l.from ? H / 2 : -H / 2)}H${l.x2.toFixed(2)}V${mid(l.to)}"/>`).join("")}</svg>` : ""}
+    </div>
+    <div class="runs-key">${[["running", "Working", "--blue"], ["done", "Done", "--green"], ["failed", "Failed", "--red"], ["stopped", "Stopped or interrupted", "--amber"]].map(([, l, c]) => `<span><i style="background:color-mix(in srgb,var(${c}) 46%,var(--panel2))"></i>${l}</span>`).join("")}${links.length ? `<span>Dashed line: continued or retried by another agent</span>` : ""}</div></div>`;
+}
+/* Live bars and clocks move without rebuilding the page. */
+function runsTick() {
+  const els = document.querySelectorAll("[data-runs-elapsed],[data-runs-bar]");
+  if (!els.length) return;
+  const sw = currentSwarm(); if (!sw || !sw.agents.some(a => a.status === "running")) return;
+  const { rows, span } = runsSpans(sw), by = new Map(rows.map(r => [r.a.id, r]));
+  els.forEach(el => {
+    const r = by.get(el.dataset.runsElapsed || el.dataset.runsBar); if (!r) return;
+    if (el.dataset.runsBar) { el.style.left = `min(${r.left}%,calc(100% - 6px))`; el.style.width = r.width + "%" }
+    if (r.a.status === "running" || el.dataset.runsBar) el.textContent = runsDur(runsElapsed(r.a));
+  });
+  document.querySelectorAll("[data-runs-tick]").forEach(el => { el.textContent = runsDur(span * Number(el.dataset.runsTick)) });
+}
+setInterval(runsTick, 1000);
+
+function runsShortModels(a) {
+  const refs = [...new Set([state.settings.defaultAgentModel, state.settings.orchestratorModel, a.ref].filter(Boolean))];
+  return refs.map(r => `<option value="${esc(r)}">${esc(refLabel(r))}</option>`).join("");
+}
+function runsFiltered(sw) { return sw.agents.filter(a => (!RUNS_UI.status || runsStatus(a) === RUNS_UI.status) && (!RUNS_UI.role || a.role === RUNS_UI.role)) }
+function runsAgentsPanel(sw) {
+  const count = (k, f) => sw.agents.reduce((m, a) => { const v = f(a); m[v] = (m[v] || 0) + 1; return m }, {});
+  const sts = count("s", runsStatus), roles = count("r", a => a.role), list = runsFiltered(sw);
+  const chip = (kind, val, label, n) => `<button class="chip" data-action="runs-filter" data-kind="${kind}" data-value="${esc(val)}" aria-pressed="${RUNS_UI[kind] === val}">${esc(label)} ${n}</button>`;
+  return `<div class="panel" id="runsAgents">
+    <div class="panel-title"><div><h3>Agents</h3><p>Every model the orchestrator woke up, with its brief, live output and controls.</p></div>
+      <div class="row"><button class="btn small" data-action="runs-expand">Expand all</button><button class="btn small" data-action="runs-collapse">Collapse all</button></div></div>
+    ${sw.agents.length ? `<div class="runs-filters" role="group" aria-label="Filter agents">${chip("status", "", "All", sw.agents.length)}${Object.entries(sts).map(([k, n]) => chip("status", k, (RUNS_LABEL[k] || k).replace(/^./, c => c.toUpperCase()), n)).join("")}${Object.keys(roles).length > 1 ? Object.entries(roles).map(([k, n]) => chip("role", k, ROLES[k]?.label || k, n)).join("") : ""}</div>
+      ${list.length ? `<div class="runs-cards">${list.map(renderAgentCard).join("")}</div>` : `<div class="empty">No agent matches this filter. <button class="btn tiny" data-action="runs-filter" data-kind="clear">Show all agents</button></div>`}`
+    : `<div class="empty">No agents in this run.</div>`}
+  </div>`;
+}
+function runsRescueBar(sw) {
+  const left = runsUnfinished(sw); if (!left.length) return "";
+  return `<div class="banner warn" id="runsRescue"><span>${I.triangleAlert}</span><div style="flex:1;min-width:0"><b>${left.length} agent${left.length === 1 ? "" : "s"} did not finish.</b> Their partial output is kept: ${esc(left.slice(0, 4).map(a => ROLES[a.role]?.label || a.role).join(", "))}${left.length > 4 ? " and " + (left.length - 4) + " more" : ""}.
+    <div class="row" style="margin-top:8px;gap:6px"><button class="btn small" data-action="runs-continue-all">${I.stepForward} Continue ${left.length === 1 ? "it" : "all"} with another model</button><button class="btn small" data-action="runs-worklog">${I.download} Work log</button></div></div></div>`;
+}
+
+/* Steering. runAgent asks for this signal on every model call it makes. */
+function runsAgentSignal(agent) {
+  let c = RUNS_CTL.get(agent.id);
+  if (!c) { c = new AbortController(); RUNS_CTL.set(agent.id, c) }
+  if (agent.stopRequested && !c.signal.aborted) c.abort();
+  return c.signal;
+}
+async function runsStop(id) {
+  const { sw, a } = runsFind(id); if (!a) { toast("That agent is no longer in this run."); return false }
+  if (a.status !== "running") { toast("That agent has already finished."); return false }
+  a.stopRequested = true;
+  const c = RUNS_CTL.get(id), routing = a.routing;
+  logEvent("agent", "Stop asked for " + (ROLES[a.role]?.label || a.role), { level: "warn", refs: { agent: a.id, swarm: sw.id } });
+  if (RUN.active || c) { a.routing = null; runsAgentSignal(a); render(); for (let i = 0; i < 150 && a.status === "running"; i++) await sleep(100) }
+  a.routing = routing;
+  if (a.status === "done") { render(); toast("It finished before it could be stopped."); return false }
+  if (a.status === "running") { a.status = "failed"; a.finished = ts(); a.ms = runsElapsed({ ...a, ms: 0 }) }
+  a.stoppedByUser = true; a.error = "Stopped by you. The partial output is kept."; RUNS_CTL.delete(id);
+  await saveSwarm(sw); render(); return true;
+}
+/* Join the live run when there is one, or open a small one so Stop still works. */
+async function runsInRun(work) {
+  const own = !RUN.active;
+  if (own) { RUN.active = true; RUN.abort = new AbortController() }
+  try { const p = work(); render(); return await p }
+  catch (e) { toast("That did not work: " + String(e && e.message || e).slice(0, 160)); return null }
+  finally { if (own) { RUN.active = false; RUN.abort = null } render() }
+}
+async function runsRetry(id) {
+  const { sw, a } = runsFind(id); if (!a) return toast("That agent is no longer in this run.");
+  if (a.status === "running") return toast("Stop it first, then retry.");
+  const n = sw.agents.length, model = RUNS_UI.model[id] || a.ref;
+  toast("Retrying " + (ROLES[a.role]?.label || a.role) + "…");
+  const next = await runsInRun(() => { const p = runAgent({ role: a.role, model, task: a.task, done_criteria: a.doneCriteria, web: a.web }, sw); if (sw.agents[n]) sw.agents[n].retryOf = a.id; return p });
+  if (next) { next.retryOf = a.id; saveSwarm(sw).catch(() => { }); toast(next.status === "done" ? "Retry finished." : "The retry failed: " + String(next.error || "no output").slice(0, 140)) }
+  return next;
+}
+async function runsContinue(id) {
+  const { sw, a } = runsFind(id); if (!a) return toast("That agent is no longer in this run.");
+  const model = RUNS_UI.model[id] || alternateRef(a.ref);
+  if (!model) return toast("No other model is set up. Add one in Providers, or pick a model next to the button.");
+  if (a.status === "running" && !(await runsStop(id))) return null;
+  toast("Continuing with " + refLabel(model) + "…");
+  const next = await runsInRun(() => handOff(a, sw, a.stoppedByUser ? "you moved it to another model" : a.error || "continued by you", { manual: true, model }));
+  if (next) toast(next.status === "done" ? "Finished by " + refLabel(next.ref) + "." : "It could not be finished: " + String(next.error || "no output").slice(0, 140));
+  return next;
+}
+
+/* Work log: everything a person or another model needs to pick this up. */
+function runsWorkLog(sw) {
+  const L = [], fence = t => { const f = "`".repeat(Math.max(3, ...(String(t).match(/`+/g) || []).map(x => x.length + 1))); return f + "\n" + String(t).trim() + "\n" + f };
+  const name = a => a ? (ROLES[a.role]?.label || a.role) + " (" + (a.ref || a.model) + ")" : "unknown agent", by = id => sw.agents.find(a => a.id === id);
+  const left = runsUnfinished(sw), crit = sw.dod?.criteria || [], cost = sw.agents.reduce((n, a) => n + (a.cost || 0), 0);
+  L.push("# Work log", "", "Exported " + new Date().toISOString() + " from " + APP + ". Run " + sw.id + ", started " + (sw.created || "unknown") + ", status: " + (sw.status || "unknown") + ".", "", "## Objective", "", sw.objective || "(none recorded)", "", "## Done criteria", "");
+  L.push(...(crit.length ? crit.map(c => "- [" + (c.status === "met" ? "x" : " ") + "] " + c.text + (c.how_verified ? " (checked by: " + c.how_verified + ")" : "") + (c.status ? " (" + c.status + ")" : "")) : ["None were declared."]));
+  L.push("", "## Where it stands", "", sw.agents.length + " agents, " + sw.agents.filter(a => a.status === "done").length + " done, " + left.length + " unfinished, " + fmtMoney(cost) + " spent.", "");
+  L.push(...(left.length ? ["Pick up here:", "", ...left.map(a => "- " + name(a) + ": " + String(a.task || "").replace(/\s+/g, " ").slice(0, 200) + " (" + (RUNS_LABEL[runsStatus(a)] || a.status) + ": " + (a.error || "no reason recorded") + ")")] : ["No agent is waiting to be continued."]));
+  if (sw.finalText) L.push("", "## Final answer", "", sw.finalText);
+  L.push("", "## Agents");
+  sw.agents.forEach((a, i) => {
+    L.push("", "### " + (i + 1) + ". " + name(a), "", "- Status: " + (RUNS_LABEL[runsStatus(a)] || a.status), "- Time: " + runsDur(runsElapsed(a)) + ", tokens: " + (a.tokens || 0) + ", cost: " + fmtMoney(a.cost));
+    if (a.toolCalls?.length) L.push("- Tools used: " + a.toolCalls.map(t => t.name + (t.ok === false ? " (failed)" : "")).join(", "));
+    if (a.resumeOf) L.push("- Continues: " + name(by(a.resumeOf))); if (a.retryOf) L.push("- Retry of: " + name(by(a.retryOf))); if (a.resumedBy) L.push("- Finished by: " + name(by(a.resumedBy)));
+    if (a.error) L.push("- Error: " + a.error);
+    L.push("", "Task:", "", fence(a.task || "(none)"), "", a.status === "done" ? "Output:" : "Partial output:", "", fence(a.output || "(nothing written)"));
+  });
+  if (sw.blackboard?.length) L.push("", "## Findings", "", ...sw.blackboard.map(f => "- [" + f.agent + ", " + f.confidence + "] " + f.finding + (f.source ? " (" + f.source + ")" : "")));
+  if (sw.handoffs?.length) L.push("", "## Handoffs", "", ...sw.handoffs.map(h => "- " + h.at + ": " + (h.agentId ? (ROLES[h.role]?.label || h.role) + ", from " + h.from + (h.to ? " to " + h.to : ", not continued") + ". Reason: " : "") + h.reason));
+  if (sw.progress?.length) L.push("", "## Checkpoints", "", ...sw.progress.map(p => "- " + p.at + " " + p.agent + ": done " + p.done + (p.next ? "; next " + p.next : "") + (p.notes ? "; notes " + p.notes : "")));
+  return L.join("\n") + "\n";
+}
+document.addEventListener("change", e => { const id = e.target?.dataset?.runsModel; if (id) { if (e.target.value) RUNS_UI.model[id] = e.target.value; else delete RUNS_UI.model[id] } });
 /* [/slot:js:runs] */
 
 
@@ -15542,6 +15773,7 @@ Object.assign(window.SWARM, {
   /* [/slot:exports:engine] */
 
   /* [slot:exports:runs] */
+  runsStop, runsRetry, runsContinue, runsWorkLog, runsSpans, runsUnfinished,
   /* [/slot:exports:runs] */
 
   /* [slot:exports:board] */
