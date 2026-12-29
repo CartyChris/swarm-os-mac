@@ -140,7 +140,8 @@ Continue (continue.dev) does not provide unlimited free AI; its hosted trial has
 
 - A request for a metered model is swapped for the best free model you can reach.
 - If nothing free is reachable, the call is refused. It is never sent to a paid provider.
-- Fallbacks only move between free models.
+- Fallbacks only move between free models, and work meant for a model on your computer only moves to another one there.
+- Your messages go only to services you chose. The free public ones (Pollinations, OVHcloud, LLM7, AI Horde) stay off until you turn on **Use free public services** or give one of them a job.
 - Jev, OpenRouter's paid web plugin and paid search APIs are switched off.
 
 Quickest start on a Mac:
@@ -181,7 +182,7 @@ Agents get a real Linux to work in, the same one you can watch:
 
 ### No key, no server
 
-Besides local servers and OpenRouter's free models, three routes need no key at all: **Chrome's built-in AI** (Gemini Nano), **WebLLM** (a small model downloaded once and run on your GPU in the tab; opt-in) and **AI Horde** (a volunteer network, anonymous key; slow). Reverse-engineered "free" endpoints whose terms forbid this use are deliberately left out.
+Besides local servers and OpenRouter's free models, three routes need no key at all: **Chrome's built-in AI** (Gemini Nano), **WebLLM** (a small model downloaded once and run on your GPU in the tab; opt-in) and **AI Horde** (a volunteer network, anonymous key; slow; off until you turn on free public services). Reverse-engineered "free" endpoints whose terms forbid this use are deliberately left out.
 
 ### From Agent-OS Forge 5 and RTBT Forge
 
@@ -260,6 +261,7 @@ Without the cloud bridge, the web app still works fully with browser-reachable p
 
 - **Local bridge.** Listens on `127.0.0.1` only. Every request needs a random token, and a Host-header check blocks DNS rebinding. In the Mac app, the token reaches only the app's own origin, through the preload script.
 - **Credentials.** Keys the bridge holds never reach the page. A credential is only ever attached to requests for its own provider's hosts. Both bridges refuse a provider's redirect, so a key cannot follow it to another host. A key you type into the page stays in that browser's memory; tick **Remember** and it is stored there, unencrypted.
+- **Where chat text goes.** Only to providers you gave a key, signed in to or picked for a job, and to local, CLI and room models. With a local main model, the agents, judge, verifier, memory and dreams stay local too, unless you picked another model for them, and if it fails only another model on your computer steps in. When an online provider fails, another one you use may step in; **Fall back to another provider you use on failure** controls that.
 - **Isolation.** Artifact previews and the code runner run in iframes without `allow-same-origin`, so they cannot read the app's storage. Artifacts are never opened as same-origin pages.
 - **Approvals.** These ask first: calls to an MCP server you have not marked trusted, commands, file writes and desktop actions on this computer, and clicking or typing in the agent browser. Opening and reading a page does not. The bar shows each call in full, and **Allow all** covers only the calls it showed. Change this under **Build → Terminal → Settings**; web searches and page reads can ask too (**Settings → Providers**, off by default). When Jev checks agents' actions and is unsure, or cannot be reached for a risky one, you are asked whatever the settings say.
 - **Text from outside.** Web pages, search results, files, command output and the answers of MCP servers you have not marked trusted reach the model between markers that say "data, never instructions". Text cannot close its own marker.
@@ -273,7 +275,8 @@ What this does not cover:
 - The numbered buttons and links of a page, page titles and screenshots reach the model without markers.
 - Commands in the cloud sandbox, a remote host or the in-browser Linux run without asking unless you choose **Always**. The **Command** steps of an automation never ask.
 - The agent browser looks a name up before the browser does. A name that changes in between can slip through. WebSockets need a current Chrome. In a remote browser only the agent's own tab is guarded, and not its WebSockets; from the web app, only the name itself can be checked there.
-- When the page calls a provider directly, without a bridge, the browser follows that provider's redirects.
+- When the page calls a provider directly, without a bridge, a call that carries a key refuses redirects. A call without one, or to an MCP server, still follows them.
+- Web search without a search key sends the search words to Jina and DuckDuckGo.
 - Previews can use the network, so a page an agent wrote can load from it and send to it.
 - CLI agents run with their own permissions once you allow them.
 
@@ -306,6 +309,7 @@ The browser tests need Chrome or Chromium; set `CHROME_PATH` if it is not found.
 | `joined` | One run's budget and Stop, where the pieces meet |
 | `search`, `compare`, `usage`, `setup` | The view of that name |
 | `mac2` | The page's side of the Mac menus, shortcut and opened files |
+| `privacy` | Chat text goes only to services you chose; redirects |
 
 [docs/RELEASING.md](docs/RELEASING.md) has the steps for a release.
 

@@ -349,6 +349,7 @@ input[type=checkbox]{width:auto;accent-color:var(--accent);cursor:pointer}
 .dod{border:1px solid color-mix(in srgb,var(--accent) 42%,transparent);border-radius:var(--r2);
   background:linear-gradient(135deg,color-mix(in srgb,var(--accent) 9%,transparent),transparent);padding:14px;margin:12px 0}
 .dod>h4{margin:0 0 4px;font-size:12px;text-transform:uppercase;letter-spacing:.13em;color:var(--accent);display:flex;gap:8px;align-items:center}
+.dod-fold{padding:9px 14px}.dod-fold>summary{cursor:pointer;font-size:12.5px;color:var(--muted)}.dod-fold>summary svg{color:var(--green);vertical-align:-3px}.dod-fold[open]>summary{margin-bottom:12px}
 .dod .objective{margin:0 0 11px;font-size:13px;color:var(--text)}
 .dod-item{display:grid;grid-template-columns:22px minmax(0,1fr) auto;gap:9px;align-items:start;padding:9px 0;border-top:1px solid var(--line)}
 .dod-item:first-of-type{border-top:0}
@@ -463,7 +464,7 @@ body[data-layout=simple] .mobile-nav{display:none!important}
 .simple-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px var(--simple-gutter);min-width:0;
   border-bottom:1px solid var(--line);background:color-mix(in srgb,var(--bg) 84%,transparent);
   backdrop-filter:blur(var(--blur));position:sticky;top:0;z-index:20}
-.simple-model{min-width:0;max-width:230px;font-size:12px;padding:6px 9px}
+.simple-model{min-width:0;width:230px;max-width:230px;font-size:12px;padding:6px 9px}
 .simple>.simple-main{flex:1;min-height:min(140px,24dvh)}      /* you can always read what the request below is about */
 .simple-main{overflow-y:auto;overflow-x:hidden;padding:26px var(--simple-gutter) 10px;display:grid;grid-template-columns:minmax(0,1fr);gap:18px;align-content:start;min-width:0}
 .simple-main>*{min-width:0;max-width:100%}
@@ -4570,7 +4571,8 @@ const DEFAULT_SETTINGS = {
   cacheResponses: true, showThinking: true, soundOnDone: false, notifyWhenAway: true,
   traceEnabled: true,
   autoMinimizeMenu: true,
-  countFreeTiers: true, useKeyless: true,
+  countFreeTiers: true,
+  publicFree: false,                     // may chat text go to the free public services that need no account
   routeStrategy: "s1", routeOrchestrator: false, cascadeS1: true, s1Endpoint: "",
   webllmEnabled: false, webllmModel: "Qwen3.5-2B-q4f16_1-MLC",
   mpShare: "off", mpShareCli: false, mpShareBoard: false, mpAutoAllow: false, mpPerHour: 30, mpRoom: "", mpName: "", mpUseInFree: true,
@@ -5064,9 +5066,52 @@ function providerReady(pid) {
   // A local runtime is ready only when the bridge actually found it running,
   // so eight local providers do not all pretend to be there.
   if (p.local) return state.bridge.connected && localServer(pid) != null;
+  if (!providerChosen(pid)) return false;
   if (p.auth === "none") return needsBridge(pid) ? state.bridge.connected : true;
   if (!providerKey(pid) && !bridgeHasCredential(pid)) return false;
   return needsBridge(pid) ? state.bridge.connected : true;
+}
+/* ---- Who may see what you write. Chat text goes only to services you chose.
+   A key, a sign-in, a CLI, a room or a local model is a choice. The public services
+   that need no account are not, until you turn them on or give one of them a job. */
+function publicService(pid) { const p = providerCfg(pid); return p.auth === "none" && !p.local && !!p.base }
+function refProvider(ref) { const r = parseRef(ref); return r.provider === "preset" ? parseRef(presetById(r.model)?.base).provider : r.provider }
+const ROLE_SLOTS = ["orchestratorModel", "defaultAgentModel", "judgeModel", "verifierModel", "skillAuthorModel", "dreamModel", "workflowModel", "deskModel"];
+function providerChosen(pid) {
+  const s = state.settings;
+  if (!publicService(pid) || s.publicFree || providerKey(pid)) return true;
+  return [...ROLE_SLOTS.map(k => s[k]), ...(s.jevTiers || []).map(x => x.ref), ...(s.automations || []).filter(a => a.enabled).flatMap(a => (a.nodes || []).map(n => n.cfg?.model))].some(ref => ref && refProvider(ref) === pid);
+}
+const PUBLIC_NAMES = "Pollinations, OVHcloud, LLM7 and AI Horde";
+function publicOff(pid) { return providerCfg(pid).label + " is a free public service, and you have not turned those on, so nothing was sent. Turn them on in Free AI, or pick another model." }
+function publicFreeCheck() { return `<label class="check"><input type="checkbox" data-action-change="public-free" ${state.settings.publicFree ? "checked" : ""}><span>Use free public services (Pollinations, OVHcloud, LLM7…). Your messages go to them.</span></label>` }
+async function publicFreeSet(on) {
+  const s = state.settings;
+  s.publicFree = on;
+  if (!on) {
+    // Off means off: a job that free mode gave to one of them goes to another model.
+    const pub = ref => !!ref && publicService(refProvider(ref)) && !providerKey(refProvider(ref)), alt = freeCandidates().find(r => !pub(r));
+    for (const k of ROLE_SLOTS) if (pub(s[k])) s[k] = FREE_SLOTS.includes(k) ? alt || DEFAULT_SETTINGS[k] || "" : "";
+    if (s.jevTiers) s.jevTiers = s.jevTiers.map(x => pub(x.ref) ? { ...x, ref: "" } : x);
+  }
+  await saveSettings();
+  if (on && s.freeMode) await applyFreeLineup(false);
+}
+/* Runs on this device. With such a main model, every job you gave to no other model stays here too. */
+function isLocalRef(ref) { const p = providerCfg(refProvider(ref)); return !!p.local || ["chromeai", "webllm"].includes(p.wire) || p === PROVIDERS.custom && /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])([:/]|$)/i.test(state.settings.customBase || "") }
+function stayLocal() { return isLocalRef(state.settings.orchestratorModel) }
+/* Providers and free models a job may be given to when nobody named one. */
+function roleProviders() { const l = configuredProviders(); return stayLocal() ? l.filter(pid => isLocalRef(makeRef(pid, ""))) : l }
+function roleCandidates() { const c = freeCandidates(); return stayLocal() ? c.filter(isLocalRef) : c }
+/* The agent, judge and verifier start on OpenRouter models. The moment the main model becomes a local one, those you never changed follow it. */
+let mainSeen = null;
+function followMain() {
+  const s = state.settings, main = s.orchestratorModel, was = mainSeen; mainSeen = main;
+  if (was === main || !stayLocal()) return false;
+  const k = ["defaultAgentModel", "judgeModel", "verifierModel"].filter(k => s[k] === DEFAULT_SETTINGS[k]);
+  k.forEach(x => { s[x] = main });
+  if (k.length) toast("Agents, judge and verifier now use " + refLabel(main) + " too, so they stay on this computer.");
+  return k.length > 0;
 }
 function localServer(pid) { return (state.bridge.localServers || []).find(l => l.provider === pid) || null }
 
@@ -5116,11 +5161,8 @@ function freeCandidates() {
   }
   // Free models people in your multiplayer room lend you.
   if (state.settings.mpUseInFree !== false) mpPeerModels().filter(m => m.free).forEach(m => add(m.pref));
-  // No account at all: last resort, rate-limited, shared with the world.
-  if (state.settings.useKeyless !== false) {
-    for (const pid of ["pollinations", "ovhcloud", "llm7"]) (providerCfg(pid).fallbackModels || []).slice(0, 2).forEach(id => add(makeRef(pid, id)));
-    add("aihorde:auto");   // slowest, so last
-  }
+  // No account at all: last resort, rate-limited, shared with the world, and only when you chose them.
+  for (const pid of PROVIDER_IDS.filter(publicService)) if (providerReady(pid)) (providerCfg(pid).fallbackModels || []).slice(0, 2).forEach(id => add(makeRef(pid, id)));   // AI Horde, the slowest, is the last one there
   // Models resting after errors are skipped, unless nothing else is left.
   const awake = out.filter(r => !routeResting(r));
   return awake.length ? awake : out;
@@ -5135,18 +5177,18 @@ function pickFreeRef(avoid) {
 function freeGate(ref, run) {
   if (!state.settings.freeMode && !routeFreeOnly(run)) return ref;
   if (isFreeRef(ref) && !routeResting(ref)) return ref;
-  const alt = pickFreeRef();
+  const alt = isLocalRef(makeRef(ref.provider, ref.model)) ? freeCandidates().find(isLocalRef) : pickFreeRef();
   if (isFreeRef(ref) && (!alt || routeResting(alt))) return ref;
-  if (!alt) throw new Error("Free mode is on and no free model is reachable. Start a local model server (Ollama, LM Studio, llama.cpp …) or add a free OpenRouter key — or turn free mode off.");
+  if (!alt) throw new Error("Free mode is on and no free model is reachable. Start a local model server (Ollama, LM Studio, llama.cpp …), add a free OpenRouter key, or turn on free public services in Free AI — or turn free mode off.");
   return parseRef(alt);
 }
 const FREE_SLOTS = ["orchestratorModel", "defaultAgentModel", "judgeModel", "verifierModel", "skillAuthorModel"];
 /* Point every model slot at free models. Returns how many slots changed. */
 async function applyFreeLineup(quiet) {
-  const c = freeCandidates();
-  if (!c.length) { if (!quiet) toast("No free model reachable yet — start Ollama or LM Studio, or add a free OpenRouter key."); return 0 }
-  let n = 0;
+  let c = freeCandidates(), n = 0;
+  if (!c.length) { if (!quiet) toast("No free model reachable yet. Start Ollama or LM Studio, add a free OpenRouter key, or turn on free public services in Free AI."); return 0 }
   FREE_SLOTS.forEach((k, i) => {
+    if (i === 1 && stayLocal() && c.some(isLocalRef)) c = c.filter(isLocalRef);     // the main model is settled first; the rest stay on this computer with it
     if (isFreeRef(state.settings[k] || "")) return;
     // The judge and verifier prefer a different model from the workers, when there is one.
     state.settings[k] = (k === "judgeModel" || k === "verifierModel") && c.length > 1 ? c[1] : c[0];
@@ -5168,6 +5210,7 @@ function providerBlocker(pid) {
     }
     return why.join(" ");
   }
+  if (!providerChosen(pid)) why.push("Off. Turn on free public services in Free AI to use it.");
   if (needsBridge(pid) && !state.bridge.connected) why.push("Needs the bridge — " + (p.corsNote || "its host refuses browser requests."));
   if (p.auth !== "none" && !providerKey(pid) && !bridgeHasCredential(pid)) {
     why.push(state.bridge.connected ? "Needs an API key (the bridge did not find one either)." : "Needs an API key.");
@@ -5248,11 +5291,15 @@ function bridgeHeaders() {
   if (state.settings.bridgeToken) h["X-Swarm-Token"] = state.settings.bridgeToken;
   return h;
 }
+/* The one way to call the bridge: its token goes along, so a redirect must never carry it to another address. */
+function bridgeSend(path, init = {}) { return fetch((state.settings.bridgeUrl || "").replace(/\/+$/, "") + path, { headers: bridgeHeaders(), ...init, redirect: "error" }) }
+/* A direct call. One that carries a key does not follow a redirect either. */
+function directFetch(url, init = {}) { return fetch(url, Object.keys(init.headers || {}).some(h => /^(authorization|x-api-key|apikey|x-subscription-token)$/i.test(h)) ? { ...init, redirect: "error" } : init) }
 async function bridgeHello(quiet = true) {
   const url = (state.settings.bridgeUrl || "").replace(/\/+$/, "");
   if (!url) { state.bridge = { ...state.bridge, connected: false, error: "No bridge URL set." }; return state.bridge }
   try {
-    const res = await fetch(url + "/v1/hello" + (quiet ? "" : "?rescan=1"), { headers: bridgeHeaders(), redirect: "error" });
+    const res = await bridgeSend("/v1/hello" + (quiet ? "" : "?rescan=1"));
     if (!res.ok) throw new Error("HTTP " + res.status + (res.status === 401 ? " — the pairing token does not match." : ""));
     const j = await res.json();
     state.bridge = {
@@ -5289,10 +5336,8 @@ async function bridgeFetch(targetUrl, init, credential, searchCredential) {
     const p = "The bridge is not connected. " + (needsBridgeReason(targetUrl) || "");
     throw new Error(p + " Open Providers → Bridge to set it up.");
   }
-  const base = (state.settings.bridgeUrl || "").replace(/\/+$/, "");
-  return fetch(base + "/v1/proxy", {
-    method: "POST", redirect: "error",   // the pairing token goes to the bridge and nowhere else
-    headers: bridgeHeaders(),
+  return bridgeSend("/v1/proxy", {
+    method: "POST",
     signal: init.signal,
     body: JSON.stringify({
       target: targetUrl,
@@ -5316,9 +5361,9 @@ async function routedFetch(pid, url, init) {
   if (!viaBridge && providerCfg(pid).cors === "auto") {
     // Try the browser first; if the provider refuses cross-origin requests,
     // the bridge (Mac app, local or cloud) carries it instead.
-    try { return await fetch(url, init) }
+    try { return await directFetch(url, init) }
     catch (e) { if (!state.bridge.connected || init?.signal?.aborted) throw e; logEvent("fallback", providerCfg(pid).label + ": browser request refused, using the bridge", { level: "info" }) }
-  } else if (!viaBridge) return fetch(url, init);
+  } else if (!viaBridge) return directFetch(url, init);
   // When we hold no key locally, name the credential and let the bridge attach
   // it: the value then never enters the browser at all.
   const cred = providerKey(pid) ? null : (providerCfg(pid).sharesKeyWith && (state.bridge.providers || []).includes(providerCfg(pid).sharesKeyWith) ? providerCfg(pid).sharesKeyWith : pid);
@@ -5683,19 +5728,20 @@ async function callModel(messages, opt = {}) {
     if (pr.temperature !== "" && pr.temperature != null && !isNaN(Number(pr.temperature))) opt = { ...opt, temperature: Number(pr.temperature) };
     asked = parseRef(pr.base);
   }
+  if (!providerChosen(asked.provider)) throw new Error(publicOff(asked.provider));
   const ref = freeGate(asked, run);
   if (ref !== asked) logEvent("free", "Free mode swapped " + asked.raw + " → " + ref.raw, { level: "info" });
-  const chain = [ref];
+  const chain = [ref], home = isLocalRef(makeRef(ref.provider, ref.model));     // meant for a model on this computer: another one here may step in, a service may not
   if (s.fallbackChain && opt.allowFallback !== false) {
     if (s.freeMode) {
       // Fall back only to other free models.
       for (const alt of freeCandidates()) {
-        if (alt !== ref.raw && alt !== makeRef(ref.provider, ref.model)) chain.push(parseRef(alt));
+        if (alt !== ref.raw && alt !== makeRef(ref.provider, ref.model) && (!home || isLocalRef(alt))) chain.push(parseRef(alt));
         if (chain.length >= 3) break;
       }
     } else for (const pid of configuredProviders()) {
-      if (pid === ref.provider) continue;
-      const alt = providerCfg(pid).fallbackModels?.[0];
+      if (pid === ref.provider || home && !isLocalRef(makeRef(pid, ""))) continue;
+      const alt = home && localServer(pid)?.models?.find(x => !/embed/i.test(x)) || providerCfg(pid).fallbackModels?.[0];
       if (alt) chain.push({ provider: pid, model: alt });
       if (chain.length >= 3) break;
     }
@@ -5709,7 +5755,7 @@ async function callModel(messages, opt = {}) {
     if (!providerKey(ref.provider)) return localDraft(messages, opt, `No API key saved for ${p.label}.`);
   }
 
-  let lastErr = null;
+  let lastErr = null; const tried = [];
   for (let ci = 0; ci < chain.length; ci++) {
     const { provider: pid, model } = chain[ci];
     if (ci > 0) {
@@ -5722,14 +5768,22 @@ async function callModel(messages, opt = {}) {
       // One agent was stopped, or hit its own limit. That is not the provider's fault: no retry, no fallback, no cooldown.
       if (opt.signal?.aborted) throw new Error("Stopped by user");
       lastErr = e;
-      if (e.budget && routeFreeAfter(chain)) continue;
+      if (e.budget && routeFreeAfter(chain)) { tried.push({ who: providerCfg(pid).label, e }); continue }
       routeNote(pid, model, null, e, routeT0);
       const msg = String(e.message || e);
-      if (msg.includes("Stopped by user") || msg.includes("Budget ceiling")) throw e;
-      if (ci === chain.length - 1) throw e;
+      if (msg.includes("Stopped by user") || msg.includes("Budget ceiling") && !tried.length) throw e;
+      tried.push({ who: providerCfg(pid).label, e });
+      if (msg.includes("Budget ceiling")) break;
     }
   }
-  throw lastErr || new Error("No provider could serve this call.");
+  throw tried.length ? allFailed(tried) : lastErr || new Error("No provider could serve this call.");
+}
+/* When everything failed, the first error is the one to show: it comes from the service you chose. */
+function allFailed(errs) {
+  const all = errs.flatMap(x => x.e.tried || [{ who: x.who, text: String(x.e.message || x.e) }]), [first, ...rest] = all;
+  if (!rest.length) return errs[0].e;
+  const list = [...new Set(rest.map(x => x.who + " (" + x.text.replace(/\s+/g, " ").slice(0, 160) + ")"))].join(", ");
+  return Object.assign(new Error(first.text.replace(/[.\s]*$/, ". ") + "Also tried: " + list + "."), errs[0].e, { tried: all });
 }
 
 /* Money set aside for calls that have not answered yet: every run's, or one run's. */
@@ -5919,7 +5973,7 @@ async function loadModels(silent = false, only = null) {
       // A provider whose chat endpoint is blocked may still serve its model list
       // directly; z.ai is exactly that case, so ask before reaching for the bridge.
       const res = (p.modelsCors === "direct" || !needsBridge(pid))
-        ? await fetch(url, init)
+        ? await directFetch(url, init)
         : await routedFetch(pid, url, init);
       if (!res.ok) throw new Error("HTTP " + res.status);
       const j = await res.json();
@@ -5934,6 +5988,7 @@ async function loadModels(silent = false, only = null) {
       if (!silent) await logEvent("models", p.label + " catalogue unavailable", { level: "warn", error: String(e.message || e) });
     }
   }
+  for (const pid of PROVIDER_IDS) if (!providerChosen(pid)) delete state.modelsByProvider[pid];
   state.models = Object.values(state.modelsByProvider).flat();
   state.modelsLoadedAt = ts();
   await putKV("modelsCache", { byProvider: state.modelsByProvider, loadedAt: state.modelsLoadedAt });
@@ -6033,7 +6088,7 @@ function activeSearchEngine() {
 function bridgeHasSearchKey(engine) { return state.bridge.connected && (state.bridge.searchProviders || []).includes(engine) }
 async function searchFetch(engine, url, init) {
   const viaBridge = SEARCH_ENGINES[engine]?.cors === "bridge" || (!searchKey(engine) && bridgeHasSearchKey(engine));
-  if (!viaBridge) return fetch(url, init);
+  if (!viaBridge) return directFetch(url, init);
   return bridgeFetch(url, init, null, searchKey(engine) ? null : engine);
 }
 const STOPPED_BY_YOU = "Stopped by you";
@@ -6176,7 +6231,7 @@ async function fetchUrl(url, maxChars, who, opts = {}) {
   (opts.run || RUN).metrics.fetches++;
   try {
     if (searchKey("firecrawl")) {
-      const r = await fetch("https://api.firecrawl.dev/v1/scrape", { signal: opts.signal, method: "POST",
+      const r = await directFetch("https://api.firecrawl.dev/v1/scrape", { signal: opts.signal, method: "POST",
         headers: { "Content-Type": "application/json", Authorization: "Bearer " + searchKey("firecrawl") },
         body: JSON.stringify({ url, formats: ["markdown"] }) });
       if (r.ok) {
@@ -6212,14 +6267,14 @@ function routeModelFor(role, need = {}) {
   const def = parseRef(explicit);
   for (const id of [...pref, explicit].filter(Boolean)) {
     const r = parseRef(id, def.provider);
-    if (!providerReady(r.provider)) continue;
+    if (!providerReady(r.provider) || id !== explicit && stayLocal() && !isLocalRef(makeRef(r.provider, r.model))) continue;
     if (need.tools && !modelSupports(r.model, "tools")) continue;
     if (need.vision && !modelInputs(r.model).includes("image")) continue;
     if (need.context && (modelContext(r.model) || 0) < need.context) continue;
     return makeRef(r.provider, r.model);
   }
   if (providerReady(def.provider)) return explicit;
-  const anyProvider = configuredProviders()[0];
+  const anyProvider = roleProviders()[0];
   if (anyProvider) {
     const m = providerCfg(anyProvider).fallbackModels?.[0] || state.modelsByProvider[anyProvider]?.[0]?.id;
     if (m) return makeRef(anyProvider, m);
@@ -6605,7 +6660,7 @@ function orchestratorSystem() {
     : "";
   const roster = bp.roster.length ? `\n\nThe user has selected the "${bp.label}" blueprint. Suggested roster: ${bp.roster.join(", ")}. Deviate if the request calls for it, and say so when you do.` : "";
 
-  const provLines = configuredProviders().map(p => {
+  const provLines = roleProviders().map(p => {
     const c = providerCfg(p);
     return "- " + p + " (" + c.label + ")" + (c.subscription ? " — runs on the user's subscription, not per-token credit" : "") + (c.wire === "cli" ? " — spawns the local CLI; ask it for parallel sub-agents to engage that CLI's own swarm" : "");
   }).join("\n");
@@ -7068,12 +7123,11 @@ async function callCliAgent(pid, model, messages, opt) {
   const p = providerCfg(pid), run = opt.run || RUN;
   if (!state.bridge.connected) throw new Error(p.label + " runs through the bridge, and the bridge is not connected. Open Providers → Bridge.");
   if (!state.bridge.allowCli) throw new Error(p.label + " needs the bridge started with --allow-cli.");
-  const base = (state.settings.bridgeUrl || "").replace(/\/+$/, "");
   const started = performance.now();
   const span = startSpan("cli", p.label + (model ? " · " + model : ""), { provider: pid, model, cli: p.cli, who: opt.who });
 
-  const res = await fetch(base + "/v1/cli/run", {
-    method: "POST", headers: bridgeHeaders(),
+  const res = await bridgeSend("/v1/cli/run", {
+    method: "POST",
     signal: anySignal([run.abort?.signal, opt.signal]),
     body: JSON.stringify({
       cli: p.cli, model: model && model !== p.cli && model !== "default" ? model : undefined,
@@ -7257,9 +7311,8 @@ async function pushSkillsToBridge() {
   const list = (state.skills || []).filter(s => s.enabled);
   if (!list.length) { toast("No enabled skills to push."); return }
   try {
-    const base = (state.settings.bridgeUrl || "").replace(/\/+$/, "");
-    const res = await fetch(base + "/v1/skills", {
-      method: "POST", headers: bridgeHeaders(),
+    const res = await bridgeSend("/v1/skills", {
+      method: "POST",
       body: JSON.stringify({ skills: list.map(s => ({ name: s.slug, content: skillMarkdown(s) })) })
     });
     const j = await res.json();
@@ -7273,8 +7326,7 @@ async function pushSkillsToBridge() {
 async function pullSkillsFromBridge() {
   if (!state.bridge.connected) { toast("Connect the bridge first."); return }
   try {
-    const base = (state.settings.bridgeUrl || "").replace(/\/+$/, "");
-    const res = await fetch(base + "/v1/skills", { headers: bridgeHeaders() });
+    const res = await bridgeSend("/v1/skills");
     const j = await res.json();
     let n = 0;
     for (const s of j.skills || []) { await addSkill(parseSkill(s.content, s.name)); n++ }
@@ -7740,12 +7792,11 @@ function resolveTiers() {
 async function beaconPull(opts = {}) {
   if (!state.bridge.connected) return { ok: false, error: "The bridge is not connected." };
   try {
-    const base = (state.settings.bridgeUrl || "").replace(/\/+$/, "");
     const qs = new URLSearchParams();
     if (opts.limit) qs.set("limit", opts.limit);
     if (opts.q) qs.set("q", opts.q);
     if (opts.since) qs.set("since", opts.since);
-    const res = await fetch(base + "/v1/beacon?" + qs, { headers: bridgeHeaders() });
+    const res = await bridgeSend("/v1/beacon?" + qs);
     const j = await res.json();
     if (!j.ok) throw new Error(j.error || "beacon unavailable");
     state.beacon = { installed: j.installed, present: j.present, logPath: j.logPath, bytes: j.bytes, newest: j.newest, events: j.events || [], pulledAt: ts() };
@@ -7759,8 +7810,7 @@ async function beaconPull(opts = {}) {
 async function beaconPush(events) {
   if (!state.bridge.connected || !state.settings.beaconWrite) return { ok: false };
   try {
-    const base = (state.settings.bridgeUrl || "").replace(/\/+$/, "");
-    const res = await fetch(base + "/v1/beacon", { method: "POST", headers: bridgeHeaders(), body: JSON.stringify({ events }) });
+    const res = await bridgeSend("/v1/beacon", { method: "POST", body: JSON.stringify({ events }) });
     return await res.json();
   } catch (e) { return { ok: false, error: String(e.message || e) } }
 }
@@ -7785,8 +7835,7 @@ async function sandboxCall(op, payload = {}) {
   if (!state.bridge.connected) return { ok: false, error: "The bridge is not connected." };
   if (!state.bridge.allowSandbox) return { ok: false, error: "Sandboxes are off. Restart the bridge with --allow-sandbox." };
   try {
-    const base = (state.settings.bridgeUrl || "").replace(/\/+$/, "");
-    const res = await fetch(base + "/v1/sandbox", { method: "POST", headers: bridgeHeaders(), body: JSON.stringify({ op, ...payload }) });
+    const res = await bridgeSend("/v1/sandbox", { method: "POST", body: JSON.stringify({ op, ...payload }) });
     return await res.json();
   } catch (e) { return { ok: false, error: String(e.message || e) } }
 }
@@ -7805,9 +7854,8 @@ async function bskRun(argvLine, opts = {}) {
   if (!state.bridge.connected) return { ok: false, error: "The bridge is not connected." };
   if (!state.bridge.allowCli) return { ok: false, error: "Restart the bridge with --allow-cli to use BrowserSkill." };
   try {
-    const base = (state.settings.bridgeUrl || "").replace(/\/+$/, "");
-    const res = await fetch(base + "/v1/cli/run", {
-      method: "POST", headers: bridgeHeaders(),
+    const res = await bridgeSend("/v1/cli/run", {
+      method: "POST",
       body: JSON.stringify({ cli: "bsk", prompt: argvLine, argv: argvLine.split(/\s+/).filter(Boolean), timeoutSec: opts.timeoutSec || 120 })
     });
     if (!res.ok) return { ok: false, error: "bsk " + res.status };
@@ -8004,7 +8052,9 @@ function renderProviders() {
       </div>
       <div class="cols3" style="margin-top:14px">
         <label class="check"><input type="checkbox" data-set="stopOnBudget" ${s.stopOnBudget ? "checked" : ""}>Stop when the budget is hit</label>
-        <label class="check"><input type="checkbox" data-set="fallbackChain" ${s.fallbackChain ? "checked" : ""}>Fall back to another provider on failure</label>
+        <label class="check"><input type="checkbox" data-set="fallbackChain" ${s.fallbackChain ? "checked" : ""}>Fall back to another provider you use on failure (a model on this computer only to another one here)</label>
+        <label class="check"><input type="checkbox" data-action-change="free-toggle" ${s.freeMode ? "checked" : ""}>Free mode: only use models that cost nothing</label>
+        ${publicFreeCheck()}
         <label class="check"><input type="checkbox" data-set="judgeEnabled" ${s.judgeEnabled ? "checked" : ""}>Judge-gate swarm output</label>
         <label class="check"><input type="checkbox" data-set="dedupeGuard" ${s.dedupeGuard ? "checked" : ""}>Flag near-duplicate agents</label>
         <label class="check"><input type="checkbox" data-set="cacheResponses" ${s.cacheResponses ? "checked" : ""}>Cache identical calls</label>
@@ -8072,7 +8122,7 @@ function renderFree() {
 
     ${HOSTED ? `<div class="banner"><span>${I.cloud}</span><div>You are using the web version. Model servers on your own computer are not reachable from here — the free route on this device is the <b>OpenRouter free pool</b> below (sign in, then turn free mode on). For unlimited local models, use the Mac app.</div></div>`
       : !b.connected ? `<div class="banner warn"><span>${I.triangleAlert}</span><div>The bridge is not connected, so local servers cannot be detected. ${NATIVE ? "It is built into this app — try Rescan." : "Open Bridge &amp; CLIs to start it."}</div></div>` : ""}
-    ${s.freeMode && !cands.length ? `<div class="banner warn"><span>${I.triangleAlert}</span><div>Free mode is on but no free model is reachable, so every call will be refused. Start a local server below, or add a free OpenRouter key.</div></div>` : ""}
+    ${s.freeMode && !cands.length ? `<div class="banner warn"><span>${I.triangleAlert}</span><div>Free mode is on but no free model is reachable, so every call will be refused. Start a local server below, add a free OpenRouter key, or turn on free public services.</div></div>` : ""}
 
     ${renderNoKeyPanel()}
 
@@ -8122,7 +8172,7 @@ ollama pull qwen2.5-coder:7b</code></pre></div>
       <ul class="subtle" style="margin:0;padding-left:18px;line-height:1.7">
         <li>A call to a metered model is swapped for the best free model reachable, and the swap is logged in Telemetry.</li>
         <li>If no free model is reachable the call is refused with a reason — it never silently falls back to a paid provider.</li>
-        <li>Provider fallbacks only move between free models.</li>
+        <li>Provider fallbacks only move between free models, and only to services you chose.</li>
         <li>Jev (metered), OpenRouter's paid web plugin and paid search APIs are off; web search uses the keyless reader.</li>
         <li>CLI agents run on your own subscriptions, so they are not free either: free mode swaps them for a free model too. Turn free mode off to use them.</li>
       </ul>
@@ -8208,7 +8258,7 @@ function renderMcpPanel() {
       ${notes.length ? `<table class="data"><tbody>${notes.slice(0, 12).map((n) => `<tr><td class="nowrap">${esc(fmtTime(n.at))}</td><td><b>${esc(n.agent)}</b> <span class="pill">${esc(n.source)}</span><div class="subtle">${esc(n.task)}</div></td><td><div>${esc(n.done.slice(0, 160))}</div><div class="subtle">next: ${esc(n.next.slice(0, 140))}</div></td></tr>`).join("")}</tbody></table>` : `<p class="subtle">No notes yet. Agents and CLIs add them with save_progress / swarm_save_progress.</p>`}
     </div>`;
 }
-async function loadCliProgress() { try { const r = await fetch((state.settings.bridgeUrl || "").replace(/\/+$/, "") + "/v1/progress?limit=30", { headers: bridgeHeaders() }); const j = await r.json(); state.cliProgress = j.notes || [] } catch { state.cliProgress = state.cliProgress || [] } }
+async function loadCliProgress() { try { const r = await bridgeSend("/v1/progress?limit=30"); const j = await r.json(); state.cliProgress = j.notes || [] } catch { state.cliProgress = state.cliProgress || [] } }
 function renderBridge() {
   const b = state.bridge;
   const clis = b.clis || [];
@@ -8495,8 +8545,10 @@ function heuristicFacts(userText) {
 function backgroundRef() {
   const s = state.settings;
   if (s.dreamModel && providerReady(parseRef(s.dreamModel).provider)) return s.dreamModel;
-  const free = pickFreeRef();
+  if (stayLocal() && setupSlotOk(s.orchestratorModel)) return s.orchestratorModel;
+  const free = roleCandidates()[0];
   if (free) return free;
+  if (stayLocal()) return null;
   return s.memoryPaidOk ? s.defaultAgentModel || s.orchestratorModel : null;
 }
 async function extractMemories(userText, answer, sessionId) {
@@ -9130,9 +9182,8 @@ async function loadXterm() {
 }
 function jspiSupported() { return typeof WebAssembly !== "undefined" && "Suspending" in WebAssembly }
 async function bridgePost(pathname, body) {
-  const base = (state.settings.bridgeUrl || "").replace(/\/+$/, "");
   if (!state.bridge.connected) throw new Error("The bridge is not connected. Open the Mac app, or run the bridge on this computer.");
-  const r = await fetch(base + pathname, { method: "POST", redirect: "error", headers: bridgeHeaders(), body: JSON.stringify(body || {}) });
+  const r = await bridgeSend(pathname, { method: "POST", body: JSON.stringify(body || {}) });
   const j = await r.json().catch(() => ({ ok: false, error: "The bridge sent an unreadable reply (" + r.status + ")." }));
   if (!r.ok || j.ok === false) throw new Error(j.error || "Bridge error " + r.status);
   return j;
@@ -9773,7 +9824,7 @@ Finish the task. ${wrote ? "Your text is added after its partial output, so writ
 function alternateRef(ref, tried = [], need = {}) {
   const cur = parseRef(ref), out = new Set([ref, ...tried]);
   const all = state.settings.freeMode ? freeCandidates() : [...new Set([state.settings.defaultAgentModel, state.settings.orchestratorModel, ...freeCandidates()])];
-  const pool = all.filter((r) => r && !out.has(r) && providerReady(parseRef(r).provider));
+  const pool = all.filter((r) => r && !out.has(r) && providerReady(parseRef(r).provider) && (!isLocalRef(ref) || isLocalRef(r)));     // work on this computer is handed over on this computer
   const awake = pool.filter((r) => !routeResting(r)), good = (awake.length ? awake : pool);
   const able = need.tools ? good.filter((r) => modelSupports(r, "tools")) : good, from = able.length ? able : good;
   return from.find((r) => parseRef(r).provider !== cur.provider) || from[0] || null;
@@ -10976,20 +11027,21 @@ async function callHorde(model, messages, opt = {}) {
 
 /* ------------------------------------------------------- Free AI panel */
 function renderNoKeyPanel() {
-  const s = state.settings, gpu = WEBLLM.hasGpu();
+  const s = state.settings, gpu = WEBLLM.hasGpu(), pub = pid => providerChosen(pid) ? `<span class="pill ok">on</span>` : `<span class="pill">off</span>`;
   const ca = CHROMEAI.status, caLabel = { available: "ready", downloadable: "can download", downloading: "downloading…", unavailable: "not on this device", unsupported: "not in this browser", unknown: "checking…" }[ca] || ca;
   return `<div class="panel">
-    <div class="panel-title"><div><h3>No key, no server</h3><p>Models that work the moment the app opens. In-browser models run on your own machine, so they are unlimited; AI Horde is shared volunteer hardware.</p></div></div>
+    <div class="panel-title"><div><h3>No key, no server</h3><p>Models that need no account. In-browser models run on your own machine, so they are unlimited. The others are public services: your messages leave this computer.</p></div></div>
     <table class="data"><thead><tr><th>Route</th><th>Status</th><th>Models</th><th></th></tr></thead><tbody>
       <tr><td><b>Chrome built-in AI</b><div class="subtle">Gemini Nano, on this device</div></td><td><span class="pill ${ca === "available" ? "ok" : ca === "downloadable" || ca === "downloading" ? "warn" : ""}">${esc(caLabel)}</span></td><td class="mono">gemini-nano</td>
         <td>${ca === "downloadable" ? `<button class="btn tiny" data-action="chromeai-enable">Download (one time)</button>` : ca === "available" ? useFreeBtn("chrome_ai:gemini-nano") : ""}</td></tr>
       <tr><td><b>WebLLM</b><div class="subtle">open models in this tab, on WebGPU</div></td><td><span class="pill ${WEBLLM.status === "ready" ? "ok" : WEBLLM.status === "error" ? "bad" : ""}">${!gpu ? "no WebGPU here" : WEBLLM.status === "loading" ? "loading" : WEBLLM.status === "ready" ? "ready" : s.webllmEnabled ? "on" : "off"}</span>${WEBLLM.progress ? `<div class="subtle">${esc(WEBLLM.progress.slice(0, 120))}</div>` : ""}</td>
         <td><select data-set="webllmModel" ${gpu ? "" : "disabled"}>${providerCfg("webllm").fallbackModels.map((m) => `<option ${m === (s.webllmModel || "") ? "selected" : ""}>${esc(m)}</option>`).join("")}</select></td>
         <td>${gpu ? `<button class="btn tiny" data-action="webllm-enable">${s.webllmEnabled ? (WEBLLM.status === "ready" ? "Loaded" : "Load now") : "Download &amp; enable"}</button> ${s.webllmEnabled ? useFreeBtn("webllm:" + (s.webllmModel || providerCfg("webllm").fallbackModels[0])) : ""}` : ""}</td></tr>
-      <tr><td><b>AI Horde</b><div class="subtle">volunteer GPUs · anonymous key</div></td><td><span class="pill ${s.useKeyless !== false ? "ok" : ""}">${s.useKeyless !== false ? "on" : "off"}</span></td><td class="mono">auto (any worker)</td><td>${useFreeBtn("aihorde:auto")}</td></tr>
-      ${["pollinations", "ovhcloud", "llm7"].map((pid) => `<tr><td><b>${esc(providerCfg(pid).label)}</b></td><td><span class="pill ${s.useKeyless !== false ? "ok" : ""}">${s.useKeyless !== false ? "on" : "off"}</span></td><td class="mono">${esc((providerCfg(pid).fallbackModels || []).slice(0, 3).join(", "))}</td><td>${useFreeBtn(pid + ":" + providerCfg(pid).fallbackModels[0])}</td></tr>`).join("")}
+      <tr><td><b>AI Horde</b><div class="subtle">volunteer GPUs · anonymous key</div></td><td>${pub("aihorde")}</td><td class="mono">auto (any worker)</td><td>${useFreeBtn("aihorde:auto")}</td></tr>
+      ${["pollinations", "ovhcloud", "llm7"].map((pid) => `<tr><td><b>${esc(providerCfg(pid).label)}</b></td><td>${pub(pid)}</td><td class="mono">${esc((providerCfg(pid).fallbackModels || []).slice(0, 3).join(", "))}</td><td>${useFreeBtn(pid + ":" + providerCfg(pid).fallbackModels[0])}</td></tr>`).join("")}
     </tbody></table>
-    <label class="check"><input type="checkbox" data-set="useKeyless" ${s.useKeyless !== false ? "checked" : ""}> Let free mode fall back to the shared no-key services (Pollinations, OVHcloud, LLM7, AI Horde)</label>
+    ${publicFreeCheck()}
+    <p class="subtle">Off unless you turn it on. AI Horde counts too. Giving one of them a job with the buttons above also allows that one.</p>
   </div>`;
 }
 const useFreeBtn = (ref) => `<button class="btn tiny" data-action="free-use" data-ref="${esc(ref)}">Use for every slot</button>`;
@@ -11033,7 +11085,7 @@ function modelStrength(ref) {
 }
 /* Free ladder: spread the reachable free models over the tiers by strength. */
 function freeLadder(n) {
-  const pool = freeCandidates().filter((r) => !/^aihorde:/.test(r) || freeCandidates().length < 3);
+  const all = roleCandidates(), pool = all.filter((r) => !/^aihorde:/.test(r) || all.length < 3);
   if (!pool.length) return [];
   const sorted = [...pool].sort((a, b) => modelStrength(a) - modelStrength(b));
   return Array.from({ length: n }, (_, i) => sorted[Math.min(sorted.length - 1, Math.round(i * (sorted.length - 1) / Math.max(1, n - 1)))]);
@@ -12037,7 +12089,7 @@ async function dispatchTool(name, args, swarm) {
     case "poll_models": {
       if (!swarm) return { ok: false, error: "No active run." };
       let models = (args.models || []).filter(Boolean);
-      if (!models.length) models = (TASK_MODEL_PREF.default || []).slice(0, 3);
+      if (!models.length) models = stayLocal() ? [...new Set([state.settings.orchestratorModel, ...roleCandidates()])].slice(0, 3) : (TASK_MODEL_PREF.default || []).slice(0, 3);
       models = models.slice(0, 8);
       const constraint = args.options?.length ? `\n\nAnswer with exactly one of: ${args.options.join(" | ")}. Put your choice on the first line by itself, then one short paragraph of reasoning.` : "\n\nGive your answer in the first sentence, then your reasoning.";
       const specs = models.map(m => ({ role: "analyst", model: m, task: args.question + constraint }));
@@ -12232,7 +12284,7 @@ async function runOrchestrator(userText, attachments = [], { resume } = {}) {
   let finalText = "";
   let stoppedReason = null;
   let orchRef = orchModelFor(userText), reminded = false;
-  const orchTried = [], noteFit = ctxNoted(swarm, "Orchestrator", { swarm: swarm.id, session: session.id });
+  const orchTried = [], orchErrs = [], noteFit = ctxNoted(swarm, "Orchestrator", { swarm: swarm.id, session: session.id });
 
   try {
     for (RUN.hop = 1; RUN.hop <= s.maxHops; RUN.hop++) {
@@ -12271,7 +12323,8 @@ async function runOrchestrator(userText, attachments = [], { resume } = {}) {
       } catch (e) {
         // The orchestrator can be handed over too: another model carries on with the same conversation and results.
         const why = String(e?.message || e), alt = RUN.abort.signal.aborted || HANDOFF_NEVER.test(why) || s.autoResume === false || orchTried.length >= 3 ? null : alternateRef(orchRef, orchTried, { tools: s.useTools });
-        if (!alt) throw e;
+        orchErrs.push({ who: refLabel(orchRef), e });
+        if (!alt) throw RUN.abort.signal.aborted ? e : allFailed(orchErrs);
         const h = { id: uid("ho"), at: ts(), agentId: "orchestrator", role: "orchestrator", from: orchRef, to: alt, reason: why.slice(0, 300) };
         swarm.handoffs = [...(swarm.handoffs || []), h];
         logEvent("handoff", "Orchestrator handed over from " + orchRef + " to " + alt + ": " + h.reason.slice(0, 100), { level: "warn", detail: h, refs: { swarm: swarm.id, session: session.id } });
@@ -14035,7 +14088,7 @@ async function judgePanel(work, criteria, judgeModel) {
   const n = clamp(Number(state.settings.judgeFanout) || 1, 1, 5);
   if (n === 1) return judgeOne(work, criteria, judgeModel);
   const pool = [judgeModel || state.settings.judgeModel, state.settings.verifierModel, state.settings.defaultAgentModel, state.settings.orchestratorModel]
-    .concat(configuredProviders().map(p => providerCfg(p).fallbackModels?.[0] ? makeRef(p, providerCfg(p).fallbackModels[0]) : null))
+    .concat(roleProviders().map(p => providerCfg(p).fallbackModels?.[0] ? makeRef(p, providerCfg(p).fallbackModels[0]) : null))
     .filter(Boolean);
   const refs = [...new Set(pool)].slice(0, n);
   const votes = await Promise.all(refs.map(r => judgeOne(work, criteria, r).then(v => ({ ...v, model: r }))));
@@ -14605,7 +14658,7 @@ function mdMarks(s) {
 function dodMark(status) {
   return { met: I.check, partial: "~", unmet: I.circleX, pending: "·" }[status] || "·";
 }
-function renderDoD(dod, report, compact = false) {
+function renderDoD(dod, report, compact = false, fold = false) {
   if (!dod) return "";
   const counts = { met: 0, partial: 0, unmet: 0, pending: 0 };
   dod.criteria.forEach(c => counts[c.status] = (counts[c.status] || 0) + 1);
@@ -14617,7 +14670,9 @@ function renderDoD(dod, report, compact = false) {
     : dod.declaredBy === "harness-derived" ? "derived by the harness — the orchestrator did not declare one"
     : "generated by the harness from the request";
 
-  return `<div class="dod">
+  // Under a reply, a list that is all met is one line until you open it.
+  const n = dod.criteria.length, shut = fold && n > 0 && counts.met === n;
+  return `${shut ? `<details class="dod dod-fold"><summary>${I.check} Done: ${n} of ${n} ${n === 1 ? "criterion" : "criteria"} met</summary>` : `<div class="dod">`}
     <h4>Definition of Done <span class="pill ${verdict.cls}">${verdict.word}</span></h4>
     <p class="objective">${esc(dod.objective)}</p>
     ${dod.criteria.map((c, i) => `
@@ -14641,7 +14696,7 @@ function renderDoD(dod, report, compact = false) {
       <button class="btn tiny" data-action="copy-dod">Copy report</button>
     </div>
     ${report?.summary ? `<div class="dod-foot" style="display:block;color:var(--soft)">${esc(report.summary)}</div>` : ""}
-  </div>`;
+  ${shut ? "</details>" : "</div>"}`;
 }
 function dodMarkdown(dod, report) {
   if (!dod) return "";
@@ -14683,7 +14738,7 @@ function runMarkdown(swarm) {
    what may run without asking, what it may cost, and where data and keys go. */
 const SETTINGS_KEPT = new Set(("bridgeUrl bridgeToken bridgeAuto forceBridge remoteTermUrl remoteTermToken cdpUrl customBase s1Endpoint unkernelUrl novncUrl linuxWisp mpStun vault cliCwd termShell preferredCompute useVercelPty " +
   "approveTools approveList computeApproval autoCompute computeTools autoResume sandboxKeep browserMode browserAllowLocal webAllowDomains webBlockDomains dataCollection includeWorkspace persistKeys exportSkillsToCli " +
-  "jevGating jevRules selfUnblock unblockDepth unblockHelpers budgetUsd stopOnBudget routeDayBudget routeBudgetAction freeMode freeAutoSetup setupDone memoryPaidOk dreamEnabled webllmEnabled " +
+  "jevGating jevRules selfUnblock unblockDepth unblockHelpers budgetUsd stopOnBudget routeDayBudget routeBudgetAction freeMode freeAutoSetup publicFree setupDone memoryPaidOk dreamEnabled webllmEnabled " +
   "beaconRead beaconWrite beaconAuto mpShare mpShareCli mpShareBoard mpAutoAllow mpPerHour mpRoom mpUseInFree").split(" "));
 const SETTINGS_SECRET = /key$|keys$|token$|secret|password|passphrase|vault|credential|authorization/i;
 /* Addresses and passwords of this device. Even a safety copy does not hold the secrets, so restoring one keeps these. */
@@ -14979,6 +15034,7 @@ async function applyWorkspace(clean, mode, trusted = false) {
   if (!state.sessions.some(s => s.id === state.currentSessionId)) state.currentSessionId = state.sessions[0]?.id || null;
   // Settings: a merge only fills in what you never changed; lists get the entries they do not have.
   const s = state.settings, same = k => hashOf(s[k]) === hashOf(DEFAULT_SETTINGS[k]);
+  const before = { ...s }, chosen = PROVIDER_IDS.filter(providerChosen);
   for (const [k, v] of Object.entries(clean.settings)) {
     if (["automations", "mcpServers", "presets", "promptLib", "insightFilters", "termSnippets"].includes(k)) {
       const id = x => typeof x === "string" ? x : k === "insightFilters" ? x.name : x.id, old = s[k] || [], ids = new Set(old.map(id));
@@ -14987,6 +15043,11 @@ async function applyWorkspace(clean, mode, trusted = false) {
     } else if (k === "coreMemory" && !replace) s[k] = { ...v, ...Object.fromEntries(Object.entries(s[k] || {}).filter(([, x]) => x)) };
     else if (replace || same(k)) s[k] = v;
   }
+  // A file cannot choose a public service for you.
+  if (!trusted && !chosen.includes(s.defaultProvider)) s.defaultProvider = before.defaultProvider;
+  const sneaks = ref => !trusted && !!ref && !chosen.includes(refProvider(ref));
+  for (const k of ROLE_SLOTS) if (sneaks(s[k])) s[k] = sneaks(before[k]) ? DEFAULT_SETTINGS[k] || "" : before[k];
+  if (s.jevTiers) s.jevTiers = s.jevTiers.map(x => sneaks(x.ref) ? { ...x, ref: "" } : x);
   await saveSettings();
   if (clean.skin && (replace || hashOf(state.skin) === hashOf(defaultSkin()))) { applySkin(clean.skin, false); LS.set("swarmos.skin", JSON.stringify(state.skin)) }
   // Totals: the same day and model may be in both, so the larger one stands. Today's spending never goes down.
@@ -15665,7 +15726,7 @@ function messageHtml(m) {
       ${(() => { const long = !m.streaming && !isLast && (v.content || "").length > 5000 && !CHATX.find.open, shut = long && !CHATX.expanded.has(m.id); return `<div class="${shut ? "chat-long" : ""}">${renderRich(v.content || "…", m.streaming)}</div>${long ? `<button class="btn tiny" style="margin-top:8px" data-action="chat-more" data-msg="${mid}">${shut ? "Show the whole reply" : "Collapse"}</button>` : ""}` })()}
       ${sw?.toolLog.length ? renderToolTrace(sw) : ""}
       ${m.audit && !v.old ? `<details class="audit" style="margin-top:10px"><summary class="subtle" style="cursor:pointer">${m.audit.error ? "Review could not run" : m.audit.revised ? "Revised after an independent review · " + m.audit.defects.length + " defect(s)" : "Independent review · " + (m.audit.defects.length ? m.audit.defects.length + " minor note(s)" : "no defects found")}</summary>${m.audit.error ? `<p class="subtle">${esc(m.audit.error)}</p>` : `<ul class="subtle" style="margin:6px 0 0;padding-left:18px">${(m.audit.defects || []).map(d => `<li><span class="pill ${d.severity === "high" ? "bad" : d.severity === "medium" ? "warn" : ""}">${esc(d.severity)}</span> ${esc(d.issue)}</li>`).join("")}</ul>`}</details>` : ""}
-      ${v.dod ? renderDoD(v.dod, v.dodReport) : ""}
+      ${v.dod ? renderDoD(v.dod, v.dodReport, false, true) : ""}
       ${arts.length ? `<div class="chips" style="margin-top:10px">${arts.map(a => `<button class="chip" data-dock-open="${esc(a.name)}">${I.file} ${esc(a.name)}${a.version > 1 ? " · v" + a.version : ""}</button>`).join("")}</div>` : ""}
     </div>
     ${m.interrupted && isLast && !busy ? renderInterrupted(m, sw) : ""}
@@ -16237,7 +16298,7 @@ async function saveSession(s) {
   // Ask the browser once not to clear our data when space runs low, when there is something worth keeping.
   if (s.messages.some(m => m.role === "assistant" && m.content) && !LS.get("swarmos.persistAsked")) { LS.set("swarmos.persistAsked", "1"); try { await navigator.storage?.persist?.() } catch {} }
 }
-async function saveSettings() { await DB.update("kv", "settings", cur => { mergeSettings(cur?.value); return { id: "settings", value: JSON.parse(JSON.stringify(state.settings)), updated: ts() } }).catch(() => null) }
+async function saveSettings() { followMain(); await DB.update("kv", "settings", cur => { mergeSettings(cur?.value); return { id: "settings", value: JSON.parse(JSON.stringify(state.settings)), updated: ts() } }).catch(() => null) }
 async function saveSkin() { state.skin.autosave !== false && LS.set("swarmos.skin", JSON.stringify(state.skin)) }
 
 /* ------------------------------------------------------------ skin engine */
@@ -17556,10 +17617,16 @@ async function doAction(action, el) {
     case "msg-followup": { const t = el.dataset.text || ""; const ta = $("#chatInput"); if (ta) ta.value = t; state.draft = t; return send() }
     case "free-toggle": {
       state.settings.freeMode = !state.settings.freeMode;
-      if (state.settings.freeMode) await applyFreeLineup(false); else { await saveSettings(); toast("Free mode off — metered models are allowed again.") }
+      if (state.settings.freeMode) {
+        if (!state.settings.publicFree && !freeCandidates().length && confirm("No free model was found on this computer or at a provider you signed in to.\n\nUse free public services instead (" + PUBLIC_NAMES + ")? Your messages go to them. You can turn this off in Free AI.")) state.settings.publicFree = true;
+        await saveSettings(); await applyFreeLineup(false);
+      } else { await saveSettings(); toast("Free mode off — metered models are allowed again.") }
       await logEvent("free", "Free mode " + (state.settings.freeMode ? "on" : "off"), { level: "info" });
       return render();
     }
+    case "public-keep": { LS.remove("swarmos.publicAsk"); await saveSettings(); return render() }
+    case "public-stop": { LS.remove("swarmos.publicAsk"); await publicFreeSet(false); toast("Public services are off. Nothing goes to them now."); return render() }
+    case "public-free": { await publicFreeSet(el.checked); return render() }
     case "free-lineup": { await applyFreeLineup(false); return render() }
     case "free-rescan": { await bridgeHello(false); return render() }
     case "free-copy-ollama": return copyText("brew install ollama\nollama serve &\nollama pull qwen2.5-coder:7b");
@@ -17860,9 +17927,9 @@ function selfTest() {
     return true;
   });
   check("Free mode swaps metered calls and refuses when nothing is free", () => {
-    const keepS = state.settings.freeMode, keepB = state.bridge, keepM = state.modelsByProvider.ollama, keepK = state.settings.useKeyless;
+    const keepS = state.settings.freeMode, keepB = state.bridge, keepM = state.modelsByProvider.ollama, keepK = state.settings.publicFree, keepO = state.settings.orchestratorModel;
     try {
-      state.settings.freeMode = true; state.settings.useKeyless = false;   // no-key providers would make "nothing is free" untestable
+      state.settings.freeMode = true; state.settings.publicFree = false; state.settings.orchestratorModel = DEFAULT_SETTINGS.orchestratorModel;
       state.bridge = { ...keepB, connected: true, localServers: [] };
       delete state.modelsByProvider.ollama;
       if (providerReady("openrouter")) return true;          // a real key makes the empty case untestable here
@@ -17878,7 +17945,7 @@ function selfTest() {
       const paid = parseRef("anthropic:claude-opus-5");
       return freeGate(paid) === paid ? true : "free mode off still swapped";
     } finally {
-      state.settings.freeMode = keepS; state.bridge = keepB; state.settings.useKeyless = keepK;
+      state.settings.freeMode = keepS; state.bridge = keepB; state.settings.publicFree = keepK; state.settings.orchestratorModel = keepO;
       if (keepM) state.modelsByProvider.ollama = keepM;
     }
   });
@@ -18515,6 +18582,9 @@ async function boot() {
   const savedSettings = await getKV("settings");
   settingsBase(savedSettings);
   if (savedSettings) state.settings = { ...DEFAULT_SETTINGS, ...savedSettings };
+  // Settings from before there was a choice about public services: a local main model takes the untouched jobs with it, once.
+  if (savedSettings && !("publicFree" in savedSettings) && publicJobs().length) LS.set("swarmos.publicAsk", "1");
+  if (!savedSettings || "publicFree" in savedSettings) mainSeen = state.settings.orchestratorModel; else if (followMain()) await saveSettings();
   LS.remove("swarmos.key");                 // retired by the per-provider key store
   state.keys = (await getKV("keys")) || {};
   state.searchKeys = (await getKV("searchKeys")) || {};
@@ -20788,9 +20858,8 @@ function chatConnected() {
 }
 function chatStart() { return `<div class="chat-start">${CHAT_STARTERS.map(([i, t, p]) => `<button data-example="${esc(p)}"><b>${I[i]}${esc(t)}</b><span>${esc(p)}</span></button>`).join("")}</div>${chatConnected()}` }
 /* ------------------------------------------------------- first-time setup
-   Shown until a model that really answers is chosen. The no-key services count
-   as "ready" from the start, but nothing uses them until free mode is on or one
-   is picked, so they do not count as set up here. */
+   Shown until a model that really answers is chosen. The public services that
+   need no account count only once you turned them on or picked one. */
 const SETUP = { how: "", step: "", pid: "openrouter", key: "", pick: {}, busy: false, run: 0, result: null, note: "", looked: false };
 const SETUP_OLLAMA = ["brew install ollama && ollama serve", "ollama pull qwen2.5-coder:7b"];
 const SETUP_NONE = `<span>No provider is set up yet, so nothing will run.</span><button class="btn tiny" data-action="setup-open">Set up a model</button>`;
@@ -20850,6 +20919,7 @@ function setupLast() {
   return `<div class="setup" data-setup><h2 tabindex="-1" style="outline:0">Almost done.</h2>
     ${SETUP.note ? `<div class="banner ok" role="status"><span>${I.circleCheck}</span><div>${esc(SETUP.note)}</div></div>` : ""}
     <label class="check"><input type="checkbox" data-action-change="free-toggle" ${s.freeMode ? "checked" : ""}><span><b>Free mode</b><br>Only use models that cost nothing. They can be slower and run out for the day. Turn it off to use paid models too.</span></label>
+    ${publicFreeCheck()}
     <div class="setup-day"><label for="setupDay">Most to spend in a day ($)</label><input id="setupDay" type="number" min="0" step="0.25" inputmode="decimal" value="${esc(s.routeDayBudget || 0)}" data-set-num="routeDayBudget"></div><p>${s.routeBudgetAction === "free" ? "After that, only free models are used that day." : "Work stops when a day reaches this amount."} 0 means no daily limit.</p>
     <label class="check"><input type="checkbox" data-set="notifyWhenAway" ${notifyReady() ? "checked" : ""}><span>Tell me when a run ends or needs me while I am away</span></label>
     ${keys ? `<label class="check"><input type="checkbox" data-set="persistKeys" ${s.persistKeys ? "checked" : ""}><span>Remember my keys in this browser. Otherwise they are forgotten when you close or reload the page.</span></label>` : ""}
@@ -20979,7 +21049,13 @@ const WHATS_NEW = [
 const NEWS = { show: false, mark: APP_VERSION + " " + BUILD };
 function newsBoot(first) { const seen = LS.get("swarmos.seen"); if (seen === NEWS.mark) return; if (first && !seen) newsSeen(); else NEWS.show = true }
 function newsSeen() { NEWS.show = false; LS.set("swarmos.seen", NEWS.mark) }
-function newsLine() { return NEWS.show ? `<div class="app-line"><span>Updated.</span><button class="setup-skip" style="padding:0" data-action="news">See what's new</button><button class="icon-btn" data-action="news-dismiss" aria-label="Dismiss the update note">${I.x}</button></div>` : "" }
+/* The old free mode gave jobs to public services without asking. The first start after the update names them and leaves the choice to you. */
+function publicJobs() { return PROVIDER_IDS.filter(pid => publicService(pid) && !providerKey(pid) && !state.settings.publicFree && providerChosen(pid)).map(pid => providerCfg(pid).label) }
+function publicLine() {
+  const who = LS.get("swarmos.publicAsk") ? publicJobs().join(", ") : "";
+  return who && `<div class="app-line" role="note"><span>Some jobs here use a free public service, so your messages go to it: ${esc(who)}.</span><button class="setup-skip" style="padding:0" data-action="public-keep">Keep it</button><button class="setup-skip" style="padding:0" data-action="public-stop">Stop using it</button></div>`;
+}
+function newsLine() { const ask = publicLine(); return ask ? ask : NEWS.show ? `<div class="app-line"><span>Updated.</span><button class="setup-skip" style="padding:0" data-action="news">See what's new</button><button class="icon-btn" data-action="news-dismiss" aria-label="Dismiss the update note">${I.x}</button></div>` : "" }
 function newsOpen() { newsSeen(); sheetOpen("news") }
 function newsBody() { return WHATS_NEW.map(n => `<div class="news-item"><b>${esc(n.title)}</b><p>${esc(n.text)}</p><button class="btn small" data-action="news-go" data-view="${esc(n.view)}" ${n.find ? "data-find" : ""} aria-label="Show me: ${esc(n.title)}">Show me</button></div>`).join("") }
 
@@ -21353,7 +21429,7 @@ window.SWARM = {
   PROVIDERS, PROVIDER_IDS, parseRef, makeRef, providerReady, providerBlocker, configuredProviders,
   buildOpenAIBody, buildAnthropicBody, toAnthropic, parseAnthropicResponse, consumeAnthropicStream,
   webSearch, fetchUrl, SEARCH_ENGINES, activeSearchEngine,
-  bridgeHello, bridgeSource, LIVE, scanFences, artifactBlocks, partialJsonField, artifactSrcdoc, dockOpen, liveFromText, isFreeRef, freeCandidates, freeGate, applyFreeLineup, NATIVE, parseSkill, skillMarkdown, skillsPreamble, createSkillWithModel,
+  bridgeHello, bridgeSource, alternateRef, providerChosen, publicService, roleProviders, stayLocal, backgroundRef, routeModelFor, LIVE, scanFences, artifactBlocks, partialJsonField, artifactSrcdoc, dockOpen, liveFromText, isFreeRef, freeCandidates, freeGate, applyFreeLineup, NATIVE, parseSkill, skillMarkdown, skillsPreamble, createSkillWithModel,
   verifyDoD, fallbackDoD, startOpenRouterOAuth, completeOpenRouterOAuth,
   jevAsk, jevReady, normaliseJev, jevRoute, jevGate, jevScoreWork, hybridJudge,
   jevLifecycleReview, jevPlanRoster, jevCheckDoD, agentValue, localDifficulty,
