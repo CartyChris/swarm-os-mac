@@ -4239,7 +4239,7 @@ const DEFAULT_SETTINGS = {
   /* Forge 5 / RTBT: MCP servers, the web source policy, the judge panel. */
   mcpServers: [], webAllowDomains: "", webBlockDomains: "", judgeFanout: 1,
   critiqueRevise: false, minAccepted: 0, judgeCriteria: "", autoCompress: true, contextBudget: 60000,
-  cacheResponses: true, showThinking: true, soundOnDone: false,
+  cacheResponses: true, showThinking: true, soundOnDone: false, notifyWhenAway: true,
   traceEnabled: true,
   autoMinimizeMenu: true,
   countFreeTiers: true, useKeyless: true,
@@ -6265,6 +6265,7 @@ function requestApproval(toolName, args, agentLabel, agentId) {
       id: uid("apr"), tool: toolName, args, agent: agentLabel, agentId, at: ts(),
       resolve: v => resolve(v)
     });
+    notifyApproval(toolName, agentLabel);
     logEvent("approval", "Approval requested: " + toolName + " for " + agentLabel, { level: "warn", tool: toolName, detail: { args } });
     scheduleRender(0);
   });
@@ -7477,6 +7478,7 @@ function renderProviders() {
         <label class="check"><input type="checkbox" data-set="stream" ${s.stream ? "checked" : ""}>Stream responses</label>
         <label class="check"><input type="checkbox" data-set="traceEnabled" ${s.traceEnabled ? "checked" : ""}>Record a trace</label>
         <label class="check"><input type="checkbox" data-set="soundOnDone" ${s.soundOnDone ? "checked" : ""}>Sound when a run finishes</label>
+        <label class="check"><input type="checkbox" data-set="notifyWhenAway" ${notifyReady() ? "checked" : ""}>Notify me when a run ends or needs me while I am away</label>
       </div>
     </div>
 
@@ -8340,6 +8342,7 @@ async function runWorkflow(type, input) {
         }
       } else if (sd.kind === "gate") {
         st.status = "waiting"; run.status = "waiting"; scheduleRender(0); await save();
+        notifyUser("needs-you", "A workflow needs your decision", def.label);
         logEvent("approval", "Workflow waiting for your decision: " + def.label, { level: "warn", refs: { pipeline: run.id } });
         const ok = await new Promise(res => { WF.gate = { id: run.id, res } });
         WF.gate = null; run.status = "running";
@@ -9126,7 +9129,7 @@ function computeNeedsApproval(name, a) {
   return !readOnly && (name === "run_command" || name === "write_files" || name === "computer") && (COMPUTE.kind === "local" || (!COMPUTE.kind && state.bridge.allowTerminal));
 }
 function askHuman(tool, args, who, agentId) {
-  return new Promise((resolve) => { state.approvalQueue.push({ id: uid("apr"), tool, args, agent: who || "An agent", agentId, at: ts(), resolve }); logEvent("approval", "Approval requested: " + tool + " for " + (who || "an agent"), { level: "warn", tool, detail: { args } }); scheduleRender(0) });
+  return new Promise((resolve) => { state.approvalQueue.push({ id: uid("apr"), tool, args, agent: who || "An agent", agentId, at: ts(), resolve }); notifyApproval(tool, who); logEvent("approval", "Approval requested: " + tool + " for " + (who || "an agent"), { level: "warn", tool, detail: { args } }); scheduleRender(0) });
 }
 async function computeTool(name, a = {}, ctx = {}) {
   if (computeNeedsApproval(name, a)) {
@@ -11730,6 +11733,7 @@ async function runOrchestrator(userText, attachments = []) {
 
   RUN.active = false; RUN.abort = null;
   if (s.soundOnDone) beep();
+  notifyRunEnd(swarm, stoppedReason, performance.now() - RUN.startedAt);
   render();
   if (!stoppedReason) suggestFollowUps(assistant, session);
 }
@@ -11739,6 +11743,46 @@ function stopRun() {
   else toast("Nothing is running.");
 }
 
+/* ------------------------------------------------------ calling you back
+   A notification can be read by anyone near the screen, so it says who and
+   what kind, never a tool's arguments or a model's words. The Mac app shows it
+   only while its window is not in front; a browser only while the tab is hidden. */
+function notifyUser(kind, title, body) {
+  if (state.settings.notifyWhenAway === false) return;
+  try {
+    if (NATIVE?.notify) return void NATIVE.notify({ kind, title, body });
+    if (!document.hidden || window.Notification?.permission !== "granted") return;
+    const n = new Notification(title, { body }); n.onclick = () => { window.focus(); n.close() };
+  } catch { /* phones allow this only from a service worker */ }
+}
+const notifyReady = () => state.settings.notifyWhenAway !== false && !!(NATIVE?.notify || window.Notification?.permission === "granted");
+async function notifyAllow() {
+  if (NATIVE?.notify || window.Notification?.permission === "granted") return;
+  if (!window.Notification) return toast("This browser cannot show notifications.");
+  if (await Notification.requestPermission() !== "granted") toast("Your browser is blocking notifications for this site. Allow them in its site settings.");
+}
+function notifyRunEnd(sw, why, ms) {
+  if (why === "stopped") return;
+  const n = sw.agents.filter(a => a.status === "done").length, sec = Math.max(1, Math.round(ms / 1000)), min = Math.round(sec / 60);
+  const took = sec < 60 ? sec + " s" : min < 60 ? min + " min" : Math.floor(min / 60) + " h " + min % 60 + " min";
+  notifyUser(why === "error" ? "failed" : "done",
+    why === "error" ? "The swarm run failed" : why === "budget" ? "The swarm stopped at your budget" : why === "hops" ? "The swarm ran out of rounds" : "The swarm is done",
+    (n ? n + (n === 1 ? " agent" : " agents") + " finished in " : why ? "It ran for " : "Finished in ") + took);
+}
+const NOTIFY_ASKS = { run_command: "run a command", sandbox_exec: "run a command", write_files: "write files", computer: "use the desktop", browser: "use the browser", browser_act: "use the browser", web_search: "search the web", fetch_url: "read a web page", create_artifact: "create an artifact" };
+/* By role: an agent's label is "Coder (model)", and models choose their helpers' names. */
+function notifyApproval(tool, label) {
+  const l = String(label || "The orchestrator"), own = /^(The orchestrator|Autopilot)/.exec(l)?.[0];
+  if (/^You\b/.test(l)) return;                                  // your own click in the tool scratchpad
+  notifyUser("needs-you", "The swarm needs you", (own || Object.values(ROLES).find(r => l.startsWith(r.label + " ("))?.label || "An agent") + " wants to " + (Object.hasOwn(NOTIFY_ASKS, tool) ? NOTIFY_ASKS[tool] : "use a tool"));
+}
+/* The Mac app's Dock badge. Every change to a run or an approval ends in a render. */
+let _shellBusy = "";
+function shellBusy() {
+  if (!NATIVE?.setBusy) return;
+  const b = { active: !!RUN.active, waiting: state.approvalQueue.length + (WF.gate ? 1 : 0) }, k = b.active + "/" + b.waiting;
+  if (k !== _shellBusy) { _shellBusy = k; NATIVE.setBusy(b) }
+}
 function beep() {
   try {
     const ctx = new (window.AudioContext || window.webkitAudioContext)();
@@ -12924,7 +12968,7 @@ async function mcpCallTool(fname, args, who) {
   if (hit.srv.enabled === false) return { ok: false, error: "That MCP server is switched off." };
   // MCP tools can have side effects in other systems: ask, unless this server is marked trusted.
   if (!hit.srv.trusted) {
-    const ap = await new Promise(resolve => { state.approvalQueue.push({ id: uid("apr"), tool: fname, args, agent: (who || "The orchestrator") + " · MCP " + (hit.srv.name || ""), at: ts(), resolve }); scheduleRender(0) });
+    const ap = await new Promise(resolve => { state.approvalQueue.push({ id: uid("apr"), tool: fname, args, agent: (who || "The orchestrator") + " · MCP " + (hit.srv.name || ""), at: ts(), resolve }); notifyApproval("", who); scheduleRender(0) });
     if (!ap.approved) return { ok: false, refused: true, error: "The user declined this tool call. Continue without it and say so." };
   }
   const t0 = performance.now(), started = ts();
@@ -13640,6 +13684,7 @@ function toggleSide() {
 }
 
 function render() {
+  shellBusy();
   const d = document.documentElement;
   d.dataset.theme = state.skin.base || state.settings.theme;
   d.dataset.density = state.skin.density || "comfortable";
@@ -14918,6 +14963,7 @@ function bind() {
         Object.assign(state.settings, p, { preset: el.value });
       }
       if (d.set === "blueprint") toast(BLUEPRINTS[el.value]?.desc || "");
+      if (d.set === "notifyWhenAway") { if (el.checked) await notifyAllow(); scheduleRender(0) }
       await saveSettings();
       if (["preset", "transport", "orchestratorModel"].includes(d.set)) render();
       return;
@@ -17677,12 +17723,12 @@ async function autoDo(au, run, ctx, node, input, step) {
     }
     case "merge": { const all = (Array.isArray(input) ? input : [input]).map(autoText); return { out: c.mode === "json" ? JSON.stringify(all) : c.mode === "first" ? all.find((x) => x.trim()) || "" : all.join("\n\n") } }
     case "wait": await autoSleep(au, Math.max(0, Math.min(3600, Number(c.seconds) || 0)) * 1000); return { out: text };
-    case "notify": autoNotify(au, fillTemplate(c.message, ctx)); return { out: text };
+    case "notify": autoNotify(au, fillTemplate(c.message, ctx), c.message); return { out: text };
     case "output": {
       const name = fillTemplate(c.name, ctx);
       if (c.kind === "artifact") { const a = await addArtifact({ name: name.replace(/[\\/]/g, "-"), language: langFromExt(extOf(name)) || "markdown", content: text, source: "automation:" + au.name, sessionId: currentSession().id }); step.artifact = a.id }
       else if (c.kind === "memory") await saveMemory(name, { kind: "fact", source: "automation:" + au.name });
-      else autoNotify(au, name);
+      else autoNotify(au, name, c.name);
       return { out: text };
     }
   }
@@ -17690,9 +17736,10 @@ async function autoDo(au, run, ctx, node, input, step) {
 }
 /* With no provider key the app answers with a local draft. That is not a result, so the step must fail. */
 function autoReal(text) { if (/^\W*Local draft\b/.test(String(text || ""))) throw new Error("No model was called because no provider key is saved. Add one in Providers & Keys."); return text }
-function autoNotify(au, msg) {
+function autoNotify(au, msg, written) {
   toast(msg.slice(0, 160)); logEvent("workflow", "Automation notice: " + au.name + ": " + msg.slice(0, 200), { level: "info", detail: msg.slice(0, 2000) });
-  try { if (window.Notification && Notification.permission === "granted") new Notification("SWARM OS: " + au.name, { body: msg.slice(0, 200) }) } catch { }
+  // Filled-in fields can hold what a model wrote, so only a message without them is shown as it is.
+  notifyUser("done", "SWARM OS: " + au.name, /\{\{/.test(written || "") ? "Open SWARM OS to read the notice." : msg.slice(0, 200));
 }
 /* Settings are saved whole, so only the newest runs keep their full inputs and outputs. */
 function autoTrimRuns(au) { (au.runs || []).slice(5).forEach((r) => (r.steps || []).forEach((x) => { if ((x.input || "").length > 400) { x.input = x.input.slice(0, 400); x.inCut = true } x.output = String(x.output || "").slice(0, 400) })) }

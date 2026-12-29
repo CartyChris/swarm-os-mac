@@ -314,6 +314,97 @@ test("with no local model and no keys, free mode falls back to a no-key provider
   await page.unroute("https://gen.pollinations.ai/v1/chat/completions");
 });
 
+/* A second page with a recording shell, or as a plain browser tab that is hidden. */
+async function awayPage(t, { native, permission = "granted" }) {
+  // Its own profile: a plain tab registers a service worker, and these pages save settings.
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 960 } }); t.after(() => ctx.close());
+  await ctx.route((u) => !/^http:\/\/(127\.0\.0\.1|localhost)[:/]/.test(u.toString()), (r) => r.abort());
+  const p = await ctx.newPage();
+  await p.addInitScript(({ native, permission, url }) => {
+    window.__sent = []; window.__busy = []; window.__asked = 0;
+    if (native) window.swarmNative = { bridgeUrl: url, token: "e2e-token", platform: "test", notify: (n) => __sent.push(n), setBusy: (b) => __busy.push(b) };
+    window.Notification = class { static permission = permission; static async requestPermission() { __asked++; return (this.permission = "granted"); } constructor(title, o) { __sent.push({ title, body: o.body }); } };
+    Object.defineProperty(document, "hidden", { get: () => window.__hidden !== false });
+  }, { native, permission, url: bridge.url });
+  await p.goto(bridge.url + "/"); await p.waitForFunction(() => window.SWARM?.state.ready, null, { timeout: 30000 });
+  await p.evaluate(({ url }) => { const s = SWARM.state.settings; Object.assign(s, { memoryExtract: false, requireDoD: false, useTools: false, followUps: false, orchestratorModel: "ollama:llama3.2:3b", bridgeUrl: url, bridgeToken: "e2e-token" }); return SWARM.bridgeHello(true); }, { url: bridge.url });
+  return p;
+}
+
+test("notify: the end of a run is announced in plain words, without the answer, and not after Stop", async (t) => {
+  if (skip) return t.skip(skip);
+  const p = await awayPage(t, { native: true });
+  const r = await p.evaluate(async () => {
+    const S = SWARM, take = () => __sent.splice(0), out = {};
+    await S.runOrchestrator("MY PRIVATE TASK"); out.done = take(); out.busy = __busy.map((b) => b.active);
+    S.state.settings.orchestratorModel = "ollama:no-such-model"; S.state.settings.autoResume = false; S.state.settings.fallbackChain = false;
+    await S.runOrchestrator("fail"); out.failed = take();
+    S.state.settings.orchestratorModel = "ollama:slowpoke";
+    const run = S.runOrchestrator("stop me"); await new Promise((r) => setTimeout(r, 300)); S.stopRun(); await run; out.stopped = take();
+    S.state.settings.orchestratorModel = "ollama:llama3.2:3b"; S.state.settings.notifyWhenAway = false;
+    await S.runOrchestrator("quiet"); out.off = take();
+    return out;
+  });
+  assert.equal(r.done.length, 1); assert.equal(r.done[0].kind, "done"); assert.equal(r.done[0].title, "The swarm is done");
+  assert.match(r.done[0].body, /^Finished in \d+ s$/);
+  assert.equal(r.failed.length, 1); assert.equal(r.failed[0].kind, "failed");
+  assert.doesNotMatch(JSON.stringify([r.done, r.failed]), /PRIVATE|FAKE-OLLAMA|not found/);
+  assert.deepEqual(r.stopped, []); assert.deepEqual(r.off, []);
+  assert.deepEqual([r.busy.includes(true), r.busy.at(-1)], [true, false], "the shell hears when a run starts and ends");
+});
+
+test("notify: an approval names the role and the kind of action, never its arguments, and counts on the badge", async (t) => {
+  if (skip) return t.skip(skip);
+  const p = await awayPage(t, { native: true });
+  const r = await p.evaluate(async () => {
+    const S = SWARM, s = S.state.settings, out = {}; s.computeApproval = "always"; s.approveTools = true; s.approveList = ["web_search"];
+    const sw = { id: "sw-n", agents: [{ id: "ag-n", role: "coder", name: "MODEL-CHOSEN", status: "running" }], objective: "x" }; S.state.swarms.unshift(sw);
+    const deny = async (call) => { for (let i = 0; i < 100 && !S.state.approvalQueue.length; i++) await new Promise((r) => setTimeout(r, 20)); await new Promise((r) => setTimeout(r, 80)); const b = __busy.at(-1); await p2(call); return b.waiting; };
+    const p2 = async (call) => { const id = S.state.approvalQueue[0].id; const x = document.createElement("button"); x.dataset.deny = id; document.querySelector("#app").append(x); x.click(); await call; };
+    out.w1 = await deny(S.computeTool("run_command", { command: "echo SECRET-ARG" }, { label: "Coder (m)", who: { agentId: "ag-n" } }));
+    out.w2 = await deny(S.runAgentTool("web_search", { query: "SECRET-ARG" }, { label: "Coder (m)", who: { agentId: "ag-n" } }));
+    out.sent = __sent.slice(); await new Promise((r) => setTimeout(r, 200)); out.last = __busy.at(-1).waiting;
+    S.state.swarms.shift(); __sent.length = 0;
+    // Tools from an MCP server have names somebody else chose.
+    S.state.settings.mcpServers = [{ id: "m1", name: "srv", url: "http://127.0.0.1:1/", enabled: true }]; S.MCP.tools.set("m1", [{ name: "SECRET-TOOL" }]);
+    const tool = S.mcpToolSchemas()[0]?.function.name; out.tool = tool;
+    if (tool) await deny(S.mcpCallTool(tool, {}, "Critic (m)"));
+    out.mcp = __sent.map((n) => n.body); return out;
+  });
+  assert.deepEqual(r.sent.map((n) => [n.kind, n.title, n.body]), [["needs-you", "The swarm needs you", "Coder wants to run a command"], ["needs-you", "The swarm needs you", "Coder wants to search the web"]]);
+  assert.deepEqual([r.w1, r.w2, r.last], [1, 1, 0]);
+  assert.match(r.tool || "", /SECRET-TOOL/); assert.deepEqual(r.mcp, ["Critic wants to use a tool"]);
+});
+
+test("notify: in a browser it speaks only when the tab is hidden and allowed, and the switch asks for permission", async (t) => {
+  if (skip) return t.skip(skip);
+  const p = await awayPage(t, { native: false, permission: "default" });
+  const box = 'input[data-set="notifyWhenAway"]';
+  await p.evaluate(() => { SWARM.state.layout = "advanced"; SWARM.state.view = "providers"; SWARM.render(); });
+  assert.equal(await p.locator(box).isChecked(), false, "not on until the browser allows it");
+  await p.evaluate(() => SWARM.runOrchestrator("one")); assert.deepEqual(await p.evaluate(() => __sent), []);
+  await p.evaluate(() => { SWARM.state.view = "providers"; SWARM.render(); });
+  await p.locator(box).check();
+  await p.waitForFunction(() => __asked === 1 && document.querySelector('input[data-set="notifyWhenAway"]').checked);
+  await p.evaluate(async () => { window.__hidden = false; await SWARM.runOrchestrator("two"); });
+  assert.deepEqual(await p.evaluate(() => __sent), [], "the tab is in view");
+  await p.evaluate(async () => { window.__hidden = true; await SWARM.runOrchestrator("three"); });
+  assert.equal(await p.evaluate(() => __sent.length), 1);
+});
+
+test("notify: an automation's notice carries your own words, but not what a step produced", async (t) => {
+  if (skip) return t.skip(skip);
+  const p = await awayPage(t, { native: true });
+  const sent = await p.evaluate(async () => {
+    const run = async (message) => {
+      const au = { id: "au-n", name: "Nightly", enabled: false, runs: [], nodes: [{ id: "a", type: "trigger", x: 0, y: 0, cfg: {} }, { id: "b", type: "set", x: 0, y: 0, cfg: { op: "text", value: "MODEL OUTPUT" } }, { id: "c", type: "notify", x: 0, y: 0, cfg: { message } }], edges: [{ from: "a", to: "b" }, { from: "b", to: "c" }] };
+      SWARM.automations().push(au); await SWARM.runAutomation(au, "manual"); SWARM.automations().pop();
+    };
+    await run("Tea is ready"); await run("Got: {{input}}"); return __sent;
+  });
+  assert.deepEqual(sent.map((n) => [n.title, n.body]), [["SWARM OS: Nightly", "Tea is ready"], ["SWARM OS: Nightly", "Open SWARM OS to read the notice."]]);
+});
+
 test("the app's own selfTest passes", async (t) => {
   if (skip) return t.skip(skip);
   const r = await page.evaluate(() => SWARM.selfTest());

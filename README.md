@@ -181,6 +181,9 @@ xattr -dr com.apple.quarantine "/Applications/SWARM OS.app"
 - **Terminal environment.** The app reads your login shell's environment, so it finds the `claude`, `codex`, `gemini`, `kimi` and `cn` CLIs and the API keys your terminal knows about.
 - **Your Continue setup.** Models and keys in `~/.continue/config.yaml` (with secrets in `~/.continue/.env`) become swarm agents.
 - **Menu switches.** **SWARM OS → Allow CLI Agents** and **Allow Sandboxes** are off by default, and each asks before turning on.
+- **It calls you back.** When a run ends or an agent waits for your approval while the window is in the background, you get a notification, and the Dock icon counts the approvals. Turn it off in **Settings > Providers > Run controls**.
+- **Quit, crashes and logs.** Quitting during a run asks first. If the window crashes or stops responding, you can reload it. **Help > Show Log File** shows starts, bridge restarts and crashes; it never holds prompts, keys or tokens.
+- **Check a download.** Each release lists its checksums in `SHA256SUMS.txt`: `shasum -a 256 -c SHA256SUMS.txt --ignore-missing`.
 
 To ship signed and notarized builds, add these repository secrets: `MAC_CERTS`, `MAC_CERTS_PASSWORD`, `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD` and `APPLE_TEAM_ID`.
 
