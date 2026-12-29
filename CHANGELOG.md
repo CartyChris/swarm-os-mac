@@ -33,6 +33,8 @@ Nothing yet.
 
 - The approval bar shows every waiting call in full instead of the first 120 characters of one. Allow all covers only the calls it showed, not ones that arrive later.
 - Clicking, typing and pressing keys in the agent browser now ask first, also when agents run in a sandbox. "Ask before agents act" therefore reads "On this computer and in browsers (default)". Choose "Never ask" to go back.
+- Free public services (Pollinations, OVHcloud, LLM7, AI Horde) are off until you turn them on or pick one of their models. Free mode asks before it uses them, and they no longer count as providers.
+- The criteria under a reply fold into one line when all of them are met.
 - When Jev is unsure about an action, you are always asked. Before, nobody was asked while tool approvals were off.
 - A model without a known price shows "cost unknown" instead of $0 and counts toward a limit at a high price: the dearest known one of that provider, or $5 in and $25 out per million tokens. A run on such a model can stop at its limit sooner than before.
 - Each call sets aside what it could cost until it ends, so a call that no longer fits beside the running ones is refused or moved to a free model.
@@ -68,9 +70,10 @@ Nothing yet.
 
 ### Security
 
+- Chat text goes only to services you chose: a failing provider no longer hands it to a public one, its own error is shown first, and with a local main model every job you did not change stays on this computer.
 - Imported files are rebuilt field by field, and every stored field is escaped on screen, so a file cannot run code or read keys.
 - Pages, search results, files, command output and answers of untrusted MCP servers reach the model marked as outside text, which cannot close its own marker.
-- Both bridges refuse a provider's redirect, and the page sends its pairing token only to the bridge, so neither the token nor a key sent through a bridge can follow a redirect to another host. A call the page makes to a provider directly still follows that provider's redirects.
+- Both bridges refuse a provider's redirect, and the page sends its pairing token only to the bridge, so neither the token nor a key sent through a bridge can follow a redirect to another host. A call the page makes to a provider directly refuses redirects too when it carries a key.
 - The agent browser refuses private addresses behind public names, in other spellings, in frames, in tabs a page opens and for a page's own requests. WebSockets are covered in a current Chrome. A remote browser is covered less; the Browser view says how.
 - The cloud bridge checks the address it really connects to, so a public name cannot lead it to a private one.
 - Stop, a timeout and quitting end a CLI agent or command together with everything it started (macOS and Linux).
