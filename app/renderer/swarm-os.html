@@ -464,7 +464,7 @@ body[data-layout=simple] .mobile-nav{display:none!important}
   border-bottom:1px solid var(--line);background:color-mix(in srgb,var(--bg) 84%,transparent);
   backdrop-filter:blur(var(--blur));position:sticky;top:0;z-index:20}
 .simple-model{min-width:0;max-width:230px;font-size:12px;padding:6px 9px}
-.simple>.simple-main{flex:1;min-height:0}
+.simple>.simple-main{flex:1;min-height:min(140px,24dvh)}      /* you can always read what the request below is about */
 .simple-main{overflow-y:auto;overflow-x:hidden;padding:26px var(--simple-gutter) 10px;display:grid;grid-template-columns:minmax(0,1fr);gap:18px;align-content:start;min-width:0}
 .simple-main>*{min-width:0;max-width:100%}
 .simple-hero{text-align:center;padding:8vh 0 4vh;display:grid;gap:14px;justify-items:center;min-width:0;max-width:100%}
@@ -498,7 +498,8 @@ body[data-layout=simple] .mobile-nav{display:none!important}
   border-radius:99px;background:var(--panel);font-size:12px;backdrop-filter:blur(var(--blur))}
 .simple .working-strip{margin:0 var(--simple-gutter)}.working-strip+.simple-wrap{margin-top:10px}
 /* Several long requests scroll in their own box, so the last Allow never ends up behind the composer. */
-.simple>.simple-wrap{max-height:50dvh;overflow-y:auto}
+.simple>.simple-wrap{flex:0 1 auto;min-height:0;max-height:50dvh;overflow-y:auto}
+.view-fit>.approvals{flex:none;max-height:34dvh;overflow-y:auto}.view-fit>.approvals~.chat-layout{min-height:480px}
 .strip-chips{display:flex;gap:4px}
 .strip-chip{width:21px;height:21px;border-radius:50%;display:grid;place-items:center;font-size:10px;
   border:1px solid var(--line);background:var(--panel3)}
@@ -514,8 +515,8 @@ body[data-layout=simple] .msg{max-width:100%}
 /* The window can be wide while the chat is narrow (an open artifact dock), so these follow the chat's own width. */
 @container simple (max-width:640px){.simple-model{max-width:140px}.simple-input{flex-wrap:wrap}.simple-input textarea{flex:1 1 100%}.simple-actions{width:100%;justify-content:flex-end}}
 @container simple (max-width:460px){.simple-bar .simple-name,.simple-bar .simple-none{display:none}.simple-model{max-width:110px}.simple-bar .row{flex-wrap:nowrap;min-width:0}.simple-bar .row>:not(select){flex:none}.simple-bar .row:last-child{flex:0 1 auto}}
-/* A classic scrollbar takes its width off one side; reserve it on both so messages and composer line up. */
-@media(min-width:701px){.simple-main{scrollbar-gutter:stable both-edges;padding-inline:calc(var(--simple-gutter) - var(--bar-w,0px))}}
+/* A classic scrollbar takes its width off one side; take it back from the padding there, so messages and composer line up. (Not both-edges: Chrome drops its left part when the area is laid out twice, as it is above a long list of approvals.) */
+@media(min-width:701px){.simple-main{scrollbar-gutter:stable;padding-right:calc(var(--simple-gutter) - var(--bar-w,0px))}}
 @media print{.side,.topbar,.composer,.mobile-nav,.toast,.simple-bar,.simple-composer{display:none!important}.shell{grid-template-columns:1fr}}
 
 /* ---- Live artifact dock. Lives outside #app so re-renders never reload it. */
@@ -7286,8 +7287,8 @@ async function pullSkillsFromBridge() {
 function renderApprovalBar() {
   const q = state.approvalQueue;
   if (!q.length) return "";
-  const top = $(".simple-wrap")?.scrollTop;
-  if (top) queueMicrotask(() => { const el = $(".simple-wrap"); if (el) el.scrollTop = top });
+  const box = ".simple-wrap,.view-fit>.approvals", top = $(box)?.scrollTop;
+  if (top) queueMicrotask(() => { const el = $(box); if (el) el.scrollTop = top });
   return `<div class="banner warn approvals">
     <span>${I.pause}</span>
     <div style="flex:1;min-width:0">
@@ -18583,7 +18584,7 @@ async function boot() {
   window.addEventListener("focus", versionCheck);
   window.addEventListener("resize", () => dockSchedule(true));
   // How wide this browser's scrollbars are (0 where they float over the page): the simple window lines up by it.
-  { const p = document.createElement("div"); p.style.cssText = "position:absolute;visibility:hidden;width:60px;height:60px;overflow-y:auto;scrollbar-gutter:stable both-edges"; document.body.appendChild(p); document.documentElement.style.setProperty("--bar-w", p.clientLeft + "px"); p.remove() }
+  { const p = document.createElement("div"); p.style.cssText = "position:absolute;visibility:hidden;width:60px;height:60px;overflow-y:auto;scrollbar-gutter:stable"; document.body.appendChild(p); document.documentElement.style.setProperty("--bar-w", p.offsetWidth - p.clientWidth + "px"); p.remove() }
   render();
 
   // Refresh the catalogue in the background; stale entries are the usual reason

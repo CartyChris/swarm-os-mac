@@ -1116,7 +1116,7 @@ function cutOff() {
   if (document.scrollingElement.scrollWidth > W + 1) out.push(`page ${document.scrollingElement.scrollWidth} wide in ${W}`);
   return out.slice(0, 6);
 }
-const DESK_SIZES = [[1024, 768], [1280, 720], [1366, 768], [1440, 900], [1536, 864], [1728, 1117], [1920, 1080], [2560, 1440], [3440, 1440]];
+const DESK_SIZES = [[1024, 768], [1280, 600], [1280, 720], [1366, 768], [1440, 900], [1536, 864], [1728, 1117], [1920, 1080], [2560, 1440], [3440, 1440]];
 
 test("simple window: nothing is cut off at the sides on laptops and large screens", async (t) => {
   if (skip) return t.skip(skip);
@@ -1141,7 +1141,7 @@ test("simple window: nothing is cut off at the sides on laptops and large screen
       // The bars reach both edges of the space they are given, and the chat column sits in the middle of it.
       const g = await page.evaluate(() => {
         const q = (x) => document.querySelector(x).getBoundingClientRect(), app = q("#app"), input = q(".simple-input"), msg = q('.simple .msg.assistant .bubble');
-        return { app: [app.left, app.right], bar: [q(".simple-bar").left, q(".simple-bar").right], comp: [q(".simple-composer").left, q(".simple-composer").right], off: Math.abs((input.left - app.left) - (app.right - input.right)), align: Math.abs(input.left - msg.left), chat: app.width };
+        return { app: [app.left, app.right], bar: [q(".simple-bar").left, q(".simple-bar").right], comp: [q(".simple-composer").left, q(".simple-composer").right], off: Math.abs((input.left - app.left) - (app.right - input.right)), align: Math.max(Math.abs(input.left - msg.left), Math.abs(input.right - q('#messages>.msg.assistant').right)), chat: app.width };
       });
       if (Math.abs(g.bar[0] - g.app[0]) > 1 || Math.abs(g.bar[1] - g.app[1]) > 1) bad.push(`${label} @${width}: top bar ${g.bar.map(Math.round)} stops short of ${g.app.map(Math.round)}`);
       if (Math.abs(g.comp[0] - g.app[0]) > 1 || Math.abs(g.comp[1] - g.app[1]) > 1) bad.push(`${label} @${width}: composer ${g.comp.map(Math.round)} stops short of ${g.app.map(Math.round)}`);
@@ -1154,13 +1154,36 @@ test("simple window: nothing is cut off at the sides on laptops and large screen
   };
   await look("chat");
   await page.screenshot({ path: path.join(outDir, "simple-wide.png") });
-  await page.evaluate(() => { SWARM.state.artifacts.unshift({ id: "cut_art", name: "cut.html", language: "html", content: "<!doctype html><p>hello</p>", created: new Date().toISOString(), version: 1, history: [] }); SWARM.LIVE.active = "cut_art"; SWARM.dockOpen(true) });
+  await page.evaluate(() => { SWARM.state.artifacts.unshift({ id: "cut_art", sessionId: SWARM.currentSession().id, source: "chat", name: "cut.html", language: "html", content: "<!doctype html><p>hello</p>", created: new Date().toISOString(), version: 1, history: [] }); SWARM.LIVE.active = "cut_art"; SWARM.dockOpen(true) });
   await page.waitForSelector("#artifactDock:not([hidden])", { timeout: 5000 });
   assert.equal(await page.evaluate(() => document.body.classList.contains("dock-open")), true, "the dock is really open for this part");
   await look("dock open");
   // A dock dragged wide on a big monitor must still leave room for the chat on a laptop.
   await page.evaluate(() => document.documentElement.style.setProperty("--dock-w", "2000px"));
   await look("dock dragged to 2000px");
+  // Three long requests and a draft still leave room to read, and every answer can be reached: alone, and beside that dock.
+  const room = async (label, sizes) => {
+    for (const [width, height] of sizes) {
+      await page.setViewportSize({ width, height });
+      const r = await page.evaluate(async () => {
+        const two = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))); SWARM.render(); await two();
+        const ta = document.querySelector("#chatInput"); ta.value = "one\ntwo\nthree"; ta.dispatchEvent(new Event("input", { bubbles: true })); await two();
+        const bad = [...document.querySelectorAll(".approvals [data-approve],.approvals [data-deny]")].filter((b) => { b.scrollIntoView({ block: "nearest" }); const r = b.getBoundingClientRect(); return !b.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)); }).length;
+        return { h: Math.round(document.querySelector("#messages").getBoundingClientRect().height), ta: ta.clientHeight, n: document.querySelectorAll(".approvals .approval").length, bad };
+      });
+      if (r.h < 140) bad.push(`${label} @${width}x${height}: only ${r.h}px of messages above the approvals`);
+      if (r.n !== 3 || r.bad) bad.push(`${label} @${width}x${height}: ${r.bad} answers of ${r.n} requests cannot be reached`);
+      if (r.ta < 60) bad.push(`${label} @${width}x${height}: a three-line draft shows ${r.ta}px`);
+    }
+  };
+  const lows = [[1024, 768], [1280, 720], [1280, 600]];
+  await page.evaluate(() => {
+    const at = new Date().toISOString(); window.__cut = SWARM.state.approvalQueue; SWARM.state.approvalQueue = [1, 2, 3].map((i) => ({ id: "cut_l" + i, tool: "run_command", args: { command: Array.from({ length: 30 }, (_, k) => "echo line " + k).join("\n") }, agent: "Coder", at, resolve() {} }));
+  });
+  await room("approvals beside the dock", lows);
+  await page.evaluate(() => document.querySelector('#artifactDock [data-dock="close"]').click()); await room("approvals", [...lows, [390, 700]]);
+  await page.evaluate(() => { SWARM.state.layout = "advanced"; SWARM.state.view = "orchestrator"; }); await room("approvals, full console", lows);
+  await page.evaluate(() => { SWARM.state.layout = "simple"; SWARM.state.draft = ""; SWARM.state.approvalQueue = __cut; SWARM.render(); document.querySelector("#chatInput").value = ""; });
   await page.evaluate((b) => {
     SWARM.LIVE.open = b.dock; SWARM.dockOpen(false); if (!b.dock) document.querySelector('#artifactDock [data-dock="close"]').click();
     document.documentElement.style.removeProperty("--dock-w");
