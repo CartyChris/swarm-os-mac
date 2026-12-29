@@ -20942,7 +20942,7 @@ async function setupSave(pid, key, r) {
   if (id) for (const k of FREE_SLOTS) if (!setupSlotOk(s[k])) s[k] = makeRef(pid, id);
   loadModels(true, pid);
   await logEvent("api", p.label + " key saved in setup", { level: "info" });
-  await setupDoneWith(r.kind === "ok" ? p.label + ": " + r.text.replace(/^T/, "t") : p.label + " is saved, but the key is not proven yet. Send a message to find out.");
+  await setupDoneWith(r.kind === "ok" ? p.label + ": " + r.text : p.label + " is saved, but the key is not proven yet. Send a message to find out.");
 }
 document.addEventListener("submit", e => { if (e.target.matches?.("[data-setup-form]")) { e.preventDefault(); setupCheck() } });
 
