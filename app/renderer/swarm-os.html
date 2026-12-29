@@ -4902,12 +4902,11 @@ function buildAnthropicBody(pid, model, messages, opt) {
 /* --------------------------------------------------------------- streaming */
 async function readSSE(res, onEvent, signal) {
   const reader = res.body.getReader(), dec = new TextDecoder();
-  let buf = "", evName = "";
-  while (true) {
+  let buf = "", evName = "", done = false, value;
+  while (!done) {
     if (signal?.aborted) { try { await reader.cancel() } catch {} break }
-    const { done, value } = await reader.read();
-    if (done) break;
-    buf += dec.decode(value, { stream: true });
+    ({ done, value } = await reader.read());
+    buf += done ? dec.decode() + "\n" : dec.decode(value, { stream: true });   // the last event may come without a newline
     const lines = buf.split("\n"); buf = lines.pop();
     for (let line of lines) {
       line = line.replace(/\r$/, "");
@@ -4918,14 +4917,37 @@ async function readSSE(res, onEvent, signal) {
       const data = line.slice(5).trim();
       if (!data || data === "[DONE]") continue;
       let j; try { j = JSON.parse(data) } catch { continue }
-      onEvent(j, evName);
+      try { onEvent(j, evName) } catch (e) { reader.cancel().catch(() => {}); throw e }
     }
   }
 }
+/* The provider reported an error after it had begun to answer. Carries what was written, and a status so retry and hand-over treat it like any other failure. */
+function streamError(err, partial) {
+  const said = Number(err?.code) || Number(err?.status);
+  const status = said >= 400 && said < 600 ? said : { overloaded_error: 529, rate_limit_error: 429, api_error: 500, authentication_error: 401, permission_error: 403, billing_error: 402, not_found_error: 404, invalid_request_error: 400 }[err?.type] || 0;
+  const e = new Error((status ? status + ": " : "") + String(typeof err === "string" ? err : err?.message || err?.type || "unknown error").slice(0, 400));
+  return Object.assign(e, { status, partial, final: status >= 400 && status < 500 && ![408, 409, 425, 429].includes(status) });
+}
+/* Which call a streamed piece belongs to. Some providers send no index, or index 0 for every parallel call; there the id tells them apart. */
+function toolSlot(acc, at, tc) {
+  const i = tc.index ?? "none", last = at.get(i), cur = acc.get(last), id = tc.id && [...acc].find(([, c]) => c.id === tc.id);
+  let key = id ? id[0] : last;
+  if (!id && cur && tc.function?.name) {
+    let whole = false; try { JSON.parse(cur.function.arguments); whole = true } catch {}
+    if (tc.id ? cur.id : i === "none" && whole) key = undefined;     // a new name under another id, or after a finished call, is a new call
+  }
+  if (key === undefined) {
+    key = Number.isInteger(i) && !acc.has(i) ? i : Math.max(-1, ...acc.keys()) + 1;
+    acc.set(key, { id: "", type: "function", function: { name: "", arguments: "" } });
+  }
+  at.set(i, key);
+  return acc.get(key);
+}
 async function consumeOpenAIStream(res, onDelta, signal, onTool) {
   let content = "", reasoning = "", usage = null, model = "", finish = null;
-  const acc = new Map();
-  await readSSE(res, j => {
+  const acc = new Map(), at = new Map();
+  await readSSE(res, (j, ev) => {
+    if (j.error || ev === "error") throw streamError(j.error || j, { content, reasoning, toolCalls: finishToolCalls(acc) });
     if (j.model) model = j.model;
     if (j.usage) usage = j.usage;
     const ch = j.choices && j.choices[0]; if (!ch) return;
@@ -4935,12 +4957,10 @@ async function consumeOpenAIStream(res, onDelta, signal, onTool) {
     const rd = d.reasoning || d.reasoning_content;
     if (rd) { reasoning += rd; onDelta && onDelta(rd, reasoning, "reasoning") }
     if (Array.isArray(d.tool_calls)) for (const tc of d.tool_calls) {
-      const i = tc.index ?? 0;
-      const cur = acc.get(i) || { id: "", type: "function", function: { name: "", arguments: "" } };
-      if (tc.id) cur.id = tc.id;
+      const cur = toolSlot(acc, at, tc);
+      if (tc.id && !cur.id) cur.id = tc.id;
       if (tc.function?.name) cur.function.name = tc.function.name;
       if (tc.function?.arguments) cur.function.arguments += tc.function.arguments;
-      acc.set(i, cur);
     }
     if (onTool && Array.isArray(d.tool_calls) && d.tool_calls.length) onTool(Array.from(acc.values()));
   }, signal);
@@ -4952,6 +4972,7 @@ async function consumeAnthropicStream(res, onDelta, signal, onTool) {
   const acc = new Map();
   await readSSE(res, (j, ev) => {
     const type = j.type || ev;
+    if (type === "error") throw streamError(j.error || j, { content, reasoning, toolCalls: finishToolCalls(acc) });
     if (type === "message_start") {
       model = j.message?.model || model;
       inTok = j.message?.usage?.input_tokens || 0;
@@ -4985,7 +5006,7 @@ function parseOpenAIResponse(data, fallbackModel) {
     content: typeof msg.content === "string" ? msg.content
            : Array.isArray(msg.content) ? msg.content.map(p => p.text || "").join("") : "",
     reasoning: msg.reasoning || msg.reasoning_content || "",
-    toolCalls: (msg.tool_calls || []).map(t => ({ ...t, function: { ...t.function, arguments: t.function?.arguments || "{}" } })),
+    toolCalls: (msg.tool_calls || []).map(t => ({ type: "function", ...t, id: t.id || uid("call"), function: { ...t.function, arguments: t.function?.arguments || "{}" } })),
     usage: data.usage || null, model: data.model || fallbackModel,
     finish: data.choices?.[0]?.finish_reason || null, raw: data
   };
@@ -5221,6 +5242,7 @@ async function callOne(pid, model, messages, opt) {
       if (e instanceof TypeError && !needsBridge(pid)) {
         lastErr = new Error(p.label + " could not be reached from the browser. If this keeps happening it is probably CORS — route it through the bridge.");
       } else lastErr = e;
+      if (e.partial) e.message = p.label + " broke off its answer. " + e.message;
       if (attempt < 2 && !lastErr.final) { await sleep(800 * Math.pow(2, attempt)); continue }
       endSpan(span, { ok: false, error: String(lastErr.message || lastErr) });
       throw lastErr;
