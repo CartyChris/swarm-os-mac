@@ -1021,6 +1021,17 @@ input:focus-visible,select:focus-visible,textarea:focus-visible{outline:none}
 .shell-cmdk-foot{flex:none;display:flex;gap:16px;align-items:center;padding:9px 16px;border-top:1px solid var(--line);font-size:11.5px;color:var(--muted)}
 .shell-cmdk-foot>span{display:inline-flex;align-items:center;gap:6px}
 .shell-cmdk-more{margin-left:auto}
+.cmdk.search .cmdk-box{height:min(620px,74vh)}
+.search-chips{display:flex;flex-wrap:wrap;gap:6px;padding:10px 14px;border-bottom:1px solid var(--line);flex:none}
+.search-chips[hidden]{display:none}
+.search-chips .chip b{font-weight:500;opacity:.75;margin-left:3px}
+.search-hit{align-items:flex-start;padding:9px 10px;content-visibility:auto;contain-intrinsic-size:auto 66px}
+.search-hit .shell-cmdk-ico{padding-top:1px}
+.search-hit .shell-cmdk-note{padding-top:2px}
+.search-body{flex:1;min-width:0;display:grid;gap:2px}
+.search-snip{font-size:12.5px;line-height:1.45;color:var(--muted);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
+.search-snip mark{background:color-mix(in srgb,var(--accent) 24%,transparent);color:var(--text);border-radius:3px;padding:0 1px}
+.search-foot{padding:10px 12px;font-size:12px;color:var(--muted);text-align:center}
 .shell-keys{display:inline-flex;gap:4px;flex:none}
 .shell-keys kbd,.shell-sheet kbd{display:inline-grid;place-items:center;min-width:21px;height:21px;padding:0 6px;border-radius:6px;font:600 11px/1 var(--font);color:var(--soft);background:var(--panel3);border:1px solid var(--line2);border-bottom-width:2px}
 
@@ -1138,7 +1149,9 @@ html[data-glass] .board-col{box-shadow:0 1px 2px rgba(0,0,0,.08)}
 <div class="cmdk" id="cmdk" role="dialog" aria-label="Command palette">
   <div class="cmdk-box">
     <input id="cmdkInput" placeholder="Run a command…  (models, views, swarm actions)" autocomplete="off" spellcheck="false">
+    <div class="search-chips" id="searchChips" role="group" aria-label="Kind of result" hidden></div>
     <div class="cmdk-list" id="cmdkList"></div>
+    <div class="sr-only" id="cmdkSaid" role="status" aria-live="polite"></div>
   </div>
 </div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
@@ -4107,7 +4120,7 @@ function tabsSaved(store, obj) {
   if (store === "kv" && obj.id === "settings") settingsBase(obj.value);
   if (STORE_STATE[store] || (store === "kv" && ["settings", "keys", "searchKeys"].includes(obj.id))) tabsSay({ store, id: obj.id, updated: obj.updated });
 }
-function tabsSay(m) { try { TABS.bc?.postMessage(m) } catch { /* closed */ } }
+function tabsSay(m) { searchNote(m); try { TABS.bc?.postMessage(m) } catch { /* closed */ } }
 function tabsOpen() {
   if (typeof BroadcastChannel !== "function" || DB.fallback) return;
   TABS.bc = new BroadcastChannel("swarm-os-data");
@@ -4123,7 +4136,7 @@ function tabsEditing(store, id) {
 }
 async function tabsApply() {
   const heard = [...TABS.heard.values()]; TABS.heard.clear();
-  if (heard.some(m => m.all)) { if (!RUN.active) { const temp = state.sessions.filter(s => s.temporary); await loadStores(); state.sessions.unshift(...temp); mergeSettings(await getKV("settings")); scheduleRender(0) } return }
+  if (heard.some(m => m.all)) { if (!RUN.active) { const temp = state.sessions.filter(s => s.temporary); await loadStores(); state.sessions.unshift(...temp); mergeSettings(await getKV("settings")); searchNote({ all: true }); scheduleRender(0) } return }
   for (const m of heard) {
     if (m.store === "kv") {
       const v = await getKV(m.id); if (!v) continue;
@@ -4140,6 +4153,7 @@ async function tabsApply() {
     else replaceIn(mine, now);
     if (m.store === "sessions") { if (mine) mine.updated = now.updated; TABS.base.set(m.id, sessionBase(now)) }
   }
+  heard.forEach(searchNote);
   if (!tabsEditing("artifacts", state.selectedArtifact)) scheduleRender(0);         // drawing again would throw the unsaved edit away
 }
 
@@ -6614,6 +6628,7 @@ function newSwarm(objective, sessionId) {
     agents: [], toolLog: [], hops: 0, blackboard: [],
     metrics: { calls: 0, agents: 0, tokens: 0, cost: 0, accepted: 0, rejected: 0, failed: 0 }
   };
+  if (state.sessions.find(s => s.id === sessionId)?.temporary) sw.temporary = true;      // search leaves it out, also after the chat is gone
   state.swarms.unshift(sw); state.currentSwarmId = sw.id;
   return sw;
 }
@@ -12438,6 +12453,7 @@ async function addArtifact({ name, language, content, description, source = "cha
     content: String(content || ""), created: ts(), source, sessionId, messageId, swarmId, agentId, pipelineId,
     version: 1, history: []
   };
+  if (state.sessions.find(s => s.id === sessionId)?.temporary || state.swarms.find(s => s.id === swarmId)?.temporary) a.temporary = true;      // search leaves it out
   const prior = state.artifacts.find(x => x.name === nm);
   if (prior) { a.version = prior.version + 1; a.history = [...(prior.history || []), { version: prior.version, content: prior.content, at: prior.created }].slice(-8) }
   state.artifacts.unshift(a);
@@ -13575,7 +13591,8 @@ function renderChatsDrawer() {
       <button class="btn small primary" data-action="new-session" style="flex:1">${I.plus} New chat</button>
       <button class="btn small" data-action="new-temp-session" title="Not saved; gone when you leave it">${I.timer} Temporary</button>
     </div>
-    <div style="padding:0 12px 10px"><input id="chatSearch" placeholder="Search chats and messages…" value="${esc(state.chatQuery || "")}" autocomplete="off"></div>
+    <div style="padding:0 12px 10px"><input id="chatSearch" placeholder="Search chats and messages…" value="${esc(state.chatQuery || "")}" autocomplete="off">
+      <button class="btn small" data-action="search-all" style="width:100%;margin-top:8px" title="Chats, artifacts, memories, files, runs and more (${MOD}Shift+F)">${I.search} Search everything</button></div>
     <div class="chats-list">
       ${groups.length ? groups.map(([name, list]) => name === "Archived"
         ? `<details class="chat-group"><summary>${name} (${list.length})</summary>${list.map(row).join("")}</details>`
@@ -16389,37 +16406,351 @@ function cmdkCommands() {
   OPS.slice(0, 59).forEach(o => c.push({ label: "Ops lane: " + o.title, key: "ops", run: () => { state.view = "ops"; state.opsQuery = o.title; render() } }));
   return c;
 }
-function openCmdk() {
+function openCmdk(search = false, text = "") {
   const ui = shellUi(), i = $("#cmdkInput");
   shellKeysClose();
-  ui.back = document.activeElement?.id || "";
+  if (!state.cmdkOpen) ui.back = document.activeElement?.id || "";
   state.cmdkOpen = true; state.cmdkSel = 0;
+  SEARCH.mode = search; SEARCH.kind = "all"; SEARCH.enter = false;
   ui.commands = shellCommands();
   shellPaletteFrame();
   $("#cmdk").classList.add("show");
-  i.value = ""; i.focus();
-  renderCmdk("");
+  i.value = text; i.focus();
+  searchSync();
+  renderCmdk(text);
 }
 function closeCmdk() {
   state.cmdkOpen = false; $("#cmdk").classList.remove("show");
+  searchStop();
   const ui = shellUi(), el = ui.back && document.getElementById(ui.back);
   ui.commands = null; ui.back = "";
   if (el) el.focus(); else $("#cmdkInput")?.blur();
 }
 function cmdkMatches(q) { return shellRank(q, shellUi().commands || shellCommands()) }
-function renderCmdk(q) {
-  const m = cmdkMatches(q);
+/* Commands first, then what the search found. Chats, swarms and artifacts found by a loose title match alone come last. */
+function cmdkRows(q) {
+  if (SEARCH.mode) return searchRows();
+  const all = cmdkMatches(q); if (!q.trim()) return all;
+  const found = SEARCH.res?.text === q, own = c => /^[swa]:/.test(c.id), have = new Set(found ? SEARCH.res.hits.map(h => h.doc.key.replace("chat:", "s:").replace("run:", "w:").replace("artifact:", "a:")) : []);
+  return [...all.filter(c => !own(c)), ...(found ? [...searchRows(), ...all.filter(c => own(c) && !have.has(c.id))] : [])];
+}
+function renderCmdk(q, keep) {
+  searchAsk(q);
+  if (SEARCH.mode && SEARCH.res && SEARCH.res.text !== q) return;    // the list stays as it is until the new one is ready
+  const m = cmdkRows(q);
   state._cmdkMatches = m;
+  if (keep) { const at = m.findIndex(c => c.id === keep); if (at >= 0) state.cmdkSel = at }
   state.cmdkSel = Math.max(0, Math.min(m.length - 1, state.cmdkSel));
   let group = "";
   const list = $("#cmdkList");
   list.innerHTML = m.length
-    ? m.map((c, i) => `${c.group !== group ? `<div class="shell-cmdk-group" role="presentation">${esc(group = c.group)}</div>` : ""}<button class="cmdk-item ${i === state.cmdkSel ? "sel" : ""}" id="cmdk-opt-${i}" role="option" tabindex="-1" aria-selected="${i === state.cmdkSel}" data-cmdk="${i}"><span class="shell-cmdk-ico">${I[c.icon] || I.arrowRight}</span><span class="shell-cmdk-label">${shellMark(c.label, c.hits)}</span>${c.note ? `<span class="shell-cmdk-note">${esc(c.note)}</span>` : ""}${c.keys ? shellKbd(c.keys) : ""}</button>`).join("")
-    : shellEmpty("search", "Nothing matches", "Try a view, a theme, or part of a session title.");
+    ? m.map((c, i) => `${c.group !== group ? `<div class="shell-cmdk-group" role="presentation">${esc(group = c.group)}</div>` : ""}<button class="cmdk-item ${c.hit ? "search-hit" : ""} ${i === state.cmdkSel ? "sel" : ""}" id="cmdk-opt-${i}" role="option" tabindex="-1" aria-selected="${i === state.cmdkSel}" data-cmdk="${i}">${c.hit ? searchHitHtml(c.hit) : `<span class="shell-cmdk-ico">${I[c.icon] || I.arrowRight}</span><span class="shell-cmdk-label">${shellMark(c.label, c.hits)}</span>${c.note ? `<span class="shell-cmdk-note">${esc(c.note)}</span>` : ""}${c.keys ? shellKbd(c.keys) : ""}`}</button>`).join("") + searchMore()
+    : searchEmpty(q);
+  searchChips();
   const input = $("#cmdkInput");
   if (m.length) input.setAttribute("aria-activedescendant", "cmdk-opt-" + state.cmdkSel); else input.removeAttribute("aria-activedescendant");
   if (state.cmdkSel === 0) list.scrollTop = 0;
   else list.querySelector(".cmdk-item.sel")?.scrollIntoView({ block: "nearest" });
+}
+
+/* ---- search: words, ranking and snippets ---- */
+/* Text and query are compared in one plain form: lower case, no accents, every kind of space as a space. */
+function searchFold(s) {
+  if (!/[^\x00-\x7f]/.test(s)) return s.toLowerCase().replace(/[\t\n\r]/g, " ");
+  return s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/ς/g, "σ").replace(/\s/g, " ");
+}
+/* Letters and digits make words. Scripts written without spaces have no word edges to respect. */
+const SEARCH_LETTER = /(?![\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}\p{sc=Hangul}\p{sc=Thai}\p{sc=Lao}\p{sc=Khmer}\p{sc=Myanmar}])[\p{L}\p{N}]/u;
+function searchLetter(ch) { const c = ch.charCodeAt(0); return c < 128 ? c > 96 && c < 123 || c > 47 && c < 58 : SEARCH_LETTER.test(ch) }
+/* "quoted words" are one exact unit; of the others only the last may be the start of a longer word. Null when there is nothing to look for. */
+function searchParse(text) {
+  const unit = (t, whole) => ({ t, whole, a: searchLetter(t[0]), b: searchLetter(t[t.length - 1]) }), units = [];
+  let quoted = false;
+  for (const m of searchFold(String(text || "").slice(0, 300)).matchAll(/["\u201c\u201d]([^"\u201c\u201d]*)(["\u201c\u201d]|$)|[^\s"\u201c\u201d]+/g)) {
+    const t = m[1] == null ? m[0] : m[1].replace(/ +/g, " ").trim();
+    if (m[1] != null) quoted = true;
+    if (t) units.push({ ...unit(t, m[1] == null || !!m[2]), q: m[1] != null });
+  }
+  if (!units.length) return null;
+  const last = units[units.length - 1]; if (!last.q) last.whole = false;
+  return { phrase: units.length === 1 ? last : quoted ? null : unit(units.map(u => u.t).join(" "), false), units: units.slice(0, 12) };
+}
+/* Where a word or phrase starts in folded text, or -1. */
+function searchFind(s, u, from = 0) {
+  for (let i = s.indexOf(u.t, from); i >= 0; i = s.indexOf(u.t, i + 1)) {
+    const end = i + u.t.length;
+    if (!(u.a && i && searchLetter(s[i - 1])) && !(u.whole && u.b && end < s.length && searchLetter(s[end]))) return i;
+  }
+  return -1;
+}
+/* Long texts are kept in parts, so no single step takes long. They overlap, so a phrase across a cut is still found. */
+const SEARCH_PART = 16000;
+function searchPart(ref, text, at) { const raw = text.slice(at, at + SEARCH_PART + 300); return { ref, at, raw, t: searchFold(raw) } }
+function searchParts(ref, text) { const out = []; for (let at = 0; at < text.length; at += SEARCH_PART) out.push(searchPart(ref, text, at)); return out }
+/* 5 phrase in the title, 4 phrase in a text, 3 all words in the title, 2 all in one text, 1 all in the record. Null when a word is missing.
+   Pauses now and then, so the caller can let the page breathe. `part` is the text to show and to open, or -1. */
+function* searchScore(doc, q) {
+  const n = q.units.length, full = (1 << n) - 1, bits = s => { let b = 0; for (let i = 0; i < n; i++) if (searchFind(s, q.units[i]) >= 0) b |= 1 << i; return b };
+  const title = bits(doc.t), size = b => { let k = 0; for (; b; b &= b - 1) k++; return k };
+  let any = title, best = 0, part = -1;
+  for (let i = 0; i < doc.parts.length; i++) {
+    const s = doc.parts[i].t, b = bits(s); any |= b;
+    const v = b !== full ? size(b) : q.phrase && (n === 1 || searchFind(s, q.phrase) >= 0) ? 99 : 50;
+    if (b && v > best) { best = v; part = i }
+    if (best === 99) break;
+    if (i % 8 === 7) yield;
+  }
+  if (any !== full) return null;
+  const exact = title === full && q.phrase && (n === 1 || searchFind(doc.t, q.phrase) >= 0);
+  if (title === full && best < 50) part = -1;
+  return { tier: exact ? 5 : best === 99 ? 4 : title === full ? 3 : best === 50 ? 2 : 1, part };
+}
+/* Folded text with the way back: from[i] and to[i] are the ends, in the original, of the character that gave folded character i. */
+function searchMap(raw) {
+  if (!/[^\x00-\x7f]/.test(raw)) return { s: searchFold(raw), from: i => i, to: i => i + 1 };
+  let s = "", at = 0; const from = [], to = [];
+  for (const ch of raw) {
+    const f = searchFold(ch), end = at + ch.length;
+    if (!f && to.length) to[to.length - 1] = end;                  // a loose accent belongs to the letter before it
+    for (let i = 0; i < f.length; i++) { from.push(at); to.push(end) }
+    s += f; at = end;
+  }
+  return { s, from: i => from[i], to: i => to[i] };
+}
+/* The matched stretches of the original text, in order and never overlapping: the phrase if it is there, or else the single words. */
+function searchSpans(raw, q, units = null) {
+  const { s, from, to } = searchMap(raw), out = [];
+  const take = u => { for (let i = searchFind(s, u), k = 0; i >= 0 && k < 20; i = searchFind(s, u, i + u.t.length), k++) out.push([from(i), to(i + u.t.length - 1)]) };
+  if (units) units.forEach(take); else { if (q.phrase) take(q.phrase); if (!out.length) q.units.forEach(take) }
+  const spans = [];
+  for (const [a, b] of out.sort((x, y) => x[0] - y[0])) { const l = spans[spans.length - 1]; if (l && a < l[1]) l[1] = Math.max(l[1], b); else spans.push([a, b]) }
+  return spans;
+}
+/* HTML from stored text. Every piece of the text goes through esc() on its own; the only tags are the <mark> pairs put between the pieces. */
+function searchPaint(raw, spans, start = 0, end = raw.length) {
+  const piece = (a, b) => esc(raw.slice(a, b).replace(/\s+/g, " "));
+  let html = "", at = start;
+  for (const [a, b] of spans) if (a >= at && b <= end) { html += piece(at, a) + "<mark>" + piece(a, b) + "</mark>"; at = b }
+  return html + piece(at, end);
+}
+function searchMark(raw, q) { return searchPaint(raw, searchSpans(raw, q)) }
+function searchSnippet(raw, q, before = 40, size = 190) {
+  const spans = searchSpans(raw, q), low = i => { const c = raw.charCodeAt(i); return c > 0xdbff && c < 0xe000 };
+  // The window that shows the most of them.
+  let first = 0, most = 0; spans.forEach(([a], i) => { let k = 0; for (let j = i; j < spans.length && spans[j][1] < a + size - before; j++) k++; if (k > most) { most = k; first = i } });
+  let start = Math.max(0, (spans[first]?.[0] || 0) - before), end = Math.min(raw.length, Math.max(start + size, spans[first]?.[1] || 0));
+  if (start) { const sp = raw.slice(start, start + before).search(/\s\S/); if (sp >= 0) start += sp + 1; else if (low(start)) start++ }
+  if (end < raw.length && low(end)) end++;
+  return (start ? "…" : "") + searchPaint(raw, spans, start, end) + (end < raw.length ? "…" : "");
+}
+/* The matched words as they are written in the text, best one first: what find-in-chat and the jump to a line look for.
+   A phrase may be split by bold text on the page, so its longest words come after it. */
+function searchNeedles(raw, q) {
+  const words = q.units.flatMap(u => u.t.includes(" ") ? [u, ...u.t.split(" ").map(t => ({ t, whole: false, a: searchLetter(t[0]) }))] : u);
+  const one = u => { const s = searchSpans(raw, q, [u])[0]; return s && raw.slice(...s) };
+  return [...new Set([q.phrase && one(q.phrase), ...words.map(one).sort((a, b) => (b || "").length - (a || "").length)].filter(Boolean))];
+}
+/* ---- search: the index ---- */
+/* Kept in memory only and built when the box is first opened, a few milliseconds at a time. Later saves mark what to read again. */
+const SEARCH = { docs: new Map(), dirty: new Set(), job: null, again: false, timer: 0, mode: false, kind: "all", text: "", run: 0, res: null, enter: false, sayT: 0 };
+const SEARCH_CHIPS = [["all", "All"], ["chat", "Chats"], ["artifact", "Artifacts"], ["memory", "Memories"], ["file", "Files"], ["run", "Runs"], ["more", "More"]];
+const SEARCH_KINDS = { chat: ["Chat", "messageSquare", "chat"], artifact: ["Artifact", "file", "artifact"], memory: ["Memory", "brain", "memory"], file: ["File", "fileText", "file"], run: ["Run", "network", "run"], lane: ["Ops lane run", "layers", "run"], auto: ["Automation", "workflow", "more"], skill: ["Skill", "sparkles", "more"], prompt: ["Prompt", "library", "more"] };
+const searchBreath = () => new Promise(r => setTimeout(r));
+/* What may be found. A temporary chat, and the runs and artifacts it made, stay out. */
+function searchRecords() {
+  const chats = new Set(state.sessions.filter(s => s.temporary).map(s => s.id)), runs = new Set(state.swarms.filter(s => s.temporary || chats.has(s.sessionId)).map(s => s.id));
+  const kept = x => !x.temporary && !chats.has(x.sessionId) && !runs.has(x.swarmId);
+  return [["chat", state.sessions.filter(s => !s.temporary)], ["artifact", state.artifacts.filter(kept)], ["memory", state.memories], ["file", state.files], ["run", state.swarms.filter(s => !runs.has(s.id))],
+    ["lane", state.runs.filter(kept)], ["auto", automations()], ["skill", state.skills || []], ["prompt", promptLib()]].flatMap(([kind, list]) => list.map(rec => ({ kind, rec, key: kind + ":" + rec.id })));
+}
+/* A phrase may be partly bold or code in a message; the marks for that are not part of what was said. */
+function searchPlain(text) { return String(text ?? "").replace(/\*\*(?=\S)([^*\n]+)\*\*|(?<!`)`([^`\n]+)`(?!`)/g, (_, b, c) => b ?? c) }
+/* Title, date and texts of a record. A text's name says where to go when it matches. */
+function searchTexts(kind, r) {
+  if (kind === "chat") return [r.title || "Untitled", r.updated || r.created, (r.messages || []).filter(m => !m.streaming).map(m => [m.id, searchPlain(m.role === "user" ? chatSplit(m.content).text : msgView(m).content)])];
+  if (kind === "artifact") return [r.name, r.created, [["about", r.description], ["content", r.content]]];
+  if (kind === "memory") return ["", r.updated || r.created, [["text", r.text]]];
+  if (kind === "file") return [r.path || r.name, r.imported, [["text", r.text]]];
+  if (kind === "run") return [r.objective, r.finished || r.created, [...(r.blackboard || []).map(b => ["finding", b.finding]), ["answer", r.finalText]]];
+  if (kind === "lane") return [r.title, r.finished || r.created, [["input", r.input], ["output", r.output]]];
+  if (kind === "auto") return [r.name, r.runs?.[0]?.at, (r.nodes || []).map(n => [n.id, Object.values(n.cfg || {}).filter(v => typeof v === "string").join("\n")])];
+  if (kind === "skill") return [r.name, r.created, [["about", r.description], ["body", r.body]]];
+  return ["/" + r.command + " " + r.title, null, [["content", r.content]]];
+}
+const searchStamp = r => [r.updated, r.created, r.version, r.status, r.title, r.messages?.length].join("|");
+function searchNote(m) {
+  if (!SEARCH.docs.size && !SEARCH.job) return;                    // nothing is built yet
+  const kind = { sessions: "chat", artifacts: "artifact", memories: "memory", files: "file", swarms: "run", runs: "lane", skills: "skill" }[m.store];
+  if (m.id) SEARCH.dirty.add(kind ? kind + ":" + m.id : m.id);     // "settings" stands for the automations and prompts kept in them
+  if (state.cmdkOpen) { clearTimeout(SEARCH.timer); SEARCH.timer = setTimeout(() => state.cmdkOpen && searchSync(), 200) }
+}
+function searchSync() {
+  SEARCH.again = true;
+  return SEARCH.job ||= (async () => {
+    await searchBreath();                                          // the box is drawn first
+    let t = performance.now(), shown = t;
+    const breathe = async () => { if (performance.now() - t > 8) { await searchBreath(); t = performance.now() } };
+    try {
+      while (SEARCH.again) {
+        SEARCH.again = false;
+        const seen = new Set(), dirty = SEARCH.dirty, set = dirty.has("settings"); SEARCH.dirty = new Set();
+        const todo = searchRecords().filter(x => {
+          seen.add(x.key); const d = SEARCH.docs.get(x.key);
+          return !d || d.rec !== x.rec || d.stamp !== searchStamp(x.rec) || dirty.has(x.key) || set && (x.kind === "auto" || x.kind === "prompt");
+        });
+        for (const k of SEARCH.docs.keys()) if (!seen.has(k)) SEARCH.docs.delete(k);
+        for (const { kind, rec, key } of todo) {
+          await breathe();
+          const stamp = searchStamp(rec), [title, date, texts] = searchTexts(kind, rec), parts = [], name = String(title || "");
+          for (const [ref, x] of texts) { const text = String(x ?? ""); for (let at = 0; at < text.length; at += SEARCH_PART) { parts.push(searchPart(ref, text, at)); await breathe() } }
+          SEARCH.docs.set(key, { key, kind, rec, stamp, title: name, t: searchFold(name.slice(0, 4000)), date: Date.parse(date) || 0, parts });
+          if (state.cmdkOpen && SEARCH.text.trim() && performance.now() - shown > 400) { shown = performance.now(); searchRun(SEARCH.text) }
+        }
+      }
+    } finally { SEARCH.job = null }
+    if (state.cmdkOpen) { if (SEARCH.text.trim()) searchRun(SEARCH.text); else renderCmdk(SEARCH.text) }
+  })();
+}
+function searchStop() { SEARCH.run++; SEARCH.res = null; SEARCH.text = ""; SEARCH.mode = SEARCH.enter = false; clearTimeout(SEARCH.sayT) }
+function searchAsk(text) { if (text !== SEARCH.text) searchRun(text) }
+async function searchRun(text) {
+  const run = ++SEARCH.run, q = searchParse(text), hits = [], counts = {}; SEARCH.text = text;
+  if (!q) { SEARCH.res = null; return }
+  await searchBreath();
+  let t = performance.now();
+  for (const doc of SEARCH.docs.values()) {
+    const g = searchScore(doc, q); let r;
+    do {
+      r = g.next();
+      if (performance.now() - t > 8) { await searchBreath(); if (run !== SEARCH.run) return; t = performance.now() }
+    } while (!r.done);
+    if (r.value) { hits.push({ doc, ...r.value, q }); const c = SEARCH_KINDS[doc.kind][2]; counts[c] = (counts[c] || 0) + 1 }
+  }
+  if (run !== SEARCH.run) return;
+  hits.sort((a, b) => b.tier - a.tier || b.doc.date - a.doc.date);
+  const keep = SEARCH.res?.text === text ? state._cmdkMatches?.[state.cmdkSel]?.id : null;
+  if (!keep && SEARCH.mode) state.cmdkSel = 0;
+  counts.all = hits.length; SEARCH.res = { text, hits, counts };
+  renderCmdk(text, keep); searchSay();
+  if (SEARCH.enter) { SEARCH.enter = false; cmdkEnter() }
+}
+/* Enter opens what belongs to the words on screen: when their results are still on the way, it waits for them. */
+function cmdkEnter() {
+  const m = state._cmdkMatches || [], wait = SEARCH.text.trim() && SEARCH.res?.text !== SEARCH.text && searchParse(SEARCH.text);
+  if (wait && (SEARCH.mode || !m.length)) { SEARCH.enter = true; return }
+  const c = m[state.cmdkSel]; if (!c) return;
+  closeCmdk(); return c.run();
+}
+/* ---- search: the box ---- */
+const SEARCH_SHOWN = 50, SEARCH_DAY = new Intl.DateTimeFormat([], { month: "short", day: "numeric" }), SEARCH_DATE = new Intl.DateTimeFormat([], { month: "short", day: "numeric", year: "numeric" });
+const searchOf = kind => (SEARCH.res?.hits || []).filter(h => kind === "all" || SEARCH_KINDS[h.doc.kind][2] === kind);
+function searchRows() {
+  const r = SEARCH.res; if (!r) return [];
+  const row = (h, group) => ({ id: h.doc.key, hit: h, group, run: () => searchOpen(h) });
+  if (SEARCH.mode) return searchOf(SEARCH.kind).slice(0, SEARCH_SHOWN).map(h => row(h, ""));
+  const out = [...new Set(r.hits.map(h => SEARCH_KINDS[h.doc.kind][2]))].flatMap(k => searchOf(k).slice(0, 3).map(h => row(h, k === "more" ? "Automations, skills and prompts" : SEARCH_CHIPS.find(c => c[0] === k)[1])));
+  if (r.hits.length > 3) out.push({ id: "search:all", label: `See all ${fmtInt(r.hits.length)} results`, icon: "search", group: "Search", run: () => openCmdk(true, r.text) });
+  return out;
+}
+function searchHitHtml(h) {
+  if (h.html) return h.html;
+  const { kind, rec, title, date, parts } = h.doc, [label, icon] = SEARCH_KINDS[kind], p = parts[h.part] || (h.part < 0 && parts[0]), d = date && new Date(date);
+  const name = kind === "memory" ? esc({ preference: "Preference", lesson: "Lesson", dream: "Dream", note: "Note" }[rec.kind] || "Fact") : title.length > 200 ? searchSnippet(title.slice(0, 4000), h.q) : searchMark(title || "Untitled", h.q);
+  const note = label + (kind === "artifact" && rec.version ? " v" + rec.version : "") + (d ? " · " + (d.getFullYear() === new Date().getFullYear() ? SEARCH_DAY : SEARCH_DATE).format(d) : "");
+  return h.html = `<span class="shell-cmdk-ico">${I[icon]}</span><span class="search-body"><span class="shell-cmdk-label">${name}</span>${p && p.raw.trim() ? `<span class="search-snip">${searchSnippet(p.raw, h.q)}</span>` : ""}</span><span class="shell-cmdk-note">${esc(note)}</span>`;
+}
+function searchMore() {
+  const n = SEARCH.mode ? searchOf(SEARCH.kind).length : 0;
+  return n > SEARCH_SHOWN ? `<div class="search-foot" role="presentation">The first ${SEARCH_SHOWN} of ${fmtInt(n)} are shown. Add a word to narrow it down.</div>` : "";
+}
+function searchEmpty(q) {
+  if (searchParse(q) && (SEARCH.res?.text !== q || SEARCH.job)) return shellEmpty("search", "Searching");
+  if (!SEARCH.mode) return shellEmpty("search", "Nothing matches", "Try a view, a theme, or a word from a chat or an artifact.");
+  if (!searchParse(q)) return shellEmpty("search", "Search everything", "Chats, artifacts, memories, files, runs, automations, skills and prompts. Put words in quotes to find them side by side.");
+  const other = SEARCH.kind !== "all" && SEARCH.res.hits.length;
+  return shellEmpty("search", "Nothing matches", other ? "Not here, but there are results under All." : "Try fewer words, or only the start of a word.");
+}
+function searchChips() {
+  const el = $("#searchChips"), c = SEARCH.res?.counts; el.hidden = !SEARCH.mode; if (!SEARCH.mode) return;
+  el.innerHTML = SEARCH_CHIPS.map(([k, label]) => `<button class="chip ${SEARCH.kind === k ? "active" : ""}" data-action="search-kind" data-kind="${k}" aria-pressed="${SEARCH.kind === k}" tabindex="-1">${label}${c ? ` <b>${fmtInt(c[k] || 0)}</b>` : ""}</button>`).join("");
+}
+function searchKind(k) { SEARCH.kind = k; state.cmdkSel = 0; renderCmdk($("#cmdkInput").value); $("#cmdkInput").focus(); searchSay() }
+/* Said once the typing pauses, not at every letter. */
+function searchSay() {
+  clearTimeout(SEARCH.sayT);
+  SEARCH.sayT = setTimeout(() => {
+    if (!state.cmdkOpen || !SEARCH.res || SEARCH.job) return;
+    const n = searchOf(SEARCH.mode ? SEARCH.kind : "all").length, name = SEARCH.mode && SEARCH.kind !== "all" ? SEARCH_CHIPS.find(c => c[0] === SEARCH.kind)[1] + ": " : "";
+    $("#cmdkSaid").textContent = name + (n ? fmtInt(n) + (n === 1 ? " result" : " results") : "no results");
+  }, 500);
+}
+/* ---- search: going to a result ---- */
+function searchOpen(h) {
+  const { kind, rec } = h.doc, p = h.doc.parts[h.part], words = p ? searchNeedles(p.raw, h.q) : [], $id = (attr, id = rec.id) => $(`#stage [${attr}="${safeCss(id)}"]`);
+  if (!searchRecords().some(x => x.key === h.doc.key)) return toast("That is no longer here.");      // deleted in another tab, a moment ago
+  if (LIVE.full) { LIVE.full = false; dockSchedule(true) }
+  state.chatsOpen = false;
+  if (kind === "chat") return searchToChat(rec, p, words);
+  if (state.layout === "simple") { state.layout = state.settings.layout = "advanced"; saveSettings() }
+  // The editor of another artifact must not hand its unsaved text to this one.
+  if (kind !== "artifact" || state.selectedArtifact !== rec.id) document.activeElement?.blur();
+  if (kind === "artifact") { state.selectedArtifact = rec.id; state.artifactPreview = false; go("artifacts"); return searchToLine(p?.ref === "content" ? p : null, words) }
+  if (kind === "memory") { state.memoryFocus = rec.id; state.memQuery = state.memKind = ""; go(rec.kind === "dream" ? "dreams" : "memory"); return searchToText($id("data-mem"), words) }
+  if (kind === "file") { state.viewFile = rec; go("workspace"); return searchToText($id("data-action", "close-file")?.closest(".panel"), words) }
+  if (kind === "run") { state.currentSwarmId = rec.id; go("swarm"); return searchToText($("#stage"), words) }
+  if (kind === "lane") { go("runs"); state.selectedRun = rec.id; render(); return searchToText($id("data-action", "close-run")?.closest(".panel"), words) }
+  if (kind === "auto") { state.autoSel = rec.id; state.autoNode = p?.ref || null; go("automations"); return searchToText($("#stage"), words) }
+  if (kind === "skill") { go("skills"); const card = $id("data-toggle-skill")?.closest(".agent-card"); card?.classList.add("open"); return searchToText(card, words) }
+  go("library"); return searchToText($(`#stage [data-action="prompt-del"][data-id="${safeCss(rec.id)}"]`)?.closest(".rowitem"), words);
+}
+function searchToChat(s, p, words) {
+  const f = CHATX.find;
+  state.currentSessionId = s.id; state.currentSwarmId = state.swarms.find(x => x.sessionId === s.id)?.id || null;
+  if (p) Object.assign(f, { open: true, q: words[0] || "", i: 0 });
+  go("orchestrator"); if (!p) return;
+  // After chatAfter, which puts a chat that was just opened at its end.
+  setTimeout(() => {
+    const node = $(`#messages>[data-mid="${safeCss(p.ref)}"]`), box = $("#chatFind"); if (!node || state.currentSessionId !== s.id) return;
+    const found = words.some(w => { f.q = w; f.i = 0; return chatFindRun(0, p.ref) });
+    if (!found) { f.q = words[0] || ""; chatFindRun(); node.scrollIntoView({ block: "start", behavior: "instant" }) }
+    if (box) { box.value = f.q; box.focus({ preventScroll: true }) }
+    node.classList.add("flash"); setTimeout(() => node.classList.remove("flash"), 3300);
+    const sc = chatScroller(); CHATX.userAt = Date.now(); CHATX.top = sc.scrollHeight - sc.scrollTop - sc.clientHeight < 90 ? null : sc.scrollTop; chatJumpPaint();
+  });
+}
+/* A text box cannot scroll to a character, so a hidden copy with the text up to that point tells how far down it is. */
+function searchToLine(p, words) {
+  const ed = $("#artifactEditor"); if (!ed) return;
+  const at = p && words[0] ? ed.value.indexOf(words[0], p.at) : -1;
+  if (at < 0) { $("#stage h1,#stage h2,#stage h3")?.scrollIntoView({ block: "nearest" }); return ed.focus({ preventScroll: true }) }
+  const copy = ed.cloneNode(); copy.removeAttribute("id"); copy.setAttribute("aria-hidden", "true");
+  copy.style.cssText += `;position:absolute;visibility:hidden;width:${ed.offsetWidth}px;height:0;min-height:0`; copy.value = ed.value.slice(0, at);
+  ed.after(copy); const y = copy.scrollHeight; copy.remove();
+  ed.focus({ preventScroll: true }); ed.setSelectionRange(at, at + words[0].length); ed.scrollTop = Math.max(0, y - ed.clientHeight / 2);
+  ed.scrollIntoView({ block: "nearest", behavior: "instant" });
+}
+/* Brings the matched words inside `root` into view, selected, and gives the block they are in the focus. */
+function searchToText(root, words) {
+  if (!root) return;
+  let hit = null;
+  for (const w of words) {
+    const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT), low = w.toLowerCase();
+    for (let n; !hit && (n = walk.nextNode());) {
+      const i = n.data.toLowerCase().indexOf(low); if (i < 0 || n.parentElement.closest("textarea,select,button")) continue;
+      const d = n.parentElement.closest("details:not([open])"); if (d) d.open = true;
+      try { const r = document.createRange(); r.setStart(n, i); r.setEnd(n, i + w.length); if (r.getClientRects().length) hit = r } catch { /* the text changed length in lower case */ }
+    }
+    if (hit) break;
+  }
+  const el = hit ? hit.startContainer.parentElement.closest("pre,.rowitem,.agent-card,.panel,.nb-node") || root : root;
+  if (!el.hasAttribute("tabindex")) el.tabIndex = -1;
+  el.focus({ preventScroll: true });
+  if (!hit) return el.scrollIntoView({ block: root.id === "stage" ? "start" : "center", behavior: "instant" });
+  const sel = getSelection(); sel.removeAllRanges(); sel.addRange(hit);
+  for (let x = hit.startContainer.parentElement; x; x = x.parentElement) if (x.scrollHeight > x.clientHeight + 4 && (x === document.scrollingElement || /auto|scroll/.test(getComputedStyle(x).overflowY))) {
+    const a = hit.getBoundingClientRect(), top = x === document.scrollingElement ? 0 : x.getBoundingClientRect().top;
+    x.scrollTo({ top: x.scrollTop + a.top - top - x.clientHeight / 2, behavior: "instant" });
+  }
 }
 
 /* ---------------------------------------------------------------- actions */
@@ -16597,7 +16928,7 @@ function bind() {
     if (el.id === "beaconSearch") { state.beaconQuery = el.value; return scheduleRender(250) }
     if (el.id === "sbxCmd") { state.sbxCmd = el.value; return }
     if (el.id === "sbxFrom") { state.sbxFrom = el.value; return }
-    if (el.id === "cmdkInput") { state.cmdkSel = 0; return renderCmdk(el.value) }
+    if (el.id === "cmdkInput") { state.cmdkSel = 0; SEARCH.enter = false; return renderCmdk(el.value) }
     if (d.skinColor || d.skinNum) { applySkin(readSkinFromUI()); syncSkinText(); return }
     if (d.skinText) { const v = normHex(el.value, state.skin[d.skinText]); if (/^#[0-9a-f]{6}$/i.test(v)) { const k = { ...readSkinFromUI() }; k[d.skinText] = v; applySkin(k) } return }
     if (d.setNum) { state.settings[d.setNum] = Number(el.value); saveSettings(); if (el.type === "range") scheduleRender(260); return }
@@ -16647,12 +16978,13 @@ function bind() {
     if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "b" && state.layout === "advanced") { e.preventDefault(); return toggleSide() }
     if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && /^[1-7]$/.test(e.key) && state.layout === "advanced") { e.preventDefault(); const g = GROUPS[Number(e.key) - 1]; return go((state.groupLast || {})[g.id] || g.views[0]) }
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") { e.preventDefault(); return state.cmdkOpen ? closeCmdk() : openCmdk() }
+    if ((e.metaKey || e.ctrlKey) && e.shiftKey && !e.altKey && e.key.toLowerCase() === "f") { e.preventDefault(); return openCmdk(true, state.cmdkOpen ? $("#cmdkInput").value : "") }
     if (state.cmdkOpen) {
       const m = state._cmdkMatches || [];
       if (e.key === "Escape") { e.preventDefault(); return closeCmdk() }
       if (e.key === "ArrowDown") { e.preventDefault(); state.cmdkSel = Math.min(m.length - 1, state.cmdkSel + 1); return renderCmdk($("#cmdkInput").value) }
       if (e.key === "ArrowUp") { e.preventDefault(); state.cmdkSel = Math.max(0, state.cmdkSel - 1); return renderCmdk($("#cmdkInput").value) }
-      if (e.key === "Enter") { e.preventDefault(); const c = m[state.cmdkSel]; closeCmdk(); return c?.run() }
+      if (e.key === "Enter") { e.preventDefault(); return cmdkEnter() }
       return;
     }
     if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === "a") {
@@ -16698,6 +17030,8 @@ async function doAction(action, el) {
     case "stop": return stopRun();
     case "new-session": return newSession();
     case "cmdk": return openCmdk();
+    case "search-all": return openCmdk(true, state.chatQuery || "");
+    case "search-kind": return searchKind(el.dataset.kind);
     case "self-test": return selfTest();
     case "run-resume": return resumeInterrupted(el.dataset.msg);
     case "run-dismiss": { const { s: ss, m } = findMsg(el.dataset.msg); if (!m) return; m.interrupted = false; render(); return saveSession(ss) }
@@ -20067,6 +20401,7 @@ function shellCommands() {
   });
   const at = out.findIndex((c) => c.group === "Actions");
   out.splice(at < 0 ? 0 : at, 0,
+    { id: "search", label: "Search everything", key: "find", group: "Actions", icon: "search", keys: [MOD + "Shift+F"], run: () => openCmdk(true) },
     { id: "keys", label: "Show keyboard shortcuts", key: "help", group: "Actions", icon: "keyboard", keys: ["?"], run: shellKeysOpen },
     { id: "menu", label: "Expand or minimise the menu", key: "layout", group: "Actions", icon: "menu", keys: [MOD + "B"], run: toggleSide },
     { id: "layout", label: state.layout === "simple" ? "Open the full window" : "Switch to the simple window", key: "layout", group: "Actions", icon: "appWindow", keys: [MOD + "Shift+A"], run: () => doAction(state.layout === "simple" ? "layout-advanced" : "layout-simple") });
@@ -20096,16 +20431,19 @@ function shellRank(q, all) {
 }
 function shellPaletteFrame() {
   const box = $("#cmdk .cmdk-box"), i = $("#cmdkInput");
-  i.placeholder = "Search views, actions, sessions, swarms and artifacts";
-  i.setAttribute("role", "combobox"); i.setAttribute("aria-expanded", "true"); i.setAttribute("aria-controls", "cmdkList"); i.setAttribute("aria-label", "Search commands"); i.setAttribute("aria-autocomplete", "list");
-  $("#cmdkList").setAttribute("role", "listbox"); $("#cmdkList").setAttribute("aria-label", "Commands"); $("#cmdk").setAttribute("aria-modal", "true");
-  if (!box.querySelector(".shell-cmdk-foot")) box.insertAdjacentHTML("beforeend", `<div class="shell-cmdk-foot"><span>${shellKbd(["Up", "Down"])} move</span><span>${shellKbd(["Enter"])} run</span><span>${shellKbd(["Esc"])} close</span><span class="shell-cmdk-more">${shellKbd(["?"])} all shortcuts</span></div>`);
+  const search = SEARCH.mode;
+  $("#cmdk").classList.toggle("search", search); $("#cmdk").setAttribute("aria-label", search ? "Search everything" : "Command palette"); $("#cmdkSaid").textContent = "";
+  i.placeholder = search ? "Search everything" : "Run a command, or search everything";
+  i.setAttribute("role", "combobox"); i.setAttribute("aria-expanded", "true"); i.setAttribute("aria-controls", "cmdkList"); i.setAttribute("aria-label", search ? "Search everything" : "Search commands and everything saved"); i.setAttribute("aria-autocomplete", "list");
+  $("#cmdkList").setAttribute("role", "listbox"); $("#cmdkList").setAttribute("aria-label", search ? "Results" : "Commands and results"); $("#cmdk").setAttribute("aria-modal", "true");
+  box.querySelector(".shell-cmdk-foot")?.remove();
+  box.insertAdjacentHTML("beforeend", `<div class="shell-cmdk-foot"><span>${shellKbd(["Up", "Down"])} move</span><span>${shellKbd(["Enter"])} ${search ? "open" : "run"}</span>${search ? `<span>${shellKbd(["Tab"])} filter</span>` : ""}<span>${shellKbd(["Esc"])} close</span><span class="shell-cmdk-more">${shellKbd(["?"])} all shortcuts</span></div>`);
 }
 
 /* ---------------------------------------------- shell: shortcuts and the sheet */
 function shellShortcuts() {
   return [
-    { title: "Anywhere", rows: [[[MOD + "K"], "Open the command palette"], [["/"], "Open the command palette"], [["?"], "Show this list"], [[MOD + "B"], "Expand or minimise the menu"], [[MOD + "1", "to", MOD + "7"], "Go to a section"], [["Alt+1", "to", "Alt+9"], "Go to one of the first nine views"], [[MOD + "Shift+A"], "Switch between simple and full window"]] },
+    { title: "Anywhere", rows: [[[MOD + "K"], "Open the command palette"], [["/"], "Open the command palette"], [[MOD + "Shift+F"], "Search everything"], [["?"], "Show this list"], [[MOD + "B"], "Expand or minimise the menu"], [[MOD + "1", "to", MOD + "7"], "Go to a section"], [["Alt+1", "to", "Alt+9"], "Go to one of the first nine views"], [[MOD + "Shift+A"], "Switch between simple and full window"]] },
     { title: "Chat and runs", rows: [[["C"], "Write to the orchestrator"], [[MOD + "Enter"], "Send the draft"], [["Esc"], "Stop the running swarm"]] },
     { title: "Go to a view", rows: Object.entries(SHELL_GO).map(([k, v]) => [["G", k.toUpperCase()], viewMeta(v).label]) }
   ];
@@ -20133,6 +20471,7 @@ function shellKey(e) {
   }
   if (state.cmdkOpen) {
     if (e.key === "?" && !$("#cmdkInput").value) { e.preventDefault(); e.stopPropagation(); return shellKeysOpen() }
+    if (e.key === "Tab" && SEARCH.mode) { e.preventDefault(); e.stopPropagation(); const k = SEARCH_CHIPS.length; return searchKind(SEARCH_CHIPS[(SEARCH_CHIPS.findIndex(c => c[0] === SEARCH.kind) + (e.shiftKey ? k - 1 : 1)) % k][0]) }
     const n = (state._cmdkMatches || []).length; if (!n) return;
     const step = { ArrowDown: 1, ArrowUp: -1, PageDown: 8, PageUp: -8 }[e.key] || (e.key === "Tab" ? (e.shiftKey ? -1 : 1) : 0);
     if (!step) return;
@@ -20282,10 +20621,12 @@ function chatMeter() {
   const past = currentSession().messages.slice(-24).reduce((a, m) => a + chatTokens(m.role === "user" ? m.content : msgView(m).content), 0);
   el.textContent = own ? `about ${fmtNum(own)} tokens${past ? `, ${fmtNum(own + past)} with this chat` : ""}` : "";
 }
-function chatFindRun(step) {
+/* With `mid`, starts at the first match inside that message and says whether there is one. */
+function chatFindRun(step, mid) {
   const f = CHATX.find, box = $("#messages"), q = f.q.trim().toLowerCase(), rs = [];
   if (f.open && box && q) box.querySelectorAll(".bubble").forEach(b => { const w = document.createTreeWalker(b, NodeFilter.SHOW_TEXT); let n; while ((n = w.nextNode())) { if (n.parentElement.closest("details:not([open])")) continue; const t = n.data.toLowerCase(); for (let i = t.indexOf(q); i >= 0 && rs.length < 2000; i = t.indexOf(q, i + q.length)) { try { const r = document.createRange(); r.setStart(n, i); r.setEnd(n, i + q.length); rs.push(r) } catch {} } } });
   f.n = rs.length; f.i = f.n ? (f.i + (step || 0) + f.n) % f.n : 0;
+  if (mid) { const k = rs.findIndex(r => r.startContainer.parentElement.closest("[data-mid]")?.dataset.mid === mid); if (k < 0) return 0; f.i = k }
   if (window.Highlight && CSS.highlights) { CSS.highlights.set("chat-find", new Highlight(...rs)); CSS.highlights.set("chat-find-on", new Highlight(...(f.n ? [rs[f.i]] : []))) }
   const c = $("#chatFindN"); if (c) c.textContent = q ? (f.n ? `${f.i + 1} of ${f.n}` : "No matches") : "";
   if (step != null && f.n) { const el = rs[f.i].startContainer.parentElement, go = () => { CHATX.userAt = Date.now(); el.scrollIntoView({ block: "center", behavior: "instant" }) }; go(); requestAnimationFrame(go) }   // again once the messages around it have their real height
@@ -20585,7 +20926,7 @@ Object.assign(window.SWARM, {
 
   ROUTE_H, ROUTE_UI, routeHealthNew, routeHealthAdd, routeCooling, routeStats, routeBudget, routeErrorKind, routeRetryMs, routeResting, routeBudgetNow, budgetExceeded, budgetHeld, emptyMetrics, modelPrice, costText, runMarkdown, routePreview, routeRows, routeTestAll, routeTestRefs, routeSkipResting,
 
-  toast, shellToast, shellEmpty, shellFuzzy, shellRank, shellKeysOpen, shellKeysClose, openCmdk, closeCmdk, shellTyping,
+  toast, shellToast, shellEmpty, shellFuzzy, shellRank, shellKeysOpen, shellKeysClose, openCmdk, closeCmdk, SEARCH, newSwarm, addArtifact, applySkin, shellTyping,
   shellContrast, shellReadable, shellOnAccent, shellApplySkin: applySkin, shellThemeSkin: themeSkin,
 
   MSGS, md, CMP, compareOpen, compareClose, diffLines, projectDoc, artifactsZip,
