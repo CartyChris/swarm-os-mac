@@ -183,3 +183,16 @@ T("the pairing token and a provider key do not follow a redirect", async (t) => 
   const e = await o.S(() => SWARM.callModel([{ role: "user", content: "x" }], { ref: "anthropic:claude-opus-5", allowFallback: false }).then(() => "sent", (e) => e.message));
   assert.notEqual(e, "sent"); assert.deepEqual(stray, []);
 });
+
+T("criteria under a reply: one line when all are met, open when one is not", async (t) => {
+  const o = await open(t);
+  const r = await o.S(() => {
+    const s = SWARM.currentSession(), at = new Date().toISOString(), dod = (...st) => ({ objective: "Ship it", declaredBy: "orchestrator", criteria: st.map((x, i) => ({ text: "Criterion " + i, how_verified: "look", status: x })) }), out = {};
+    for (const [k, ...st] of [["all", "met", "met", "met", "met"], ["one", "met"], ["part", "met", "partial"], ["open", "met", "pending"]]) {
+      s.messages = [{ id: "u" + k, role: "user", content: "q", created: at }, { id: "a" + k, role: "assistant", content: "answer", created: at, dod: dod(...st), dodReport: { verifier: "x:y", summary: "s" } }];
+      SWARM.render(); const c = document.querySelector("#messages .dod"); out[k] = [c.tagName, c.open ?? null, c.querySelector("summary")?.innerText.trim() || "", c.querySelector(".dod-item").checkVisibility()];
+    }
+    return out;
+  });
+  assert.deepEqual(r, { all: ["DETAILS", false, "Done: 4 of 4 criteria met", false], one: ["DETAILS", false, "Done: 1 of 1 criterion met", false], part: ["DIV", null, "", true], open: ["DIV", null, "", true] });
+});
