@@ -11139,6 +11139,7 @@ function wireRouteChart() {
   box.addEventListener("pointerleave", () => show(null));
   box.addEventListener("focusin", (e) => show(e.target.closest(".rt-bar")));
   box.addEventListener("focusout", () => show(null));
+  if (box.contains(document.activeElement)) show(document.activeElement.closest(".rt-bar"));      // a redraw gave it the focus back before this was listening
 }
 function renderRouter() {
   const s = state.settings, strat = routeStrategy(), tiers = routeTiers();

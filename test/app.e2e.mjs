@@ -1813,7 +1813,9 @@ test("router: heuristic tiers, a free ladder, cascade escalation on refusals, or
   await page.evaluate(() => { SWARM.state.layout = "advanced"; SWARM.state.view = "router"; SWARM.render(); });
   assert.equal(await page.locator(".rt-chart .rt-bar").count(), 4);
   await page.locator(".rt-chart .rt-bar").nth(0).focus();
-  assert.match(await page.locator(".rt-tip").textContent(), /^Trivial: \d+ tasks?$/);
+  const tip = () => page.locator(".rt-tip").filter({ visible: true }).textContent({ timeout: 2000 });
+  assert.match(await tip(), /^Trivial: \d+ tasks?$/);
+  await page.evaluate(() => SWARM.render()); assert.match(await tip(), /^Trivial: \d+ tasks?$/, "a redraw keeps the label of the bar with the focus");
   assert.match(await page.locator(".stage").innerText(), /Work routed to each tier/);
   await page.screenshot({ path: path.join(outDir, "router.png") });
 });
