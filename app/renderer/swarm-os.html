@@ -16116,7 +16116,7 @@ function searchRecords() {
 function searchPlain(text) { return String(text ?? "").replace(/\*\*(?=\S)([^*\n]+)\*\*|(?<!`)`([^`\n]+)`(?!`)/g, (_, b, c) => b ?? c) }
 /* Title, date and texts of a record. A text's name says where to go when it matches. */
 function searchTexts(kind, r) {
-  if (kind === "chat") return [r.title || "Untitled", r.updated || r.created, r.messages.filter(m => !m.streaming).map(m => [m.id, searchPlain(m.role === "user" ? chatSplit(m.content).text : msgView(m).content)])];
+  if (kind === "chat") return [r.title || "Untitled", r.updated || r.created, (r.messages || []).filter(m => !m.streaming).map(m => [m.id, searchPlain(m.role === "user" ? chatSplit(m.content).text : msgView(m).content)])];
   if (kind === "artifact") return [r.name, r.created, [["about", r.description], ["content", r.content]]];
   if (kind === "memory") return ["", r.updated || r.created, [["text", r.text]]];
   if (kind === "file") return [r.path || r.name, r.imported, [["text", r.text]]];
@@ -16236,6 +16236,7 @@ function searchSay() {
 /* ---- search: going to a result ---- */
 function searchOpen(h) {
   const { kind, rec } = h.doc, p = h.doc.parts[h.part], words = p ? searchNeedles(p.raw, h.q) : [], $id = (attr, id = rec.id) => $(`#stage [${attr}="${safeCss(id)}"]`);
+  if (!searchRecords().some(x => x.key === h.doc.key)) return toast("That is no longer here.");      // deleted in another tab, a moment ago
   if (LIVE.full) { LIVE.full = false; dockSchedule(true) }
   state.chatsOpen = false;
   if (kind === "chat") return searchToChat(rec, p, words);

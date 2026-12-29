@@ -178,6 +178,10 @@ test("search: a temporary chat, its run and its artifact stay out; saves and del
   await page.waitForFunction(() => !document.querySelector("#cmdkList .search-hit")); assert.equal((await look("leeks")).length, 1);
   await page.evaluate(async () => { SWARM.state.memories.shift(); await SWARM.DB.del("memories", "me2"); });
   await page.waitForFunction(() => !document.querySelector("#cmdkList .search-hit"));
+  // Gone at the very moment it is opened: nothing opens, and no new chat appears.
+  await look("harbour"); const n = await page.evaluate(() => { const S = SWARM.state; window.__s1 = S.sessions.find((s) => s.id === "s1"); S.sessions = S.sessions.filter((s) => s !== __s1); S.currentSessionId = "s2"; return S.sessions.length; });
+  await page.keyboard.press("Enter"); await page.waitForSelector('.shell-toast:has-text("That is no longer here.")'); assert.deepEqual(await page.evaluate(() => [SWARM.state.sessions.length, SWARM.state.currentSessionId]), [n, "s2"]);
+  await page.evaluate(() => { SWARM.state.sessions.push(__s1); }); await look("zz");
   // While it is closed.
   await page.keyboard.press("Escape");
   await page.evaluate(async () => { const s = SWARM.state.sessions.find((x) => x.id === "s2"); s.messages.push({ id: "x9", role: "user", content: "a courgette", created: s.created }); await SWARM.DB.put("sessions", s); SWARM.state.settings.automations[0].name = "Courgette watch"; await SWARM.saveSettings(); });
