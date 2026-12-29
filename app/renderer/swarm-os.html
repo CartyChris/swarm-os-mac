@@ -530,7 +530,7 @@ body.dock-resizing .dock-frame{pointer-events:none}
 .dock-tab .dot,.dock-pill .dot{width:7px;height:7px;border-radius:50%;background:var(--green);flex:none}
 .dock-tab .dot.busy,.dock-pill .dot.busy{background:var(--accent);animation:dockPulse 1s infinite}
 @keyframes dockPulse{50%{opacity:.25}}
-.dock-tools{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.dock-tools{display:flex;gap:6px 4px;align-items:center;flex-wrap:wrap}.dock-tools .btn.tiny{padding-inline:7px}
 .dock-tools select{width:auto;padding:5px 8px;font-size:12px}
 .seg{display:inline-flex;border:1px solid var(--line2);border-radius:10px;overflow:hidden}
 .seg button{border:0;background:transparent;color:var(--muted);font:700 12px var(--font);padding:6px 11px;cursor:pointer}
@@ -545,6 +545,8 @@ body.dock-resizing .dock-frame{pointer-events:none}
 .dock-frame[hidden],.dock-code[hidden],.dock-empty[hidden]{display:none}
 .dock-code{flex:1;margin:0;overflow:auto;padding:14px 16px;font:12.5px/1.55 var(--mono);color:var(--soft);background:rgba(0,0,0,.28);white-space:pre;tab-size:2}
 .dock-empty{margin:auto;max-width:360px;text-align:center;color:var(--muted);padding:30px;font-size:13.5px}
+.dock-uses{padding:7px 14px;font-size:12px;color:var(--muted);border-top:1px solid var(--line);overflow-wrap:anywhere}
+.dock-uses[hidden],.dock-tools [hidden]{display:none}
 .dock-pill{position:fixed;right:16px;bottom:18px;z-index:70;display:inline-flex;gap:8px;align-items:center;font:700 12.5px var(--font);color:var(--text);background:var(--panel2);border:1px solid var(--line2);border-radius:999px;padding:10px 15px;box-shadow:var(--shadow);cursor:pointer;max-width:70vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .dock-pill[hidden]{display:none}
 .art-card{display:flex;align-items:center;gap:12px;width:100%;max-width:520px;margin:10px 0;padding:11px 14px;text-align:left;color:var(--text);background:var(--panel3);border:1px solid var(--line2);border-radius:var(--r2);cursor:pointer;font:inherit}
@@ -556,6 +558,38 @@ body.dock-resizing .dock-frame{pointer-events:none}
 .art-card .art-txt span{font-size:12px;color:var(--muted)}
 .art-card .art-go{font-size:12px;font-weight:700;color:var(--accent);white-space:nowrap}
 @media (max-width:899px){.dock{left:0;width:auto}.dock-pill{bottom:84px}}
+/* Two versions of an artifact next to each other */
+.cmp{position:fixed;inset:0;z-index:92;display:flex;flex-direction:column;background:var(--bg);color:var(--text)}
+.cmp[hidden],.cmp [hidden]{display:none}
+.cmp:focus-visible,.cmp [tabindex="-1"]:focus-visible{outline:none}
+.cmp-head{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;padding:10px 14px;border-bottom:1px solid var(--line);background:var(--panel2)}
+.cmp-title{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 10px;flex:1 1 220px;min-width:0;overflow-wrap:anywhere}
+.cmp-title .subtle{font-size:12px}
+.cmp-pick,.cmp-nav{display:flex;align-items:center;gap:7px;min-width:0}
+.cmp-pick select{width:auto;min-width:0;padding:5px 8px;font-size:12px}
+.cmp-nav [data-role=count]{font-size:12px;color:var(--soft);min-width:74px;text-align:center;font-variant-numeric:tabular-nums}
+.cmp-body{flex:1;min-height:0;overflow:auto}
+.cmp-lines{font:12.5px/1.6 var(--mono);padding-bottom:40px}
+.cmp-part{content-visibility:auto}
+.cmp-row{display:grid;grid-template-columns:52px minmax(0,1fr) 52px minmax(0,1fr)}
+.cmp-lines.one .cmp-row{grid-template-columns:42px 42px minmax(0,1fr)}
+.cmp-row code{font:inherit;white-space:pre-wrap;overflow-wrap:anywhere;tab-size:2;padding:0 10px 0 22px;text-indent:-16px;min-width:0}
+.cmp-n,.cmp-s{user-select:none;-webkit-user-select:none;color:var(--muted)}
+.cmp-n{text-align:right;padding-right:9px;font-size:11px;line-height:20px;border-right:1px solid var(--line)}
+.cmp-s{display:inline-block;width:16px;text-indent:0;white-space:pre}
+.cmp-row .add{background:color-mix(in srgb,var(--green) 14%,transparent)}.cmp-row .add .cmp-s{color:var(--green);font-weight:700}
+.cmp-row .del{background:color-mix(in srgb,var(--red) 14%,transparent)}.cmp-row .del .cmp-s{color:var(--red);font-weight:700}
+.cmp-row .none{background:var(--panel3)}
+.cmp-row mark{color:inherit;border-radius:3px;background:color-mix(in srgb,var(--green) 38%,transparent)}.cmp-row .del mark{background:color-mix(in srgb,var(--red) 38%,transparent)}
+.cmp-hunk.on{box-shadow:inset 3px 0 0 var(--accent)}
+.cmp-fold{display:block;width:100%;padding:6px 14px;margin:3px 0;border:1px solid var(--line);border-width:1px 0;background:var(--panel3);color:var(--muted);font:600 12px var(--font);cursor:pointer}
+.cmp-fold:hover,.cmp-fold:focus-visible{color:var(--text)}
+.cmp-previews{display:flex;height:100%}
+.cmp-previews figure{flex:1;min-width:0;margin:0;display:flex;flex-direction:column}
+.cmp-previews figure+figure{border-left:1px solid var(--line2)}
+.cmp-previews figcaption{display:flex;flex-wrap:wrap;gap:0 10px;padding:7px 14px;font-size:12px;font-weight:650}
+.cmp-previews iframe{flex:1;width:100%;border:0;background:#fff}
+@media(max-width:899px){.cmp-title{order:-2;flex:1 1 60%}.cmp-close{order:-1}.cmp-pick{flex:1 1 100%}.cmp-pick select{flex:1 1 0}.cmp-nav{margin-left:auto}.cmp-previews{flex-direction:column}.cmp-previews figure+figure{border-left:0;border-top:1px solid var(--line2)}}
 
 /* ---- chats drawer, message actions, runner, slash menu */
 .sr-only{position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
@@ -4518,7 +4552,7 @@ const state = {
   runs: [], files: [], artifacts: [], events: [], memories: [], prompts: [], traces: [],
   skills: [], decisions: [], sandboxes: [], beacon: null,
   layout: "simple", sbxId: null, sbxOut: null,
-  pendingAttachments: [], livePreview: "", selectedArtifact: null, selectedRun: null,
+  pendingAttachments: [], livePreview: "", selectedArtifact: null, artifactQuery: "", zipOlder: false, selectedRun: null,
   selectedNode: null, selectedAgent: null, approvalQueue: [],
   opsQuery: "", opsFilter: "all", fileFilter: "", arena: null,
   monitorSource: { sessions: true, swarms: true, runs: true, files: true, artifacts: true, events: true },
@@ -12653,6 +12687,9 @@ function dockCurrent() {
   return { list, e, content, version };
 }
 
+/* What a page in the dock can use: the other files of this chat. A file still being written counts as it was last saved. */
+const dockFiles = (list, e) => list.filter(x => x.name !== e.name).map(x => x.status === "writing" ? x.artifact : x).filter(Boolean);
+
 /* ---- sandboxed renderers ---- */
 const SANDBOX = "allow-scripts allow-modals allow-pointer-lock allow-popups allow-forms allow-downloads";
 /* Opaque-origin frames throw on localStorage; generated games use it for high
@@ -12698,6 +12735,86 @@ function artifactSrcdoc(kind, content, name) {
   }
 }
 
+/* ---- a page and the files it names: index.html with the app.js and style.css of the same chat ----
+   Nothing is fetched for this and the frame's sandbox stays as it is. Every file the page names by a relative path is
+   written into the page itself: styles as <style>, the rest as data: URLs. A file nobody names is never in there. */
+const tagAttr = (tag, name, fn) => tag.replace(/(\s)([^\s=>"'\/]+)(\s*=\s*)("[^"]*"|'[^']*'|[^\s"'>]+)/g, (m, sp, k, eq, v) => {
+  const now = k.toLowerCase() === name ? fn(v.replace(/^(["'])([^]*)\1$/, "$2")) : null;
+  return now == null ? m : sp + k + eq + '"' + now + '"';
+});
+function projectDoc(html, files) {
+  const src = String(html || ""), used = [], imports = {}, by = new Map((files || []).map(f => [f.name, String(f.content || "")]));
+  if (!by.size) return { html: src, used };
+  let room = 2e7;                     // files that include each other in circles stop here
+  // Names are saved with "-" for "/", so js/app.js is js-app.js, or just app.js. Addresses with a scheme or a host are never ours.
+  const find = ref => {
+    let p = String(ref).trim().replace(/[?#][^]*$/, "");
+    if (/^([a-z][a-z\d+.\-]*:|[\/\\]{2})/i.test(p)) return null;
+    try { p = decodeURIComponent(p) } catch {}
+    p = p.replace(/^(\.{0,2}\/)+/, "");
+    return [p.replace(/[\/\\]/g, "-"), p.split("/").pop()].find(n => n && by.has(n)) || null;
+  };
+  const data = (name, mime, text) => {
+    if ((room -= text.length) < 0) return null;
+    return `data:${mime};base64,` + utf8ToB64(text);
+  };
+  const use = n => { if (!used.includes(n)) used.push(n) };
+  const asset = ref => { const n = find(ref); if (!n) return null; use(n); return data(n, { svg: "image/svg+xml", css: "text/css", js: "text/javascript", mjs: "text/javascript", json: "application/json" }[extOf(n)] || "text/plain", by.get(n)) };
+  const css = (text, open) => text
+    .replace(/@import\s+(?:url\(\s*)?(["']?)([^"')\s;]+)\1\s*\)?/gi, (m, q, ref) => {
+      const n = room < 0 ? null : find(ref); if (!n || open.includes(n)) return m;
+      use(n); const d = data(n, "text/css", css(by.get(n), [...open, n])); return d ? `@import url("${d}")` : m;
+    })
+    .replace(/url\(\s*(["']?)([^"')]+?)\1\s*\)/gi, (m, q, ref) => { const d = !/\.css$/i.test(ref) && asset(ref); return d ? `url("${d}")` : m });
+  // A data: URL has no folder, so "./b.js" becomes a name in the page's import map. That also allows circles.
+  const code = text => text.replace(/(\bfrom\s*|\bimport\s*\(?\s*)(["'])(\.{0,2}\/[^"'\n]+)\2/g, (m, pre, q, ref) => { const k = moduleKey(ref); return k ? pre + q + k + q : m });
+  const moduleKey = ref => {
+    const n = find(ref); if (!n) return null;
+    const k = "swarm-file/" + encodeURIComponent(n).replace(/'/g, "%27");
+    if (!(k in imports)) { use(n); imports[k] = ""; imports[k] = data(n, "text/javascript", code(by.get(n))) }
+    return imports[k] == null ? null : k;
+  };
+  const tag = name => `<${name}\\b(?:"[^"]*"|'[^']*'|[^'">])*>`, out = [];
+  let at = 0, first = -1, own = null;      // where the import map goes: before the first script, or into the page's own map
+  for (const m of src.matchAll(new RegExp(`<!--[^]*?(?:-->|$)|(${tag("script")})([^]*?)(<\\/script\\s*>|$)|(${tag("style")})([^]*?)(<\\/style\\s*>|$)|(${tag("link")})|${tag("(?:img|image)")}`, "gi"))) {
+    let now = m[0];
+    if (m[1]) {
+      let type = ""; tagAttr(m[1], "type", v => { type = v.trim().toLowerCase() });
+      if (first < 0) first = out.push(src.slice(at, at = m.index), "") - 1;
+      if (type === "importmap" && !own) {
+        try { own = JSON.parse(m[2]) } catch {}
+        if (own && typeof own === "object") { out.push(src.slice(at, m.index)); own = { map: own, at: out.push("") - 1, tag: m[1] }; at = m.index + now.length; continue }
+        own = null;
+      }
+      now = tagAttr(m[1], "src", ref => { const n = find(ref); if (!n) return null; use(n); return data(n, "text/javascript", code(by.get(n))) }) + (/json|importmap/.test(type) ? m[2] : code(m[2])) + m[3];
+    } else if (m[4]) now = m[4] + css(m[5], []) + m[6];
+    else if (m[7]) {
+      let rel = "", ref = "", media = ""; tagAttr(m[7], "rel", v => { rel = v.toLowerCase() }); tagAttr(m[7], "href", v => { ref = v }); tagAttr(m[7], "media", v => { media = v });
+      const n = find(ref);
+      if (n && /\bstylesheet\b/.test(rel)) { use(n); now = `<style${media ? ` media="${media.replace(/"/g, "&quot;")}"` : ""}>` + css(by.get(n), [n]).replace(/<\/(?=style)/gi, "<\\/") + "</style>" }
+      else if (n && /preload/.test(rel)) now = "";          // already in the page
+      else now = tagAttr(m[7], "href", asset);
+    } else if (now[1] !== "!") now = tagAttr(tagAttr(now, "src", asset), "href", asset);
+    if (now !== m[0]) { out.push(src.slice(at, m.index), now); at = m.index + m[0].length }
+  }
+  out.push(src.slice(at));
+  if (own?.map) for (const [k, v] of Object.entries(own.map.imports || {})) { const n = moduleKey(v); if (n) own.map.imports[k] = imports[n] }
+  const mine = Object.fromEntries(Object.entries(imports).filter(x => x[1])), json = v => JSON.stringify(v).replace(/</g, "\\u003c");
+  if (own?.map) out[own.at] = own.tag + json({ ...own.map, imports: { ...own.map.imports, ...mine } }) + "<\/script>";
+  else if (Object.keys(mine).length) out[first] = `<script type="importmap">${json({ imports: mine })}<\/script>`;
+  return { html: used.length ? out.join("") : src, used };
+}
+/* ---- end of the page builder ---- */
+/* The chat (or run) an artifact belongs to. Files are only ever put together within one; without one there is nothing to look in. */
+const artifactChat = a => a.sessionId || state.swarms.find(s => s.id === a.swarmId)?.sessionId || a.swarmId || a.pipelineId || "";
+function artifactFiles(a) {
+  const chat = artifactChat(a), by = new Map();
+  if (chat) for (const x of state.artifacts) if (x.name !== a.name && !by.has(x.name) && artifactChat(x) === chat) by.set(x.name, x);
+  return [...by.values()];
+}
+const artifactDoc = (kind, content, name, files) => kind === "html" ? projectDoc(artifactSrcdoc(kind, content, name), files) : { html: artifactSrcdoc(kind, content, name), used: [] };
+const usesText = used => used.length ? "Uses " + used.join(", ") : "";
+
 /* ---- the dock itself ---- */
 function dockMount() {
   if (LIVE.dom) return LIVE.dom;
@@ -12711,6 +12828,7 @@ function dockMount() {
       <div class="dock-tools">
         <div class="seg"><button data-dock="view-preview">Preview</button><button data-dock="view-code">Code</button></div>
         <select data-role="versions" title="Version"></select>
+        <button class="btn tiny" data-dock="compare" title="Compare two versions" hidden>Compare</button>
         <button class="btn tiny" data-dock="copy" title="Copy source">Copy</button>
         <button class="btn tiny" data-dock="download" title="Download">⤓</button>
         <button class="btn tiny" data-dock="snapshot" title="Save a PNG snapshot">PNG</button>
@@ -12727,14 +12845,15 @@ function dockMount() {
       <iframe class="dock-frame" data-role="frame" sandbox="${SANDBOX}" title="Artifact preview"></iframe>
       <pre class="dock-code" data-role="code"><code></code></pre>
       <div class="dock-empty" data-role="empty">Nothing here yet. Ask for an app, a game, a page, a diagram or a document and it appears here as it is written.</div>
-    </div>`;
+    </div>
+    <div class="dock-uses" data-role="uses" hidden></div>`;
   document.body.appendChild(root); nameControls(root);
   const pill = document.createElement("button");
   pill.id = "dockPill"; pill.className = "dock-pill"; pill.hidden = true;
   pill.addEventListener("click", () => dockOpen(true));
   document.body.appendChild(pill);
   const q = r => root.querySelector(`[data-role="${r}"]`);
-  LIVE.dom = { root, pill, tabs: q("tabs"), versions: q("versions"), status: q("status"), error: q("error"), frame: q("frame"), code: q("code"), empty: q("empty") };
+  LIVE.dom = { root, pill, tabs: q("tabs"), versions: q("versions"), status: q("status"), error: q("error"), frame: q("frame"), code: q("code"), empty: q("empty"), uses: q("uses"), compare: root.querySelector('[data-dock="compare"]') };
 
   root.addEventListener("click", e => {
     const b = e.target.closest("[data-dock],[data-dock-pick]");
@@ -12788,6 +12907,7 @@ async function dockAction(a) {
     case "snapshot": return snapshotArtifact().catch(() => {});
     case "snap-chat": return artifactSnapshotToChat();
     case "lane": return artifactToLane();
+    case "compare": return e?.artifact ? compareOpen(e.artifact.id) : null;
     case "fix": {
       if (!e || !LIVE.error || RUN.active) return;
       const err = LIVE.error; LIVE.error = null; dockSchedule(true);
@@ -12836,6 +12956,8 @@ function dockUpdate(force) {
   const vHtml = e?.status === "writing" ? `<option>writing…</option>` : hist.length ? hist.map((v, i) => `<option value="${i === 0 ? "latest" : esc(v)}" ${(LIVE.version == null ? i === 0 : LIVE.version === v) ? "selected" : ""}>v${esc(v)}${i === 0 ? " · latest" : ""}</option>`).join("") : `<option>v1</option>`;
   if (d.versions.innerHTML !== vHtml) d.versions.innerHTML = vHtml;
   d.versions.disabled = hist.length < 2;
+  d.compare.hidden = hist.length < 2 || e.status === "writing";
+  d.uses.hidden = true;
 
   if (!e) { d.status.textContent = ""; return }
   const lines = content ? content.split("\n").length : 0;
@@ -12854,7 +12976,8 @@ function dockUpdate(force) {
     LIVE.lastCodeAt = now;
   }
   if (view === "preview") {
-    const src = artifactSrcdoc(e.kind, content, e.name);
+    const doc = artifactDoc(e.kind, content, e.name, dockFiles(list, e)), src = doc.html;
+    d.uses.textContent = usesText(doc.used); d.uses.hidden = !doc.used.length;
     // While writing, repaint at most every 700 ms; when done, paint once, exactly.
     const due = force || e.status !== "writing" || now - LIVE.lastSrcAt > 700;
     if (src !== LIVE.lastSrc && due && !(LIVE.paused && e.status === "writing")) {
@@ -12865,6 +12988,206 @@ function dockUpdate(force) {
       setTimeout(() => dockSchedule(), 720);
     }
   }
+}
+
+/* ---- comparing two versions: the lines first, then the words inside a changed line ---- */
+/* Which item of b each item of a is, or -1. Lines that occur once on both sides are matched first (patience), then Myers fills
+   the gaps between them. `work` and the edit limit bound the time: whatever is not matched by then counts as changed. */
+function diffMatch(a, b, mode) {
+  const ids = new Map(), num = l => Int32Array.from(l, x => { let n = ids.get(x); if (n === undefined) ids.set(x, n = ids.size); return n });
+  const A = num(a), B = num(b), to = new Int32Array(A.length).fill(-1), gaps = [[0, A.length, 0, B.length]];
+  const ca = new Int32Array(ids.size), cb = new Int32Array(ids.size), ib = new Int32Array(ids.size);
+  let work = 8e6;
+  while (gaps.length) {
+    let [a0, a1, b0, b1] = gaps.pop();
+    while (a0 < a1 && b0 < b1 && A[a0] === B[b0]) to[a0++] = b0++;
+    while (a0 < a1 && b0 < b1 && A[a1 - 1] === B[b1 - 1]) to[--a1] = --b1;
+    if (a0 === a1 || b0 === b1 || work <= 0) continue;
+    work -= a1 - a0 + b1 - b0;
+    // The longest run of once-only lines that keep their order on both sides.
+    const ends = [], prev = new Map();
+    if (mode !== "words") {
+      for (let i = a0; i < a1; i++) ca[A[i]]++;
+      for (let j = b0; j < b1; j++) { cb[B[j]]++; ib[B[j]] = j }
+      for (let i = a0; i < a1; i++) if (ca[A[i]] === 1 && cb[A[i]] === 1) {
+        const j = ib[A[i]]; let lo = 0, hi = ends.length;
+        while (lo < hi) { const mid = (lo + hi) >> 1; if (ib[A[ends[mid]]] < j) lo = mid + 1; else hi = mid }
+        if (lo) prev.set(i, ends[lo - 1]);
+        ends[lo] = i;
+      }
+      for (let i = a0; i < a1; i++) ca[A[i]] = 0;
+      for (let j = b0; j < b1; j++) cb[B[j]] = 0;
+    }
+    if (ends.length) {
+      for (let i = ends[ends.length - 1]; i !== undefined; i = prev.get(i)) { const j = ib[A[i]]; to[i] = j; gaps.push([i + 1, a1, j + 1, b1]); a1 = i; b1 = j }
+      gaps.push([a0, a1, b0, b1]);
+    } else if (mode !== "plain") work -= diffMyers(A, B, a0, a1, b0, b1, to);
+  }
+  return to;
+}
+/* Myers' O(ND) search over A[a0..a1) and B[b0..b1). Leaves the gap unmatched when it needs more than 900 edits. */
+function diffMyers(A, B, a0, a1, b0, b1, to) {
+  const N = a1 - a0, M = b1 - b0, max = Math.min(N + M, 900), v = new Int32Array(2 * max + 3), mid = max + 1, trace = [];
+  for (let d = 0; d <= max; d++) {
+    for (let k = -d; k <= d; k += 2) {
+      let x = k === -d || (k !== d && v[mid + k - 1] < v[mid + k + 1]) ? v[mid + k + 1] : v[mid + k - 1] + 1, y = x - k;
+      while (x < N && y < M && A[a0 + x] === B[b0 + y]) { x++; y++ }
+      v[mid + k] = x;
+      if (x < N || y < M) continue;
+      for (; d >= 0; d--) {                    // walk the path back, noting every match on it
+        const p = trace[d - 1], at = i => p[d + i], kk = x - y;
+        const from = !d ? 0 : kk === -d || (kk !== d && at(kk - 1) < at(kk + 1)) ? kk + 1 : kk - 1, px = d ? at(from) : 0, py = d ? px - from : 0;
+        while (x > px && y > py) to[a0 + --x] = b0 + --y;
+        x = px; y = py;
+      }
+      return trace.length * trace.length;
+    }
+    trace.push(v.slice(mid - d - 1, mid + d + 2));
+  }
+  return max * max;
+}
+/* { a, b, segs, plain }: segs in order, either { same, a, b, n } or a change { a, an, b, bn } (line numbers from 0). */
+function diffLines(x, y) {
+  const lines = s => s === "" ? [] : String(s).split(/\r?\n/), a = lines(x), b = lines(y), plain = Math.max(a.length, b.length) > 20000;
+  const to = diffMatch(a, b, plain ? "plain" : ""), segs = [];
+  let i = 0, j = 0;
+  while (i < a.length || j < b.length) {
+    const s = { a: i, b: j };
+    if (i < a.length && to[i] === j) { while (i < a.length && to[i] === j) { i++; j++ } segs.push({ same: true, ...s, n: i - s.a }) }
+    else {
+      while (i < a.length && to[i] < 0) i++;
+      j = i < a.length ? to[i] : b.length;
+      segs.push({ ...s, an: i - s.a, bn: j - s.b });
+    }
+  }
+  return { a, b, segs, plain };
+}
+/* [left, right], each a list of [text, changed]; null when the two lines have too little in common for that to help. */
+function diffWords(x, y) {
+  if (x.length > 4000 || y.length > 4000) return null;
+  const cut = s => s.match(/[\p{L}\p{N}_]+|\s+|[^]/gu) || [], a = cut(x), b = cut(y), to = diffMatch(a, b, "words"), hit = new Set(to), size = l => l.join("").replace(/\s/g, "").length;
+  if (size(a.filter((w, i) => to[i] >= 0)) < .35 * Math.max(size(a), size(b))) return null;
+  const runs = (l, same) => l.reduce((out, w, i) => {
+    // A space between two changed words belongs to the change.
+    const on = !same(i) || (/^\s+$/.test(w) && i > 0 && i < l.length - 1 && !same(i - 1) && !same(i + 1)), last = out[out.length - 1];
+    if (last && last[1] === on) last[0] += w; else out.push([w, on]);
+    return out;
+  }, []);
+  return [runs(a, i => to[i] >= 0), runs(b, j => hit.has(j))];
+}
+/* ---- end of the diff ---- */
+
+/* The comparison covers the window as a dialog and lives outside #app, like the dock, so a render never restarts its previews. */
+const CMP = { el: null, id: null, left: 0, right: 0, tab: "changes", at: -1, diff: null, from: null };
+const CMP_PREVIEW = new Set(["html", "svg", "react", "mermaid"]), CMP_KEEP = 3, CMP_MAX = 2000;
+const cmpWide = matchMedia("(min-width: 900px)");
+const cmpArtifact = () => state.artifacts.find(a => a.id === CMP.id);
+const cmpVersions = a => [...(a.history || []), { version: a.version, content: a.content, at: a.created, now: true }];
+const nLines = (n, what = "") => `${fmtNum(n)}${what && " " + what} line${n === 1 ? "" : "s"}`;
+function compareOpen(id) {
+  const a = state.artifacts.find(x => x.id === id);
+  if (!a?.history?.length) return toast("There is only one version of this artifact.");
+  if (!CMP.el) {
+    const el = CMP.el = document.createElement("section");
+    el.id = "compare"; el.className = "cmp"; el.hidden = true; el.setAttribute("aria-label", "Compare versions");
+    el.innerHTML = `<header class="cmp-head"><div class="cmp-title"><b data-role="name"></b><span class="subtle" data-role="sum"></span></div>
+      <div class="cmp-pick"><select data-cmp-side="left" aria-label="Left version"></select><span class="subtle">to</span><select data-cmp-side="right" aria-label="Right version"></select><span data-role="restore"></span></div>
+      <div class="seg" data-role="tabs"><button data-cmp="changes">Changes</button><button data-cmp="previews">Previews</button></div>
+      <div class="cmp-nav" data-role="nav"><button class="btn tiny" data-cmp="prev" title="Previous change">${I.arrowUp}</button><span data-role="count" aria-live="polite"></span><button class="btn tiny" data-cmp="next" title="Next change">${I.arrowDown}</button></div>
+      <button class="btn tiny cmp-close" data-cmp="close" title="Close">${I.x}</button></header><div class="cmp-body" data-role="body"></div>`;
+    document.body.appendChild(el); nameControls(el);
+    el.addEventListener("click", e => {
+      const b = e.target.closest("[data-cmp],[data-cmp-fold]"); if (!b) return;
+      if (b.dataset.cmpFold) return cmpUnfold(b);
+      switch (b.dataset.cmp) {
+        case "close": return compareClose();
+        case "prev": return cmpStep(-1);
+        case "next": return cmpStep(1);
+        default: CMP.tab = b.dataset.cmp; return cmpPaint();
+      }
+    });
+    el.addEventListener("change", e => { const s = e.target.dataset.cmpSide; if (s) { CMP[s] = Number(e.target.value); cmpPaint() } });
+    cmpWide.addEventListener("change", () => { if (!CMP.el.hidden && CMP.tab === "changes") cmpPaint() });
+  }
+  if (CMP.el.hidden) CMP.from = focusMark(document.activeElement);
+  const n = a.history.length;
+  Object.assign(CMP, { id, left: n - 1, right: n, tab: "changes" });
+  CMP.el.hidden = false; cmpPaint(); dialogSync();
+}
+function compareClose() {
+  if (!CMP.el || CMP.el.hidden) return;
+  CMP.el.hidden = true; CMP.diff = null; CMP.el.querySelector(".cmp-body").replaceChildren();      // stops the previews
+  if (LIVE.dom && !LIVE.dom.root.hidden && LIVE.dom.root.classList.contains("full")) focusBack(CMP.from);
+  CMP.from = null; dialogSync();
+}
+function cmpPaint() {
+  const a = cmpArtifact(); if (!a) return compareClose();
+  const el = CMP.el, q = r => el.querySelector(`[data-role="${r}"]`), all = cmpVersions(a), l = all[CMP.left] || all[0], r = all[CMP.right] || all[all.length - 1];
+  const kind = artifactKind(a.language, a.name, r.content), previews = CMP_PREVIEW.has(kind), body = q("body");
+  if (!previews) CMP.tab = "changes";
+  q("name").textContent = a.name;
+  for (const [side, v] of [["left", l], ["right", r]]) el.querySelector(`[data-cmp-side="${side}"]`).innerHTML = all.map((x, i) => `<option value="${i}" ${x === v ? "selected" : ""}>v${esc(x.version)}${x.now ? " (current)" : ""} · ${esc(fmtTime(x.at))}</option>`).join("");
+  const old = !l.now ? l : !r.now ? r : null;
+  q("restore").innerHTML = old ? `<button class="btn tiny" data-restore-version="${esc(a.id)}:${esc(old.version)}" title="The current version is kept as an earlier one">Restore v${esc(old.version)}</button>` : "";
+  q("tabs").hidden = !previews; q("nav").hidden = CMP.tab !== "changes";
+  el.querySelectorAll(".seg [data-cmp]").forEach(b => { const on = b.dataset.cmp === CMP.tab; b.classList.toggle("active", on); b.setAttribute("aria-pressed", on) });
+  const d = CMP.diff = diffLines(l.content, r.content), hunks = d.segs.filter(s => !s.same), sum = k => hunks.reduce((n, s) => n + s[k], 0);
+  q("sum").textContent = hunks.length ? `${nLines(sum("bn"))} added, ${fmtNum(sum("an"))} removed` : l.content === r.content ? "No differences" : "Only the line endings differ";
+  CMP.at = -1; cmpCount();
+  body.scrollTop = 0;
+  if (CMP.tab === "previews") {
+    const files = artifactFiles(a);
+    body.innerHTML = `<div class="cmp-previews">${[l, r].map(v => `<figure><figcaption>v${esc(v.version)}${v.now ? " (current)" : ""}<span class="subtle"></span></figcaption><iframe sandbox="${SANDBOX}" title="Preview of v${esc(v.version)}"></iframe></figure>`).join("")}</div>`;
+    [l, r].forEach((v, i) => { const doc = artifactDoc(kind, v.content, a.name, files), f = body.querySelectorAll("figure")[i]; f.querySelector("iframe").srcdoc = doc.html; f.querySelector(".subtle").textContent = usesText(doc.used) });
+    return;
+  }
+  const last = d.segs.length - 1, tall = rows => `style="contain-intrinsic-size:auto ${rows * 20}px"`;      // parts off screen are not laid out; this is their size until then
+  let h = 0;
+  body.innerHTML = !hunks.length ? `<div class="empty">${l.content === r.content ? "These two versions are the same." : "The text is the same. Only the line endings differ."}</div>`
+    : `<div class="cmp-lines ${cmpWide.matches ? "two" : "one"}">${d.segs.map((s, i) => {
+      if (!s.same) { const n = cmpSize(s); return `<div class="cmp-part cmp-hunk" data-hunk="${h++}" ${tall(Math.min(n, CMP_MAX))}>${cmpRows(s, 0, Math.min(n, CMP_MAX))}${n > CMP_MAX ? cmpFold(i, CMP_MAX, n) : ""}</div>` }
+      const from = i ? CMP_KEEP : 0, to = s.n - (i < last ? CMP_KEEP : 0);
+      const fold = to - from >= 4;
+      return `<div class="cmp-part" ${tall(fold ? from + s.n - to + 2 : s.n)}>${fold ? cmpRows(s, 0, from) + cmpFold(i, from, to) + cmpRows(s, to, s.n) : cmpRows(s, 0, s.n)}</div>`;
+    }).join("")}</div>`;
+}
+/* The rows of one stretch: a changed one has both sides next to each other, or the old lines above the new ones. */
+const cmpSize = s => s.same ? s.n : cmpWide.matches ? Math.max(s.an, s.bn) : s.an + s.bn;
+const cmpFold = (i, from, to) => `<button class="cmp-fold" data-cmp-fold="${i}:${from}:${to}">${nLines(to - from, CMP.diff.segs[i].same ? "unchanged" : "more changed")}</button>`;
+function cmpRows(s, from, to) {
+  const { a, b, plain } = CMP.diff, two = cmpWide.matches, out = [], words = new Map();
+  const text = (runs, line) => runs ? runs.map(([t, on]) => on ? `<mark>${esc(t)}</mark>` : esc(t)).join("") : esc(line);
+  const cell = (n, sign, html) => `<span class="cmp-n">${n + 1}</span><code class="${sign === "+" ? "add" : sign === "-" ? "del" : ""}"><span class="cmp-s">${sign || " "}</span>${html}</code>`;
+  const none = `<span class="cmp-n"></span><code class="none"></code>`;
+  const pair = i => { if (!words.has(i)) words.set(i, plain || i >= s.an || i >= s.bn ? null : diffWords(a[s.a + i], b[s.b + i])); return words.get(i) };
+  for (let i = from; i < to; i++) {
+    let row;
+    if (s.same) row = two ? cell(s.a + i, "", esc(a[s.a + i])) + cell(s.b + i, "", esc(b[s.b + i])) : `<span class="cmp-n">${s.a + i + 1}</span>` + cell(s.b + i, "", esc(b[s.b + i]));
+    else if (two) row = (i < s.an ? cell(s.a + i, "-", text(pair(i)?.[0], a[s.a + i])) : none) + (i < s.bn ? cell(s.b + i, "+", text(pair(i)?.[1], b[s.b + i])) : none);
+    else if (i < s.an) row = cell(s.a + i, "-", text(pair(i)?.[0], a[s.a + i])).replace("<code", `<span class="cmp-n"></span><code`);
+    else { const j = i - s.an; row = `<span class="cmp-n"></span>` + cell(s.b + j, "+", text(pair(j)?.[1], b[s.b + j])) }
+    out.push(`<div class="cmp-row">${row}</div>`);
+  }
+  return out.join("");
+}
+function cmpUnfold(b) {
+  const [i, from, to] = b.dataset.cmpFold.split(":").map(Number), end = Math.min(to, from + CMP_MAX), box = document.createElement("div");
+  box.tabIndex = -1; box.innerHTML = cmpRows(CMP.diff.segs[i], from, end) + (end < to ? cmpFold(i, end, to) : "");
+  b.replaceWith(box); box.focus({ preventScroll: true });
+}
+function cmpCount() {
+  const n = CMP.diff.segs.filter(s => !s.same).length;
+  CMP.el.querySelector('[data-role="count"]').textContent = CMP.at < 0 ? `${fmtNum(n)} change${n === 1 ? "" : "s"}` : `${fmtNum(CMP.at + 1)} of ${fmtNum(n)}`;
+  CMP.el.querySelectorAll('[data-cmp="prev"],[data-cmp="next"]').forEach(b => { b.disabled = !n });
+}
+function cmpStep(by) {
+  const all = CMP.el.querySelectorAll(".cmp-hunk"); if (!all.length) return;
+  all[CMP.at]?.classList.remove("on");
+  CMP.at = CMP.at < 0 ? (by > 0 ? 0 : all.length - 1) : (CMP.at + by + all.length) % all.length;
+  const h = all[CMP.at], body = CMP.el.querySelector(".cmp-body"); h.classList.add("on");
+  const place = () => { if (h.isConnected) body.scrollTop += h.getBoundingClientRect().top - body.getBoundingClientRect().top - Math.max(24, (body.clientHeight - h.offsetHeight) / 3) };
+  place(); requestAnimationFrame(() => requestAnimationFrame(place));      // again once the parts scrolled past have their real size
+  cmpCount();
 }
 
 /* Chat messages show a card where an artifact block was, not a wall of code. */
@@ -13375,6 +13698,7 @@ document.addEventListener("input", e => {
     state.chatQuery = e.target.value; state._chatSearchCaret = e.target.selectionStart;
     render();
   }
+  if (e.target?.id === "artifactQuery") { state.artifactQuery = e.target.value; render() }
 });
 document.addEventListener("keydown", e => {
   if (!SLASH.el || SLASH.el.hidden || e.target?.id !== "chatInput") return;
@@ -13744,10 +14068,10 @@ document.addEventListener("change", async e => {
 /* Static render of the current artifact as a PNG data URL (scripts do not run,
    so canvas-drawn content is not captured). */
 async function snapshotDataUrl() {
-  const { e, content } = dockCurrent();
+  const { list, e, content } = dockCurrent();
   if (!e) throw new Error("nothing to snapshot");
   const W = 1280, H = 800;
-  const doc = artifactSrcdoc(e.kind, content, e.name);
+  const doc = artifactDoc(e.kind, content, e.name, dockFiles(list, e)).html;
   const html = doc.replace(/<script[\s\S]*?<\/script>/gi, "").replace(/^[\s\S]*?<body[^>]*>/i, "").replace(/<\/body>[\s\S]*$/i, "");
   const styles = (doc.match(/<style[\s\S]*?<\/style>/gi) || []).join("");
   const xhtml = new XMLSerializer().serializeToString(new DOMParser().parseFromString(`<div xmlns="http://www.w3.org/1999/xhtml" style="width:${W}px;height:${H}px;overflow:hidden;background:#fff">${styles}${html}</div>`, "text/html").body.firstChild);
@@ -14781,12 +15105,13 @@ function focusBack(f) {
   if (el && el !== document.activeElement) el.focus({ preventScroll: true });
   return !!el && el === document.activeElement;
 }
-/* The chats drawer, the phone menu and an artifact that fills the screen are dialogs: the focus goes in, stays in, and returns to what opened them. */
+/* The chats drawer, the phone menu, a comparison and an artifact that fills the screen are dialogs: the focus goes in, stays in, and returns to what opened them. */
 const DLG = { kind: "", el: null, opener: null };
 function dialogSync() {
   const dock = LIVE.dom?.root, full = !!dock && !dock.hidden && dock.classList.contains("full");
-  const el = full ? dock : state.chatsOpen ? $(".chats-drawer") : state.sideDrawer && state.layout !== "simple" && matchMedia("(max-width: 940px)").matches ? $(".side") : null;
-  const kind = !el ? "" : full ? "dock" : state.chatsOpen ? "chats" : "menu", was = DLG.kind, left = DLG.el;
+  const cmp = CMP.el && !CMP.el.hidden ? CMP.el : null;
+  const el = cmp || (full ? dock : state.chatsOpen ? $(".chats-drawer") : state.sideDrawer && state.layout !== "simple" && matchMedia("(max-width: 940px)").matches ? $(".side") : null);
+  const kind = !el ? "" : cmp ? "compare" : full ? "dock" : state.chatsOpen ? "chats" : "menu", was = DLG.kind, left = DLG.el;
   if (dock && !full && dock.hasAttribute("aria-modal")) ["role", "aria-modal", "tabindex"].forEach(n => dock.removeAttribute(n));
   if (el) { el.setAttribute("role", "dialog"); el.setAttribute("aria-modal", "true"); el.tabIndex = -1 }
   if (kind && !was) DLG.opener = focusMark(document.activeElement);
@@ -14795,7 +15120,7 @@ function dialogSync() {
   if (el) { if (!el.contains(on) && !dialogOver(on)) el.focus({ preventScroll: true }) }
   else if (was) {
     const o = DLG.opener; DLG.opener = null;
-    if ((on === document.body || left?.contains(on) || on.closest(".side")) && !focusBack(o)) $({ chats: '[data-action="chats-toggle"]', menu: '[data-action="side-open"]', dock: "#dockPill" }[was])?.focus({ preventScroll: true });
+    if ((on === document.body || left?.contains(on) || on.closest(".side")) && !focusBack(o)) $({ chats: '[data-action="chats-toggle"]', menu: '[data-action="side-open"]', dock: "#dockPill", compare: '[data-dock="compare"],[data-action="compare-artifact"]' }[was])?.focus({ preventScroll: true });
   }
 }
 /* Things that may sit on top of a dialog and take the focus from it. */
@@ -14810,7 +15135,8 @@ document.addEventListener("keydown", e => {
 document.addEventListener("keydown", e => {
   if (e.key !== "Escape" || e.defaultPrevented || !DLG.kind || dialogOver(e.target)) return;
   e.preventDefault(); e.stopImmediatePropagation();          // closes the dialog, and does not also stop the run
-  if (DLG.kind === "dock") { if (LIVE.full && window.innerWidth >= 900) { LIVE.full = false; dockSchedule(true) } else dockClose() }
+  if (DLG.kind === "compare") compareClose();
+  else if (DLG.kind === "dock") { if (LIVE.full && window.innerWidth >= 900) { LIVE.full = false; dockSchedule(true) } else dockClose() }
   else { state.chatsOpen = DLG.kind === "chats" ? false : state.chatsOpen; if (DLG.kind === "menu") state.sideDrawer = false; state.exportingId = null; render() }
 });
 /* Every field gets a spoken name from the label you can see next to it, and a button that is only an icon gets its tooltip. */
@@ -15559,8 +15885,77 @@ function renderWorkspace() {
 }
 
 /* ---------------------------------------------------------------- artifacts */
+/* ---- a .zip without compression, for "Download all" ---- */
+const CRC_TABLE = Int32Array.from({ length: 256 }, (_, n) => { for (let k = 0; k < 8; k++) n = n & 1 ? (n >>> 1) ^ 0xEDB88320 : n >>> 1; return n });
+function crc32(u8) { let c = -1; for (let i = 0; i < u8.length; i++) c = CRC_TABLE[(c ^ u8[i]) & 255] ^ (c >>> 8); return (c ^ -1) >>> 0 }
+/* files: [{ name, data: string or bytes, at }]. Names are written as UTF-8 and say so (flag bit 11). */
+function zipStore(files) {
+  if (files.length > 65535) throw new Error("Too many files for one .zip.");
+  const enc = new TextEncoder(), body = [], dir = [];
+  let at = 0, dirSize = 0;
+  const head = (n, fill) => { const u = new Uint8Array(n), v = new DataView(u.buffer); let p = 0; fill((size, x) => { v["setUint" + size * 8](p, x, true); p += size }); return u };
+  for (const f of files) {
+    const name = enc.encode(f.name), data = typeof f.data === "string" ? enc.encode(f.data) : f.data, crc = crc32(data);
+    let t = new Date(f.at || Date.now()); if (!(t.getFullYear() >= 1980 && t.getFullYear() < 2108)) t = new Date(1980, 0, 1);
+    const same = w => { w(2, 20); w(2, 0x800); w(2, 0); w(2, t.getHours() << 11 | t.getMinutes() << 5 | t.getSeconds() >> 1); w(2, (t.getFullYear() - 1980) << 9 | (t.getMonth() + 1) << 5 | t.getDate()); w(4, crc); w(4, data.length); w(4, data.length); w(2, name.length); w(2, 0) };
+    body.push(head(30, w => { w(4, 0x04034b50); same(w) }), name, data);
+    dir.push(head(46, w => { w(4, 0x02014b50); w(2, 20); same(w); w(2, 0); w(2, 0); w(2, 0); w(4, 0); w(4, at) }), name);
+    at += 30 + name.length + data.length; dirSize += 46 + name.length;
+    if (at + dirSize > 0xfffffff0) throw new Error("Too much for one .zip.");
+  }
+  const parts = [...body, ...dir, head(22, w => { w(4, 0x06054b50); w(2, 0); w(2, 0); w(2, files.length); w(2, files.length); w(4, dirSize); w(4, at); w(2, 0) })], out = new Uint8Array(at + dirSize + 22);
+  let p = 0; for (const x of parts) { out.set(x, p); p += x.length }
+  return out;
+}
+/* One name that every system accepts, not yet in `used`: no folders, no "..", no control or direction marks, nothing Windows reserves. */
+function zipName(name, used) {
+  const size = s => new TextEncoder().encode(s).length;
+  let n = String(name).normalize("NFC").replace(/[\u0000-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, "").replace(/[<>:"/\\|?*]/g, "-").replace(/\.{2,}/g, ".").replace(/^\s+|[\s.]+$/g, "") || "file";
+  if (/^(con|prn|aux|nul|conin\$|conout\$|com[\d¹²³]|lpt[\d¹²³])\s*(\.|$)/i.test(n)) n = "_" + n;
+  const ext = (n.match(/[^.](\.[^.\s]{1,12})$/) || [])[1] || "";
+  let stem = [...n.slice(0, n.length - ext.length)];
+  while (size(stem.join("") + ext) > 190) stem.pop();
+  stem = stem.join("");
+  let out = stem + ext;
+  for (let i = 2; used.has(out.toLowerCase()); i++) out = `${stem} (${i})${ext}`;
+  used.add(out.toLowerCase());
+  return out;
+}
+/* ---- end of the zip ---- */
+/* The artifacts the list shows, and what "Download all" puts in the file: the newest of each name in each chat, older ones apart. */
+function artifactsShown() {
+  const q = state.artifactQuery.trim().toLowerCase();
+  return q ? state.artifacts.filter(a => [a.name, a.language, a.description].some(x => String(x || "").toLowerCase().includes(q))) : state.artifacts;
+}
+function artifactGroups(shown = artifactsShown()) {
+  const key = a => artifactChat(a) + "\n" + a.name, want = new Set(shown.map(key)), by = new Map();
+  for (const a of state.artifacts) { const k = key(a); if (want.has(k)) by.has(k) ? by.get(k).push(a) : by.set(k, [a]) }
+  return [...by.values()];
+}
+function artifactsZip(older) {
+  const groups = artifactGroups(), chats = new Map(), folders = new Set(), names = {}, seen = new Set(), files = [], rows = [];
+  for (const [a] of groups) { const c = artifactChat(a); if (!chats.has(c)) chats.set(c, "") }
+  // A folder per chat when there is more than one, so an index.html still sits next to its own app.js.
+  if (chats.size > 1) for (const c of chats.keys()) chats.set(c, zipName((state.sessions.find(s => s.id === c)?.title || (c ? "Run" : "Other")).slice(0, 60), folders) + "/");
+  const put = (root, dir, name, data, at) => { const path = root + dir + zipName(name, names[root + dir] ||= new Set()); files.push({ name: path, data, at }); return path };
+  const link = (path, text) => `<a href="${esc(path.split("/").map(encodeURIComponent).join("/"))}">${esc(text)}</a>`;
+  const id = (a, v) => JSON.stringify([a.name, v.version, v.content]);
+  for (const g of groups) seen.add(id(g[0], g[0]));
+  for (const g of groups) {
+    const a = g[0], dir = chats.get(artifactChat(a)), path = put("artifacts/", dir, a.name, a.content, a.created), olds = [];
+    if (older) {
+      const all = g.flatMap(x => [...(x === a ? [] : [{ version: x.version, content: x.content, at: x.created }]), ...(x.history || [])]).sort((x, y) => y.version - x.version);
+      for (const v of all) { const k = id(a, v); if (seen.has(k)) continue; seen.add(k); olds.push(link(put("versions/", dir, a.name.replace(/(\.[^.]*)?$/, x => ".v" + v.version + x), v.content, v.at), "v" + v.version)) }
+    }
+    rows.push(`<tr><td>${link(path, a.name)}</td><td>${esc(dir.slice(0, -1))}</td><td>v${esc(a.version)}</td><td>${bytes(new Blob([a.content]).size)}</td><td>${esc(fmtTime(a.created))}</td>${older ? `<td>${olds.join(" ")}</td>` : ""}</tr>`);
+  }
+  const page = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Artifacts</title><style>:root{color-scheme:light dark}body{font:15px/1.6 system-ui,sans-serif;max-width:1000px;margin:0 auto;padding:32px 20px}div{overflow-x:auto}table{border-collapse:collapse;width:100%}th,td{text-align:left;padding:8px 10px;border-bottom:1px solid #8884}td:first-child{overflow-wrap:anywhere}</style></head><body><h1>Artifacts</h1><p>${groups.length} file${groups.length === 1 ? "" : "s"}, saved from SWARM OS on ${esc(new Date().toLocaleString())}.</p><div><table><thead><tr><th>Name</th><th>Chat</th><th>Version</th><th>Size</th><th>Saved</th>${older ? "<th>Older versions</th>" : ""}</tr></thead><tbody>${rows.join("")}</tbody></table></div></body></html>`;
+  return zipStore([{ name: "index.html", data: page }, ...files]);
+}
+
 function renderArtifacts() {
   const sel = state.artifacts.find(a => a.id === state.selectedArtifact) || state.artifacts[0] || null;
+  const live = sel && state.artifactPreview && isHtmlArtifact(sel) ? projectDoc(sel.content, artifactFiles(sel)) : null, shown = artifactsShown(), count = artifactGroups(shown).length;
   return `<div class="grid">
     ${hero("Artifacts", "Anything a model writes as code becomes a real file here — versioned, downloadable, and for HTML, rendered live in a sandboxed frame.",
       `<button class="btn primary" data-action="new-artifact">Blank artifact</button>
@@ -15569,22 +15964,25 @@ function renderArtifacts() {
       <div class="panel">
         ${sel ? `
           <div class="panel-title"><div><h3>${esc(sel.name)}</h3><p>${esc(sel.language)} · v${esc(sel.version)} · ${bytes(sel.content.length)} · ${fmtTime(sel.created)}${sel.source ? " · from " + esc(sel.source) : ""}</p></div>
-            <div class="row">${isHtmlArtifact(sel) ? `<button class="btn small" data-action="toggle-artifact-preview">${state.artifactPreview ? "Show source" : "Render it"}</button>` : ""}<button class="btn small" data-action="save-artifact-edit">Save edit</button></div></div>
+            <div class="row">${isHtmlArtifact(sel) ? `<button class="btn small" data-action="toggle-artifact-preview">${state.artifactPreview ? "Show source" : "Render it"}</button>` : ""}${sel.history?.length ? `<button class="btn small" data-action="compare-artifact">Compare</button>` : ""}<button class="btn small" data-action="save-artifact-edit">Save edit</button></div></div>
           ${sel.description ? `<p class="subtle" style="margin-bottom:10px">${esc(sel.description)}</p>` : ""}
-          ${state.artifactPreview && isHtmlArtifact(sel)
-            ? `<iframe class="preview-frame" style="height:64dvh" sandbox="allow-scripts allow-forms allow-modals" srcdoc="${esc(sel.content)}"></iframe>`
+          ${live
+            ? `<iframe class="preview-frame" style="height:64dvh" sandbox="allow-scripts allow-forms allow-modals" srcdoc="${esc(live.html)}"></iframe>${live.used.length ? `<p class="subtle" style="margin-top:6px">${esc(usesText(live.used))}</p>` : ""}`
             : `<textarea id="artifactEditor" class="mono" style="min-height:60dvh;line-height:1.55">${esc(sel.content)}</textarea>`}
           ${sel.history?.length ? `<div class="row" style="margin-top:10px"><span class="subtle">Earlier versions:</span>${sel.history.map(h => `<button class="btn tiny" data-restore-version="${esc(sel.id)}:${esc(h.version)}">v${esc(h.version)}</button>`).join("")}</div>` : ""}
         ` : `<div class="empty">No artifacts yet. Ask the orchestrator to build something.</div>`}
       </div>
       <aside class="side-panel">
         <div class="mini-card"><h4>All artifacts (${state.artifacts.length})</h4>
+          ${state.artifacts.length ? `<input id="artifactQuery" placeholder="Filter by name or type" value="${esc(state.artifactQuery)}" autocomplete="off">
+          <div class="spread" style="margin:9px 0"><label class="row" style="gap:7px;font-size:12.5px"><input type="checkbox" data-action="zip-older" ${state.zipOlder ? "checked" : ""}>Include older versions</label>
+            <button class="btn small" data-action="download-all" title="Save these files as one .zip" ${count ? "" : "disabled"}>${I.download} Download all (${fmtNum(count)})</button></div>` : ""}
           <div class="scroll" style="max-height:62dvh">
-            ${state.artifacts.map(a => `<div class="rowitem ${a.id === sel?.id ? "" : ""}" style="${a.id === sel?.id ? "border-color:var(--accent)" : ""}">
+            ${shown.map(a => `<div class="rowitem ${a.id === sel?.id ? "" : ""}" style="${a.id === sel?.id ? "border-color:var(--accent)" : ""}">
               <span class="ico">${isHtmlArtifact(a) ? I.globe : I.shapes}</span>
               <div class="info"><b class="nowrap">${esc(a.name)}</b><p>${esc(a.language)} · v${esc(a.version)} · ${fmtTime(a.created)}</p></div>
               <button class="btn tiny" data-open-artifact="${esc(a.id)}">open</button>
-            </div>`).join("") || `<p class="subtle">Empty.</p>`}
+            </div>`).join("") || `<p class="subtle">${state.artifacts.length ? "No artifact matches." : "Empty."}</p>`}
           </div>
         </div>
       </aside>
@@ -16149,6 +16547,7 @@ function bind() {
         if (isHtmlArtifact(a)) state.livePreview = a.content;
         if (await savePut("artifacts", a)) toast("Restored v" + v + " as v" + a.version);
         render();
+        if (CMP.el && !CMP.el.hidden) compareOpen(a.id);
       }
       return;
     }
@@ -16375,6 +16774,12 @@ async function doAction(action, el) {
 
     case "new-artifact": { const a = await addArtifact({ name: "untitled.html", language: "html", content: "<!doctype html>\n<html>\n<body>\n  <h1>New artifact</h1>\n</body>\n</html>", source: "manual" }); state.selectedArtifact = a.id; return go("artifacts") }
     case "download-artifact": { const a = selArtifact(); if (a) download(a.name, a.content, "text/plain"); return }
+    case "compare-artifact": return compareOpen(selArtifact()?.id);
+    case "zip-older": { state.zipOlder = !state.zipOlder; return render() }
+    case "download-all": {
+      try { download("swarm-os-artifacts-" + ts().slice(0, 10) + ".zip", artifactsZip(state.zipOlder), "application/zip") } catch (err) { toast(err.message, { kind: "error" }) }
+      return;
+    }
     case "copy-artifact": { const a = selArtifact(); return copyText(a?.content || "") }
     case "delete-artifact": {
       const a = selArtifact(); if (!a) return;
@@ -20183,7 +20588,7 @@ Object.assign(window.SWARM, {
   toast, shellToast, shellEmpty, shellFuzzy, shellRank, shellKeysOpen, shellKeysClose, openCmdk, closeCmdk, shellTyping,
   shellContrast, shellReadable, shellOnAccent, shellApplySkin: applySkin, shellThemeSkin: themeSkin,
 
-  MSGS, md,
+  MSGS, md, CMP, compareOpen, compareClose, diffLines, projectDoc, artifactsZip,
 
   CHATX, chatContext, chatMentions, chatCandidates, chatSplit, chatFollowUps, chatFindRun, chatEnqueue, chatTick,
 
