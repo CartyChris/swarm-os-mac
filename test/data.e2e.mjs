@@ -316,6 +316,6 @@ test("all-time totals outlive the audit log, which is trimmed at start", { skip,
   });
   await settle(p);
   const row = await p.evaluate(async () => { const r = SWARM.usageDaily().find((x) => x.model === "gpt-nobody-knows"), v = (await SWARM.DB.get("kv", "usageDaily")).value; return [r, !!v[r.day]["openai:gpt-nobody-knows"]]; });
-  assert.deepEqual({ ...row[0], day: "" }, { day: "", provider: "openai", model: "gpt-nobody-knows", calls: 1, failed: 0, cost: 0, tokens: 120, in: 100, out: 20, cached: 60, unknown: 1 }); assert.equal(row[1], true);
+  assert.deepEqual({ ...row[0], day: "" }, { day: "", provider: "openai", model: "gpt-nobody-knows", calls: 1, failed: 0, cost: 0, tokens: 120, in: 100, out: 20, cached: 60, unknown: 1, saved: 0 }); assert.equal(row[1], true);
   await close();
 });

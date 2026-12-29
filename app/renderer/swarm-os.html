@@ -1139,6 +1139,22 @@ html[data-glass] .board-col{box-shadow:0 1px 2px rgba(0,0,0,.08)}
 .insight-refs svg,.insight-group svg{width:12px;height:12px;vertical-align:-2px}
 .insight-group{margin:14px 0 4px;font-size:12.5px;font-weight:650}.insight-group .subtle{font-weight:400;margin-left:8px}
 .insight-cmp th:first-child{width:22%}.insight-cmp td{overflow-wrap:anywhere}.insight-best{color:var(--green);font-weight:650}
+.usage{--s0:var(--accent);--s1:var(--blue);--s2:var(--violet);--s3:var(--green);--s4:var(--red);--s5:var(--muted)}
+/* Hues spread evenly from the accent stay apart in every theme; accent, violet and green are nearly alike in some. */
+@supports (color:oklch(from red l c h)){.usage{--s0:oklch(from var(--accent) .62 .15 h);--s1:oklch(from var(--accent) .57 .15 calc(h + 144));--s2:oklch(from var(--accent) .62 .16 calc(h + 288));--s3:oklch(from var(--accent) .57 .14 calc(h + 72));--s4:oklch(from var(--accent) .62 .14 calc(h + 216))}}
+#usagePat{position:absolute}#usagePat .s0{fill:var(--s0)}#usagePat .s1{fill:var(--s1)}#usagePat .s2{fill:var(--s2)}#usagePat .s3{fill:var(--s3)}#usagePat .s4{fill:var(--s4)}#usagePat .s5{fill:var(--s5)}
+#usagePat path{stroke:var(--bg);stroke-width:1.2;fill:none;opacity:.6}#usagePat circle{fill:var(--bg);opacity:.65}
+.usage-cards{display:grid;gap:var(--gap);grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr))}.usage-card h3{margin:0 0 2px}.usage-card .insight-sub{margin-bottom:0;line-height:1.55}
+.usage-link{background:none;border:0;padding:4px 0 0;color:var(--text);font:inherit;font-size:11.5px;text-align:left;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+.usage-chart{display:grid;grid-template-columns:52px minmax(0,1fr)}.usage-chart svg{display:block}.usage-plot{width:100%}
+.usage-chart text{fill:var(--muted);font-size:10.5px;font-variant-numeric:tabular-nums}.usage-plot line{stroke:var(--line)}
+.usage-bar{outline:none}.usage-bar .h{fill:transparent}.usage-bar:hover .h{fill:var(--panel3)}.usage-bar:focus-visible .h{fill:var(--panel3);stroke:var(--accent);stroke-width:1.5}
+.usage-bar .s{x:calc(var(--c) - min(18px,var(--w)/2));width:min(36px,var(--w))}.usage-bar .q{fill:none;stroke:var(--text);stroke-width:1.2}
+.usage-legend{list-style:none;margin:14px 0 0;padding:0;display:grid;gap:7px 22px;grid-template-columns:repeat(auto-fit,minmax(min(100%,270px),1fr));font-size:12.5px}
+.usage-legend li{display:flex;gap:8px;align-items:center;min-width:0}.usage-legend svg{flex:none}.usage-legend li>span:first-of-type{flex:1;min-width:0;overflow-wrap:anywhere}.usage-legend b{font-weight:600}.usage-legend .n{font-variant-numeric:tabular-nums;white-space:nowrap}
+.usage-table{max-height:340px;overflow:auto}.usage-table table.data{display:table;width:100%}.usage-table th{position:sticky;top:0;background:var(--bg2)}.usage-table:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.usage-note{margin:10px 0 0}.usage-pace{margin:0 0 14px;font-size:13.5px}
+.usage-empty p{max-width:56ch;margin:6px auto 12px}
 .insight-dupe{border:1px solid var(--line2);border-radius:var(--r3);padding:10px 12px;margin-bottom:8px;font-size:12.5px}.insight-dupe p{margin:0 0 6px}
 
 </style>
@@ -4159,7 +4175,7 @@ async function tabsApply() {
 
 /* Totals that do not shrink when the audit log is trimmed: per day and model. */
 const USAGE = { days: {}, todo: {}, busy: false };
-const USAGE_ZERO = { calls: 0, failed: 0, cost: 0, tokens: 0, in: 0, out: 0, cached: 0, unknown: 0 };
+const USAGE_ZERO = { calls: 0, failed: 0, cost: 0, tokens: 0, in: 0, out: 0, cached: 0, unknown: 0, saved: 0 };
 function usageInto(days, day, ref, d) {
   const o = days[day] ||= {}, r = o[ref] ||= { ...USAGE_ZERO };
   for (const k of Object.keys(USAGE_ZERO)) r[k] = (Number(r[k]) || 0) + (Number(d[k]) || 0);
@@ -4167,11 +4183,11 @@ function usageInto(days, day, ref, d) {
 }
 function usageMerge(days, more) { for (const [day, refs] of Object.entries(more)) for (const [ref, d] of Object.entries(refs)) usageInto(days, day, ref, d); return days }
 /* Called once per answered model call. A paid call without a price counts as "unknown", never as free. */
-function usageNote(pid, model, usage, cost) {
+function usageNote(pid, model, usage, cost, saved = 0) {
   const p = providerCfg(pid) || {}, own = p.subscription || p.local || p.free || p.wire === "cli" || isFreeRef({ provider: pid, model });
   const known = own || cost > 0 || (cost != null && usage && (usage.cost != null || !!modelPrice(model)));
   const n = usage?.prompt_tokens || 0, out = usage?.completion_tokens || 0;
-  usageAdd(pid + ":" + model, { calls: 1, cost: cost || 0, tokens: usage?.total_tokens || n + out, in: n, out, cached: usage?.prompt_tokens_details?.cached_tokens ?? usage?.cache_read_input_tokens ?? usage?.prompt_cache_hit_tokens ?? 0, unknown: known ? 0 : 1 });
+  usageAdd(pid + ":" + model, { calls: 1, cost: cost || 0, tokens: usage?.total_tokens || n + out, in: n, out, cached: usage?.prompt_tokens_details?.cached_tokens ?? usage?.cache_read_input_tokens ?? usage?.prompt_cache_hit_tokens ?? 0, unknown: known ? 0 : 1, saved });
 }
 function usageAdd(ref, d) { const day = routeDay(Date.now()); usageInto(USAGE.days, day, ref, d); usageInto(USAGE.todo, day, ref, d); usageFlush() }
 async function usageFlush() {
@@ -4182,7 +4198,7 @@ async function usageFlush() {
   catch { usageMerge(USAGE.todo, send) }
   USAGE.busy = false; if (ok) usageFlush();
 }
-/* One row per day and model, oldest first: { day, provider, model, calls, failed, cost, tokens, in, out, cached, unknown }. */
+/* One row per day and model, oldest first: { day, provider, model, calls, failed, cost, tokens, in, out, cached, unknown, saved }. */
 function usageDaily() {
   return Object.keys(USAGE.days).sort().flatMap(day => Object.entries(USAGE.days[day]).map(([ref, r]) => ({ day, provider: ref.slice(0, ref.indexOf(":")), model: ref.slice(ref.indexOf(":") + 1), ...r })));
 }
@@ -5539,7 +5555,7 @@ function parseAnthropicResponse(data, fallbackModel) {
 function recordUsage(pid, model, usage, ms, { asked, guess, run = RUN } = {}) {
   const m = run.metrics;
   m.calls++;
-  let cost = 0, unknown = false;
+  let cost = 0, unknown = false, saved = 0;
   const price = usage || guess ? callPrice(pid, [asked, model]) : null;
   if (usage) {
     const pt = usage.prompt_tokens || 0, ct = usage.completion_tokens || 0;
@@ -5551,7 +5567,7 @@ function recordUsage(pid, model, usage, ms, { asked, guess, run = RUN } = {}) {
     m.cost += cost;
     const c = usageCache(usage);
     m.cachedTokens += c.read;
-    if (price) m.saved += (c.read * (price.in - price.read) - c.write * (price.write - price.in)) / 1e6;
+    if (price) m.saved += saved = (c.read * (price.in - price.read) - c.write * (price.write - price.in)) / 1e6;
   } else if (guess && !(price && !price.in && !price.out)) unknown = true;
   let assumed = 0;
   if (unknown) {
@@ -5570,7 +5586,7 @@ function recordUsage(pid, model, usage, ms, { asked, guess, run = RUN } = {}) {
   const p = m.byProvider[pid] || (m.byProvider[pid] = { calls: 0, tokens: 0, cost: 0, subscription: !!providerCfg(pid).subscription });
   p.calls++; if (unknown) p.unknown = (p.unknown || 0) + 1; if (usage) { p.tokens += usage.total_tokens || 0; p.cost += cost }
   routeSpendNote(cost, assumed, run);
-  usageNote(pid, model, usage, unknown ? null : cost);
+  usageNote(pid, model, usage, unknown ? null : cost, saved);
   return unknown ? null : cost;
 }
 /* An automation runs beside the chat with metrics and a Stop of its own: { metrics, abort }, found by agent id.
@@ -15014,6 +15030,7 @@ const VIEWS = [
   { id: "memory", glyph: I.brain, label: "Memory", count: () => (state.memories || []).length || null },
   { id: "dreams", glyph: I.moon, label: "Dreaming", count: () => (state.memories || []).filter(m => m.kind === "dream").length || null },
   { id: "activity", glyph: I.scrollText, label: "Audit log", count: () => state.events.length || null },
+  { id: "usage", glyph: I.coins, label: "Usage", count: () => null },
   { id: "monitor", glyph: I.gauge, label: "Telemetry", count: () => null },
   { id: "trace", glyph: I.activity, label: "Trace", count: () => RUN.spans.length || null },
   { id: "evals", glyph: I.flaskConical, label: "Evals", count: () => (state.evalRuns || []).length || null },
@@ -15034,7 +15051,7 @@ const GROUPS = [
   { id: "swarm", glyph: I.network, label: "Swarm", views: ["board", "swarm", "multiplayer", "tasks", "dod", "jev", "router", "arena"], hint: "Agents, tasks, done criteria" },
   { id: "build", glyph: I.hammer, label: "Build", views: ["artifacts", "linuxos", "terminal", "desktop", "automations", "workflows", "workspace", "ops", "sandbox"], hint: "Artifacts, terminal, desktop, workflows" },
   { id: "memory", glyph: I.brain, label: "Memory", views: ["memory", "dreams"], hint: "Long-term memory and Dreaming" },
-  { id: "activity", glyph: I.scrollText, label: "Activity", views: ["activity", "monitor", "trace", "evals", "runs"], hint: "Audit log, telemetry, evals" },
+  { id: "activity", glyph: I.scrollText, label: "Activity", views: ["activity", "usage", "monitor", "trace", "evals", "runs"], hint: "Audit log, usage, telemetry, evals" },
   { id: "tools", glyph: I.wrench, label: "Tools", views: ["browser", "tools", "skills", "library", "bridge"], hint: "Browser, MCP, skills, CLIs" },
   { id: "settings", glyph: I.settings, label: "Settings", views: ["providers", "free", "studio", "backup"], hint: "Models, keys, themes, backup" }
 ];
@@ -15331,6 +15348,7 @@ function renderView() {
     case "ops": return renderOps();
     case "workspace": return renderWorkspace();
     case "artifacts": return renderArtifacts();
+    case "usage": return renderUsage();
     case "monitor": return renderMonitor();
     case "runs": return renderHistory();
     case "chat": return renderChatTab();
@@ -16958,6 +16976,7 @@ function bind() {
     if (el.id === "hiddenBundle") { const f = el.files[0]; if (f) { const text = await f.text(); el.value = ""; await importWorkspace(text, f.name) } return }
     if (d.tierRef != null) { const i = Number(d.tierRef), t = (state.settings.jevTiers || DEFAULT_TIERS).map((x) => ({ ...x })); if (t[i]) t[i].ref = el.value; state.settings.jevTiers = t; await saveSettings(); return render() }
     if (d.skinSet) { applySkin(readSkinFromUI()); return render() }
+    if (["budgetUsd", "routeDayBudget"].includes(d.setNum)) return scheduleRender(0);      // the bars show how much of the new limit is used
     if (d.set) {
       state.settings[d.set] = el.type === "checkbox" ? el.checked : el.value;
       if (d.set === "preset" && ORCH_PRESETS[el.value]) {
@@ -17583,6 +17602,13 @@ async function doAction(action, el) {
     case "chat-copy-all": return copyText(chatMarkdown(currentSession()));
     case "chat-more": { const id = el.dataset.msg; CHATX.expanded.has(id) ? CHATX.expanded.delete(id) : CHATX.expanded.add(id); return render() }
     case "chat-at": { const ta = $("#chatInput"); if (!ta) return; ta.focus(); const i = ta.selectionStart, pre = ta.value.slice(0, i), add = (pre && !/\s$/.test(pre) ? " " : "") + "@"; ta.value = pre + add + ta.value.slice(i); ta.setSelectionRange(i + add.length, i + add.length); ta.dispatchEvent(new Event("input", { bubbles: true })); return }
+
+    case "usage-set": { const { k, v } = el.dataset; USAGE_UI[k] = k === "table" ? !USAGE_UI.table : k === "days" ? Number(v) : v; return render() }
+    case "usage-sort": { const k = el.dataset.k; USAGE_UI.dir = USAGE_UI.sort === k ? -USAGE_UI.dir : k === "name" ? 1 : -1; USAGE_UI.sort = k; return render() }
+    case "usage-price": { ROUTE_UI.price = { ref: el.dataset.ref }; state.view = "router"; render(); const f = $("#price-in"); f?.scrollIntoView({ block: "center" }); f?.focus({ preventScroll: true }); return }
+    case "usage-csv": return download("swarm-os-usage-" + routeDay(Date.now()) + ".csv", usageCsv(usageDaily()), "text/csv");
+    case "usage-json": return download("swarm-os-usage-" + routeDay(Date.now()) + ".json", JSON.stringify({ exported: ts(), app: APP + " " + APP_VERSION, rows: usageDaily() }, null, 2));
+    case "usage-clear": return usageClear();
 
         case "insight-range": { insightUi().range = el.dataset.range; return render() }
     case "insight-fold": { const u = insightUi(); u.shut[el.dataset.id] = !u.shut[el.dataset.id]; return render() }
@@ -20231,17 +20257,21 @@ async function priceDrop(ref) {
   const { [ref]: _gone, ...rest } = state.settings.priceOverrides || {};
   state.settings.priceOverrides = rest; await saveSettings(); render();
 }
-function routeBudgetPanel() {
+/* The limits with how much of each is used. The Router and the Usage page show this same piece. */
+function routeLimits() {
   const s = state.settings, day = routeDaySpent(), now = routeBudgetNow(RUN, { spent: true });
   const bar = (label, spent, cap) => { const p = cap > 0 ? spent / cap : 0; return `<div class="route-bar"><div class="row"><span>${label}</span><b>${esc(fmtMoney(spent))}${cap > 0 ? " of " + esc(fmtMoney(cap)) : ""}</b></div>${cap > 0 ? `<div class="route-track" role="meter" aria-label="${label}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.min(100, Math.round(p * 100))}"><i class="${p >= 1 ? "bad" : p >= .8 ? "warn" : ""}" style="width:${Math.min(100, p * 100).toFixed(1)}%"></i></div>` : `<p class="subtle">No limit set</p>`}</div>` };
-  return `<section class="panel route-budget"><div class="panel-title"><div><h3>Budget guard</h3><p>You get a warning at 80% of a limit. Set a limit to 0 to turn it off.</p></div></div>
-    ${now.level === "warn" || now.level === "stop" ? `<div class="banner warn" role="status"><span>${I.triangleAlert}</span><div>${esc(routeBudgetText(now))}</div></div>` : ""}
+  return `${now.level === "warn" || now.level === "stop" ? `<div class="banner warn" role="status"><span>${I.triangleAlert}</span><div>${esc(routeBudgetText(now))}</div></div>` : ""}
     ${bar("Spent today", day, Number(s.routeDayBudget) || 0)}${bar("Spent this run", RUN.metrics.cost + (RUN.metrics.assumed || 0), s.stopOnBudget ? Number(s.budgetUsd) || 0 : 0)}
     ${RUN.metrics.assumed ? `<p class="subtle">Includes about ${esc(fmtMoney(RUN.metrics.assumed))} for ${RUN.metrics.unknownCalls} call${RUN.metrics.unknownCalls === 1 ? "" : "s"} with an unknown cost.</p>` : ""}
     <div class="cols2"><div><label for="routeDayCap">Limit per day ($)</label><input id="routeDayCap" type="number" min="0" step="0.25" value="${esc(s.routeDayBudget || 0)}" data-set-num="routeDayBudget"></div>
       <div><label for="routeRunCap">Limit per run ($)</label><input id="routeRunCap" type="number" min="0" step="0.25" value="${esc(s.budgetUsd)}" data-set-num="budgetUsd"></div></div>
     <label class="check"><input type="checkbox" data-set="stopOnBudget" ${s.stopOnBudget ? "checked" : ""}> Use the limit per run</label>
-    <label for="routeBudgetAct">When a limit is used up</label><select id="routeBudgetAct" data-set="routeBudgetAction"><option value="stop" ${s.routeBudgetAction !== "free" ? "selected" : ""}>Stop making calls</option><option value="free" ${s.routeBudgetAction === "free" ? "selected" : ""}>Switch to free models</option></select>${pricePanel()}</section>`;
+    <label for="routeBudgetAct">When a limit is used up</label><select id="routeBudgetAct" data-set="routeBudgetAction"><option value="stop" ${s.routeBudgetAction !== "free" ? "selected" : ""}>Stop making calls</option><option value="free" ${s.routeBudgetAction === "free" ? "selected" : ""}>Switch to free models</option></select>`;
+}
+function routeBudgetPanel() {
+  return `<section class="panel route-budget"><div class="panel-title"><div><h3>Budget guard</h3><p>You get a warning at 80% of a limit. Set a limit to 0 to turn it off.</p></div></div>
+    ${routeLimits()}${pricePanel()}</section>`;
 }
 async function routePreview(text) {
   const tiers = routeTiers(), local = localDifficulty(text), at = (i) => tiers[clamp(i, 0, tiers.length - 1)], own = state.settings.defaultAgentModel;
@@ -20821,6 +20851,121 @@ function insightSpend() {
   const prov = Object.entries(RUN.metrics.byProvider || {}).sort((a, b) => b[1].calls - a[1].calls);
   return prov.length ? `<div class="panel"><div class="panel-title"><div><h3>Spend by provider</h3><p>Providers on a subscription are marked. Their usage counts against that plan, not the dollar total.</p></div></div><table class="data"><thead><tr><th>Provider</th><th>Calls</th><th>Tokens</th><th>Cost</th></tr></thead><tbody>${prov.map(([pid, v]) => `<tr><td>${esc(providerCfg(pid)?.label || pid)} ${v.subscription ? `<span class="pill accent">plan</span>` : ""}</td><td>${v.calls}</td><td>${fmtNum(v.tokens)}</td><td>${v.subscription && !v.cost ? "on plan" : v.unknown && !v.cost ? "unknown" : fmtMoney(v.cost)}</td></tr>`).join("")}</tbody></table></div>` : "";
 }
+/* ------------------------------------------------------------------- usage
+   What was spent, on what, and how near the limits are. Every number comes from
+   usageDaily(); only the limits come from the budget guard. */
+const USAGE_UI = { days: 30, by: "cost", table: false, group: "model", sort: "cost", dir: -1, at: "", slots: {} };
+const usageUsd = n => "$" + (Number(n) || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 6 });
+const usageExact = n => USAGE_UI.by === "cost" ? usageUsd(n) : fmtInt(n) + " tokens";
+const usageCount = (n, w) => fmtInt(n) + " " + w + (n === 1 ? "" : "s");
+const usageProvider = id => providerCfg(id)?.label || id;
+/* The last n days on this device's calendar, oldest first. */
+function usageDays(n) { const d = new Date(); return Array.from({ length: n }, (_, i) => routeDay(new Date(d.getFullYear(), d.getMonth(), d.getDate() - n + 1 + i))) }
+function usageSum(rows) { const o = { ...USAGE_ZERO }; for (const r of rows) for (const k of Object.keys(o)) o[k] += Number(r[k]) || 0; return o }
+/* The five biggest models of the period and the rest as "Other", per day. A model keeps its colour while it stays among them. */
+function usageSeries(rows, days) {
+  const by = USAGE_UI.by, sum = {}, at = Object.fromEntries(days.map((d, i) => [d, i])), old = USAGE_UI.slots;
+  for (const r of rows) sum[r.provider + ":" + r.model] = (sum[r.provider + ":" + r.model] || 0) + r[by];
+  const all = Object.entries(sum).filter(x => x[1] > 0).sort((a, b) => b[1] - a[1]), top = all.slice(0, 5).map(x => x[0]);
+  const slots = USAGE_UI.slots = Object.fromEntries(top.filter(k => k in old).map(k => [k, old[k]])), free = [0, 1, 2, 3, 4].filter(i => !Object.values(slots).includes(i));
+  for (const k of top) if (!(k in slots)) slots[k] = free.shift();
+  const list = top.map(k => { const i = k.indexOf(":"); return { name: k.slice(i + 1), from: usageProvider(k.slice(0, i)), slot: slots[k], total: sum[k] } });
+  if (all.length > 5) list.push({ name: "Other", from: usageCount(all.length - 5, "model"), slot: 5, total: all.slice(5).reduce((n, x) => n + x[1], 0) });
+  const out = days.map(day => ({ day, v: list.map(() => 0), total: 0, calls: 0, unknown: 0 }));
+  for (const r of rows) { const o = out[at[r.day]], i = top.indexOf(r.provider + ":" + r.model); o.calls += r.calls; o.unknown += r.unknown; if (r[by] > 0) { o.v[i < 0 ? 5 : i] += r[by]; o.total += r[by] } }
+  return { list, days: out };
+}
+function usageDate(day, long) { return new Date(day + "T12:00:00").toLocaleDateString("en-US", { month: "short", day: "numeric", ...(long ? { weekday: "short", year: "numeric" } : {}) }) }
+/* A colour and a pattern for each part, so neither has to be told apart alone. */
+function usagePatterns() {
+  const mark = ["", `<path d="M-2 2 2-2M0 8 8 0M6 10 10 6"/>`, `<circle cx="2" cy="2" r="1.1"/><circle cx="6" cy="6" r="1.1"/>`, `<path d="M0 2H8M0 6H8"/>`, `<path d="M0 0 8 8M8 0 0 8"/>`, `<path d="M2 0V8M6 0V8"/>`];
+  return `<svg id="usagePat" width="0" height="0" aria-hidden="true"><defs>${mark.map((m, i) => `<pattern id="usageP${i}" width="8" height="8" patternUnits="userSpaceOnUse"><rect class="s${i}" width="8" height="8"/>${m}</pattern>`).join("")}</defs></svg>`;
+}
+function usageTip(d, list) {
+  const parts = list.map((x, i) => [x, d.v[i]]).filter(x => x[1] > 0).reverse();
+  return [usageDate(d.day, true), "Total " + usageExact(d.total) + ", " + usageCount(d.calls, "call"), ...parts.map(([x, v]) => `${x.name} (${x.from}): ${usageExact(v)}`), ...(d.unknown ? [usageCount(d.unknown, "call") + " with unknown cost"] : [])].join("\n");
+}
+/* Widths are in percent and heights in pixels, so text and patterns keep their shape at any size. */
+function usageChart({ list, days }) {
+  const H = 190, top = Math.max(...days.map(d => d.total)), raw = top / 4, ten = 10 ** Math.floor(Math.log10(raw)), step = [1, 2, 2.5, 5, 10].find(x => x * ten >= raw - 1e-12) * ten, lines = Math.ceil(top / step - 1e-9);
+  const y = v => H - v / (step * lines) * (H - 12), slot = 100 / days.length, cost = USAGE_UI.by === "cost", dec = Math.max(0, Math.ceil(-Math.log10(step) + (step / ten === 2.5 ? 1 : 0) - 1e-9));
+  const ticks = Array.from({ length: lines + 1 }, (_, i) => i * step), label = v => !cost ? fmtNum(v) : "$" + v.toLocaleString("en-US", v && step < 1 ? { minimumFractionDigits: Math.max(2, dec), maximumFractionDigits: Math.max(2, dec) } : {});
+  const n = days.length, marks = n <= 7 ? days.map((_, i) => i) : [0, 1, 2, 3, 4].map(i => Math.round(i * (n - 1) / 4)), focus = days.some(d => d.day === USAGE_UI.at) ? USAGE_UI.at : days[n - 1].day;
+  const bar = (d, i) => {
+    let base = 0; const tip = usageTip(d, list);
+    const parts = d.v.map((v, k) => { if (!v) return ""; const a = y(base), b = y(base += v), h = Math.max(a - b - (a - b > 3 ? 1 : 0), .5); return `<rect class="s" data-v="${v}" y="${b.toFixed(2)}" height="${h.toFixed(2)}" fill="url(#usageP${list[k].slot})"/>` }).join("");
+    return `<g class="usage-bar" role="img" tabindex="${d.day === focus ? 0 : -1}" data-day="${d.day}" data-insight-tip="${esc(tip)}" aria-label="${esc(tip)}" style="--c:${((i + .5) * slot).toFixed(3)}%"><rect class="h" x="${(i * slot).toFixed(3)}%" y="1" width="${slot.toFixed(3)}%" height="${H - 1}"/>${parts}${cost && d.unknown ? `<circle class="q" cx="${((i + .5) * slot).toFixed(3)}%" cy="${(y(d.total) - 6).toFixed(2)}" r="2.5"/>` : ""}</g>`;
+  };
+  return `<div class="usage-chart"><svg class="usage-y" width="52" height="${H + 22}" aria-hidden="true">${ticks.map(v => `<text x="46" y="${(y(v) + 3.5).toFixed(1)}" text-anchor="end">${esc(label(v))}</text>`).join("")}</svg>
+    <svg class="usage-plot" height="${H + 22}" role="group" aria-label="${cost ? "Cost" : "Tokens"} per day by model. Use the arrow keys to move between days." style="--w:${(slot * .76).toFixed(3)}%">${ticks.map(v => `<line x1="0" x2="100%" y1="${y(v).toFixed(1)}" y2="${y(v).toFixed(1)}"/>`).join("")}${days.map(bar).join("")}
+    ${marks.map((i, k) => { const end = n > 7 && k === 4, start = n > 7 && !k; return `<text x="${end ? 100 : start ? 0 : ((i + .5) * slot).toFixed(2)}%" y="${H + 16}" text-anchor="${end ? "end" : start ? "start" : "middle"}" aria-hidden="true">${esc(usageDate(days[i].day))}</text>` }).join("")}</svg></div>`;
+}
+function usageTable({ list, days }) {
+  const f = USAGE_UI.by === "cost" ? usageUsd : fmtInt;
+  return `<div class="usage-table" tabindex="0" role="region" aria-label="${USAGE_UI.by === "cost" ? "Cost" : "Tokens"} per day by model"><table class="data"><thead><tr><th>Day</th>${list.map(x => `<th>${esc(x.name)}</th>`).join("")}<th>Total</th><th>Calls</th><th>Unknown cost</th></tr></thead><tbody>${[...days].reverse().map(d => `<tr><td class="nowrap">${d.day}</td>${d.v.map(v => `<td>${f(v)}</td>`).join("")}<td><b>${f(d.total)}</b></td><td>${fmtInt(d.calls)}</td><td>${fmtInt(d.unknown)}</td></tr>`).join("")}</tbody></table></div>`;
+}
+function usageCard(id, title, rows) {
+  const t = usageSum(rows), open = {}; for (const r of rows) if (r.unknown) { const k = r.provider + ":" + r.model; open[k] = (open[k] || 0) + r.unknown }
+  const ref = Object.entries(open).sort((a, b) => b[1] - a[1])[0]?.[0];
+  return `<section class="panel usage-card" data-usage-sum="${id}"><h3>${title}</h3><div class="insight-big">${t.unknown && !t.cost ? "Unknown" : fmtMoney(t.cost)}</div>
+    <p class="insight-sub">${fmtNum(t.tokens)} tokens<br>${usageCount(t.calls, "call")}${t.failed ? `, ${fmtInt(t.failed)} failed` : ""}${t.saved > 0 ? `<br>${fmtMoney(t.saved)} saved by caching` : ""}</p>
+    ${ref ? `<button class="usage-link" data-action="usage-price" data-ref="${esc(ref)}" title="Set a price for ${esc(ref)}">${usageCount(t.unknown, "call")} with unknown cost. Set a price</button>` : ""}</section>`;
+}
+const USAGE_COLS = [["name", "Model"], ["calls", "Calls"], ["in", "Tokens in"], ["out", "Tokens out"], ["cached", "Cached"], ["cost", "Cost"], ["avg", "Cost per call"], ["share", "Share"]];
+function usageModels(rows) {
+  const ui = USAGE_UI, own = ui.group === "provider", by = {};
+  for (const r of rows) (by[own ? r.provider : r.provider + ":" + r.model] ||= []).push(r);
+  const all = usageSum(rows)[ui.by], list = Object.values(by).map(l => {
+    const t = usageSum(l), priced = t.calls - t.unknown;
+    return { ...t, name: own ? usageProvider(l[0].provider) : l[0].model, from: own ? usageCount(new Set(l.map(r => r.model)).size, "model") : usageProvider(l[0].provider), avg: priced > 0 && (t.cost || !t.unknown) ? t.cost / priced : null, share: all ? t[ui.by] / all : 0, split: !t.tokens || t.in + t.out > 0 };
+  }).sort((a, b) => a[ui.sort] == null ? 1 : b[ui.sort] == null ? -1 : (ui.sort === "name" ? a.name.localeCompare(b.name) : a[ui.sort] - b[ui.sort]) * ui.dir);
+  const none = `<span class="subtle">not split</span>`, pct = v => v && v < .01 ? "under 1%" : Math.round(v * 100) + "%";
+  return `<section class="panel usage-models"><div class="panel-title"><div><h3>By ${ui.group}</h3><p>Last ${ui.days} days. Share is of ${ui.by === "cost" ? "the known cost" : "all tokens"}. Cached tokens are part of the tokens in.</p></div>${usageChips("group", [["model", "Model"], ["provider", "Provider"]], "Group by")}</div>
+    <table class="data"><thead><tr>${USAGE_COLS.map(([k, l]) => `<th aria-sort="${ui.sort === k ? (ui.dir > 0 ? "ascending" : "descending") : "none"}"><button class="route-sort" data-action="usage-sort" data-k="${k}">${k === "name" && own ? "Provider" : l}${ui.sort === k ? (ui.dir > 0 ? I.arrowUp : I.arrowDown) : ""}</button></th>`).join("")}</tr></thead><tbody>
+    ${list.map(r => `<tr><td><b class="${own ? "" : "mono "}route-model">${esc(r.name)}</b><div class="subtle">${esc(r.from)}</div></td><td>${fmtInt(r.calls)}${r.failed ? `<div class="subtle">${fmtInt(r.failed)} failed</div>` : ""}</td><td>${r.split ? fmtNum(r.in) : fmtNum(r.tokens) + " " + none}</td><td>${r.split ? fmtNum(r.out) : none}</td><td>${fmtNum(r.cached)}</td><td>${r.unknown && !r.cost ? "unknown" : fmtMoney(r.cost)}${r.unknown && r.cost ? `<div class="subtle">${usageCount(r.unknown, "call")} unknown</div>` : ""}</td><td>${r.avg == null ? `<span class="subtle">${r.unknown ? "unknown" : "none"}</span>` : fmtMoney(r.avg)}</td><td>${pct(r.share)}</td></tr>`).join("") || `<tr><td colspan="8">No calls in this period.</td></tr>`}</tbody></table></section>`;
+}
+function usageChips(k, list, label) { return `<div class="chips" role="group" aria-label="${label}">${list.map(([v, l]) => `<button class="chip ${USAGE_UI[k] === v ? "active" : ""}" aria-pressed="${USAGE_UI[k] === v}" data-action="usage-set" data-k="${k}" data-v="${v}">${l}</button>`).join("")}</div>` }
+/* This month so far plus the average of the last 7 days for each day that is left. Null until 3 of those days have a known cost. */
+function usagePace(rows) {
+  const days = usageDays(7), week = rows.filter(r => days.includes(r.day)), now = new Date(), month = routeDay(now).slice(0, 7);
+  if (new Set(week.filter(r => r.cost > 0).map(r => r.day)).size < 3) return null;
+  const span = 7 - Math.max(0, days.indexOf(rows[0].day)), left = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate() - now.getDate();
+  return usageSum(rows.filter(r => r.day.startsWith(month))).cost + usageSum(week).cost / span * left;
+}
+function usageLimits(rows) {
+  const pace = usagePace(rows), unknown = usageSum(rows.filter(r => r.day >= usageDays(7)[0])).unknown;
+  return `<section class="panel route-budget usage-limits"><div class="panel-title"><div><h3>Limits</h3><p>The same limits as in Router. You get a warning at 80%. Set one to 0 to turn it off.</p></div></div>
+    ${pace == null ? "" : `<p class="usage-pace">At this week's pace, about <b>${fmtMoney(pace)}</b> this month${unknown ? ", without the calls whose cost is unknown" : ""}.</p>`}${routeLimits()}</section>`;
+}
+function renderUsage() {
+  const rows = usageDaily(), ui = USAGE_UI, today = routeDay(Date.now());
+  const head = `<div class="grid usage">${hero("Usage", "What your model calls cost, on which models, and how near your limits are. Kept on this device.", rows.length ? `<button class="btn" data-action="usage-csv">${I.download} Export CSV</button><button class="btn" data-action="usage-json">${I.download} Export JSON</button><button class="btn" data-action="usage-clear">${I.trash2} Clear usage history</button>` : "")}`;
+  if (!rows.length) return head + `<div class="panel empty usage-empty"><b>No usage yet</b><p>After your first model call you will see its cost and tokens here, a chart of each day by model, and a table of every model and provider.</p><button class="btn" data-nav="orchestrator">Go to chat</button></div>${usageLimits(rows)}</div>`;
+  const from = n => { const d = usageDays(n)[0]; return rows.filter(r => r.day >= d && r.day <= today) }, inRange = from(ui.days), data = usageSeries(inRange, usageDays(ui.days)), t = usageSum(inRange), cost = ui.by === "cost";
+  return head + `<div class="usage-cards">${usageCard("today", "Today", from(1))}${usageCard("7", "Last 7 days", from(7))}${usageCard("30", "Last 30 days", from(30))}${usageCard("all", "All time", rows)}</div>
+    <section class="panel"><div class="panel-title"><div><h3>${cost ? "Cost" : "Tokens"} per day</h3><p>${cost ? fmtMoney(t.cost) : fmtInt(t.tokens) + " tokens"} in the last ${ui.days} days</p></div></div>
+      <div class="insight-tools">${usageChips("days", [[7, "7 days"], [30, "30 days"], [90, "90 days"]], "Period")}${usageChips("by", [["cost", "Cost"], ["tokens", "Tokens"]], "Measure")}<button class="chip ${ui.table ? "active" : ""}" aria-pressed="${ui.table}" data-action="usage-set" data-k="table">Show as table</button></div>
+      ${usagePatterns()}${!data.list.length ? `<div class="empty">${!t.calls ? "No calls in this period. Pick a longer one." : !cost ? "No tokens were reported in this period." : t.unknown ? "No known cost in this period." : "Nothing was charged in this period. Switch to tokens to see free and local use."}</div>` : (ui.table ? usageTable(data) : usageChart(data)) + `<ul class="usage-legend">${data.list.map(x => `<li><svg width="14" height="14" aria-hidden="true"><rect width="14" height="14" rx="3" fill="url(#usageP${x.slot})"/></svg><span><b>${esc(x.name)}</b> <span class="subtle">${esc(x.from)}</span></span><span class="n">${cost ? usageUsd(x.total) : fmtInt(x.total)}</span></li>`).join("")}</ul>`}
+      ${cost && t.unknown ? `<p class="subtle usage-note">${ui.table || !data.list.length ? "" : "A small ring marks a day with calls whose cost is unknown. "}${usageCount(t.unknown, "call")} in this period ${t.unknown === 1 ? "is" : "are"} not in these sums.</p>` : ""}</section>
+    ${usageModels(inRange)}${usageLimits(rows)}</div>`;
+}
+/* A model name comes from outside. One that a spreadsheet would run as a formula is kept as text. */
+function usageCsv(rows) {
+  const cols = ["day", "provider", "model", ...Object.keys(USAGE_ZERO)], q = v => typeof v !== "string" ? String(Number((v || 0).toFixed(10))) : (v = /^[=+\-@\t\r]/.test(v) ? "'" + v : v, /[",\r\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v);
+  return cols.join(",") + "\n" + rows.map(r => cols.map(c => q(r[c] ?? 0)).join(",")).join("\n") + "\n";
+}
+async function usageClear() {
+  if (!confirm("Delete the usage history on this device? Export it first if you need it. Your limits stay, and so does what counts toward them today.")) return;
+  try { await DB.update("kv", "usageDaily", () => ({ id: "usageDaily", value: {}, updated: ts() })) } catch { return }       // the notice is shown there
+  USAGE.days = {}; USAGE.todo = {}; toast("Usage history deleted."); render();
+}
+document.addEventListener("focusin", e => { const b = e.target?.closest?.(".usage-bar"); if (!b) return; USAGE_UI.at = b.dataset.day; const r = b.getBoundingClientRect(); insightTip(b, r.left + r.width / 2, r.top + 20) });
+document.addEventListener("focusout", e => { if (e.target?.closest?.(".usage-bar")) insightTip(null) });
+document.addEventListener("keydown", e => {
+  const b = e.target?.closest?.(".usage-bar"); if (!b || e.metaKey || e.ctrlKey || e.altKey) return;
+  const all = $$(".usage-bar"), i = all.indexOf(b), to = { ArrowLeft: i - 1, ArrowRight: i + 1, Home: 0, End: all.length - 1 }[e.key]; if (to == null) return;
+  e.preventDefault(); const n = all[clamp(to, 0, all.length - 1)]; b.setAttribute("tabindex", "-1"); n.setAttribute("tabindex", "0"); n === b ? insightTip(b, b.getBoundingClientRect().left, b.getBoundingClientRect().top + 20) : n.focus();
+});
 /* One saved run as comparable numbers. Anything not recorded stays null and is shown as such. */
 function insightRun(sw) {
   const t0 = Date.parse(sw.created), ends = state.events.filter(e => e.refs?.swarm === sw.id).map(e => Date.parse(e.created)).concat((sw.agents || []).flatMap(a => [a.finished, a.ended, a.completed, a.finishedAt].map(x => typeof x === "number" ? x : Date.parse(x)))).filter(n => n >= t0);
@@ -20897,7 +21042,7 @@ window.SWARM = {
   ROUTE_STRATEGIES, routeStrategy, routeTask, routeTiers, freeLadder, modelStrength, needsEscalation, cascadeUp, orchModelFor, routeCounts, s1Endpoint,
   CHROMEAI, chromeAiProbe, WEBLLM, callWebLLM, HORDE, callHorde, hordePrompt, plainMessages,
   MP, mpJoin, mpLeave, mpSay, mpHeartbeat, mpBoardSnapshot, mpBroadcast, callPeer, mpCreateInvite, mpAnswerInvite, mpFinishInvite, mpSharedModels, mpPeerModels, mpEncode, mpDecode,
-  state, RUN, render, DB, selfTest, THEME_PALETTES, themeSkin, OSUI, osOpen, createTermSession, kanbanDrop, boardScene, pipelineScene, runAutomation, automations, autoTemplate, vaultResolve, fillTemplate, COMPUTE, TERMUI, DESKTOP, VNCV, desktopCmd, liveConnect, liveDisconnect, liveSetControl, ABROWSER, computeConnect, computeDisconnect, computeExec, computeWriteFiles, computeReadFiles, computeListFiles, computeTool, desktopSetup, desktopShot, desktopAct, abStart, abAct, abStop, handOff, saveProgress, markInterrupted, splitToolImage, imageMessage, isFreeRef, freeCandidates, VIEWS, GROUPS, pulse, auditRows, auditCsv, logEvent, saveMemory, recallMemories, memoryPromptFor, extractMemories, coreMemoryBlock, dreamOnce, runWorkflow, WORKFLOWS, WF, runEvals, parseEvalCases, SKILL_PACKS, browsePack, importFromPack, gotoRef, md, doAction, currentSession, applySkin, compressHistory, boardFromText, localWorkspaceScan, computeRisk, modelCapabilitiesText, auditAndRevise, importRunFile, importClean, exportWorkspace, backupNow, backupDaily, BACKUP, usageDaily, saveSession, saveSettings, MCP, mcpConnect, mcpCallTool, mcpToolSchemas, orchestratorTools, domainAllowed, judgePanel, requestPreview, diagnostics, artifactTool, recordSources, msgView, ratingBoard, promptLib, extractMath,
+  state, RUN, render, DB, selfTest, THEME_PALETTES, themeSkin, OSUI, osOpen, createTermSession, kanbanDrop, boardScene, pipelineScene, runAutomation, automations, autoTemplate, vaultResolve, fillTemplate, COMPUTE, TERMUI, DESKTOP, VNCV, desktopCmd, liveConnect, liveDisconnect, liveSetControl, ABROWSER, computeConnect, computeDisconnect, computeExec, computeWriteFiles, computeReadFiles, computeListFiles, computeTool, desktopSetup, desktopShot, desktopAct, abStart, abAct, abStop, handOff, saveProgress, markInterrupted, splitToolImage, imageMessage, isFreeRef, freeCandidates, VIEWS, GROUPS, pulse, auditRows, auditCsv, logEvent, saveMemory, recallMemories, memoryPromptFor, extractMemories, coreMemoryBlock, dreamOnce, runWorkflow, WORKFLOWS, WF, runEvals, parseEvalCases, SKILL_PACKS, browsePack, importFromPack, gotoRef, md, doAction, currentSession, applySkin, compressHistory, boardFromText, localWorkspaceScan, computeRisk, modelCapabilitiesText, auditAndRevise, importRunFile, importClean, exportWorkspace, backupNow, backupDaily, BACKUP, usageDaily, USAGE, USAGE_UI, saveSession, saveSettings, MCP, mcpConnect, mcpCallTool, mcpToolSchemas, orchestratorTools, domainAllowed, judgePanel, requestPreview, diagnostics, artifactTool, recordSources, msgView, ratingBoard, promptLib, extractMath,
   callModel, callOR, runAgent, runOrchestrator, dispatchTool,
   TOOL_SCHEMAS, AGENT_TOOLS, ROLES, BLUEPRINTS, OPS,
   PROVIDERS, PROVIDER_IDS, parseRef, makeRef, providerReady, providerBlocker, configuredProviders,
