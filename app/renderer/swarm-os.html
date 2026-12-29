@@ -5392,25 +5392,27 @@ async function searchFetch(engine, url, init) {
   if (!viaBridge) return fetch(url, init);
   return bridgeFetch(url, init, null, searchKey(engine) ? null : engine);
 }
+const STOPPED_BY_YOU = "Stopped by you";
 async function webSearch(query, opts = {}) {
   const n = clamp(Number(opts.max_results || state.settings.webMaxResults) || 5, 1, 15);
   const engine = opts.engine && opts.engine !== "auto" ? opts.engine : activeSearchEngine();
   const span = startSpan("search", engine + ": " + String(query).slice(0, 60), { engine, query: String(query).slice(0, 300), who: opts.who });
   RUN.metrics.searches++;
   try {
-    const raw = await runSearch(engine, siteScoped(engine, query), n);
+    const raw = await runSearch(engine, siteScoped(engine, query), n, opts.signal);
     const results = raw.filter(r => domainAllowed(r.url));
     endSpan(span, { ok: true, count: results.length, filtered: raw.length - results.length, urls: results.map(r => r.url).slice(0, 15) });
     return { ok: true, engine, query, count: results.length, results };
   } catch (e) {
+    if (opts.signal?.aborted) { endSpan(span, { ok: false, error: "aborted" }); return { ok: false, engine, error: STOPPED_BY_YOU, results: [] } }
     endSpan(span, { ok: false, error: String(e.message || e) });
     if (engine !== "duckduckgo") {
       try {
-        const results = (await runSearch("duckduckgo", siteScoped("duckduckgo", query), n)).filter(r => domainAllowed(r.url));
+        const results = (await runSearch("duckduckgo", siteScoped("duckduckgo", query), n, opts.signal)).filter(r => domainAllowed(r.url));
         return { ok: true, engine: "duckduckgo", fellBackFrom: engine, reason: String(e.message || e).slice(0, 160), query, count: results.length, results };
       } catch {}
     }
-    return { ok: false, engine, error: String(e.message || e), results: [] };
+    return { ok: false, engine, error: opts.signal?.aborted ? STOPPED_BY_YOU : String(e.message || e), results: [] };
   }
 }
 /* With a short allow-list, ask the engine for those sites instead of filtering an unrelated page of results away. */
@@ -5419,10 +5421,10 @@ function siteScoped(engine, query) {
   if (!allow.length || allow.length > 6 || !["duckduckgo", "serper", "brave"].includes(engine)) return query;
   return query + " (" + allow.map(d => "site:" + d).join(" OR ") + ")";
 }
-async function runSearch(engine, query, n) {
+async function runSearch(engine, query, n, signal) {
   const J = { "Content-Type": "application/json" };
   if (engine === "exa") {
-    const res = await searchFetch(engine, "https://api.exa.ai/search", { method: "POST",
+    const res = await searchFetch(engine, "https://api.exa.ai/search", { signal, method: "POST",
       headers: { ...J, "x-api-key": searchKey("exa") },
       body: JSON.stringify({ query, numResults: n, contents: { text: { maxCharacters: 1500 } } }) });
     if (!res.ok) throw new Error("Exa " + res.status);
@@ -5430,7 +5432,7 @@ async function runSearch(engine, query, n) {
     return (j.results || []).map(r => ({ title: r.title, url: r.url, snippet: (r.text || r.summary || "").slice(0, 600), published: r.publishedDate }));
   }
   if (engine === "firecrawl") {
-    const res = await searchFetch(engine, "https://api.firecrawl.dev/v1/search", { method: "POST",
+    const res = await searchFetch(engine, "https://api.firecrawl.dev/v1/search", { signal, method: "POST",
       headers: { ...J, Authorization: "Bearer " + searchKey("firecrawl") },
       body: JSON.stringify({ query, limit: n }) });
     if (!res.ok) throw new Error("Firecrawl " + res.status);
@@ -5438,7 +5440,7 @@ async function runSearch(engine, query, n) {
     return (j.data || j.results || []).map(r => ({ title: r.title, url: r.url, snippet: (r.description || r.markdown || "").slice(0, 600) }));
   }
   if (engine === "tavily") {
-    const res = await searchFetch(engine, "https://api.tavily.com/search", { method: "POST",
+    const res = await searchFetch(engine, "https://api.tavily.com/search", { signal, method: "POST",
       headers: { ...J, Authorization: "Bearer " + searchKey("tavily") },
       body: JSON.stringify({ query, max_results: n, search_depth: "advanced" }) });
     if (!res.ok) throw new Error("Tavily " + res.status);
@@ -5446,7 +5448,7 @@ async function runSearch(engine, query, n) {
     return (j.results || []).map(r => ({ title: r.title, url: r.url, snippet: (r.content || "").slice(0, 600), published: r.published_date }));
   }
   if (engine === "serper") {
-    const res = await searchFetch(engine, "https://google.serper.dev/search", { method: "POST",
+    const res = await searchFetch(engine, "https://google.serper.dev/search", { signal, method: "POST",
       headers: { ...J, "X-API-KEY": searchKey("serper") },
       body: JSON.stringify({ q: query, num: n }) });
     if (!res.ok) throw new Error("Serper " + res.status);
@@ -5455,12 +5457,12 @@ async function runSearch(engine, query, n) {
   }
   if (engine === "brave") {
     const res = await searchFetch(engine, "https://api.search.brave.com/res/v1/web/search?count=" + n + "&q=" + encodeURIComponent(query),
-      { method: "GET", headers: { Accept: "application/json", "X-Subscription-Token": searchKey("brave") } });
+      { signal, method: "GET", headers: { Accept: "application/json", "X-Subscription-Token": searchKey("brave") } });
     if (!res.ok) throw new Error("Brave " + res.status);
     const j = await res.json();
     return (j.web?.results || []).map(r => ({ title: r.title, url: r.url, snippet: r.description || "" }));
   }
-  return keylessSearch(query, n);
+  return keylessSearch(query, n, signal);
 }
 
 /* Search with no API key at all.
@@ -5477,7 +5479,7 @@ function unwrapRedirect(u) {
     return w ? decodeURIComponent(w) : u;
   } catch { return u }
 }
-async function keylessSearch(query, n) {
+async function keylessSearch(query, n, signal) {
   const out = [], seen = new Set();
   const push = (title, url, snippet) => {
     if (!url || seen.has(url) || !/^https?:\/\//.test(url)) return;
@@ -5487,7 +5489,7 @@ async function keylessSearch(query, n) {
   };
   try {
     const r = await fetch("https://r.jina.ai/https://lite.duckduckgo.com/lite/?q=" + encodeURIComponent(query),
-      { headers: { Accept: "text/plain" } });
+      { signal, headers: { Accept: "text/plain" } });
     if (r.ok) {
       const text = await r.text();
       const lines = text.split("\n");
@@ -5502,9 +5504,9 @@ async function keylessSearch(query, n) {
     }
   } catch { /* fall through to the instant-answer API */ }
 
-  if (out.length < n) {
+  if (out.length < n && !signal?.aborted) {
     try {
-      const r2 = await fetch("https://api.duckduckgo.com/?format=json&no_html=1&skip_disambig=1&q=" + encodeURIComponent(query));
+      const r2 = await fetch("https://api.duckduckgo.com/?format=json&no_html=1&skip_disambig=1&q=" + encodeURIComponent(query), { signal });
       if (r2.ok) {
         const j = await r2.json();
         if (j.AbstractURL) push(j.Heading || query, j.AbstractURL, j.AbstractText);
@@ -5521,7 +5523,7 @@ async function keylessSearch(query, n) {
 }
 /* Read a page as markdown. r.jina.ai works cross-origin and needs no key, which
    is what makes "give every agent a browser" practical from a web page. */
-async function fetchUrl(url, maxChars, who) {
+async function fetchUrl(url, maxChars, who, opts = {}) {
   const lim = clamp(Number(maxChars || state.settings.fetchMaxChars) || 12000, 500, 80000);
   let u; try { u = new URL(url) } catch { return { ok: false, error: "That is not a valid URL." } }
   if (!/^https?:$/.test(u.protocol)) return { ok: false, error: "Only http and https can be fetched." };
@@ -5530,7 +5532,7 @@ async function fetchUrl(url, maxChars, who) {
   RUN.metrics.fetches++;
   try {
     if (searchKey("firecrawl")) {
-      const r = await fetch("https://api.firecrawl.dev/v1/scrape", { method: "POST",
+      const r = await fetch("https://api.firecrawl.dev/v1/scrape", { signal: opts.signal, method: "POST",
         headers: { "Content-Type": "application/json", Authorization: "Bearer " + searchKey("firecrawl") },
         body: JSON.stringify({ url, formats: ["markdown"] }) });
       if (r.ok) {
@@ -5539,12 +5541,13 @@ async function fetchUrl(url, maxChars, who) {
         if (md2) { endSpan(span, { ok: true, via: "firecrawl", chars: md2.length }); return { ok: true, via: "firecrawl", url, chars: md2.length, content: md2.slice(0, lim) } }
       }
     }
-    const r = await fetch("https://r.jina.ai/" + url, { headers: { Accept: "text/plain" } });
+    const r = await fetch("https://r.jina.ai/" + url, { signal: opts.signal, headers: { Accept: "text/plain" } });
     if (!r.ok) throw new Error("Reader " + r.status);
     const text = await r.text();
     endSpan(span, { ok: true, via: "jina-reader", chars: text.length });
     return { ok: true, via: "jina-reader", url, chars: text.length, truncated: text.length > lim, content: text.slice(0, lim) };
   } catch (e) {
+    if (opts.signal?.aborted) { endSpan(span, { ok: false, error: "aborted" }); return { ok: false, error: STOPPED_BY_YOU } }
     endSpan(span, { ok: false, error: String(e.message || e) });
     return { ok: false, error: String(e.message || e) };
   }
@@ -6142,6 +6145,7 @@ async function runAgentToolInner(name, args, ctx) {
     return { ok: false, blocked: true, error: "Blocked before running: Jev judged this unsafe (p=" + (gate.p ?? 0).toFixed(2) + "). Explain what you were trying to do instead." };
   }
   // This question does not depend on the approval settings: with the gate on, no clear verdict means you decide.
+  if (ctx.signal?.aborted) return { ok: false, error: STOPPED_BY_YOU };   // a question asked now would have nobody waiting for it
   const needsHuman = gate.uncertain || (gate.source === "unavailable" && DESTRUCTIVE_TOOLS.has(name));
   const ap = needsHuman
     ? await askHuman(name, args, ctx.label + (gate.uncertain ? " · Jev unsure (p=" + gate.p.toFixed(2) + ")" : " · Jev could not be reached"), ctx.who?.agentId)
@@ -6154,7 +6158,7 @@ async function runAgentToolInner(name, args, ctx) {
   switch (name) {
     case "recall_context": return ctxRecall(args, ctx.swarm);
     case "web_search": {
-      const r = await webSearch(args.query, { max_results: args.max_results, who: ctx.who });
+      const r = await webSearch(args.query, { max_results: args.max_results, who: ctx.who, signal: ctx.signal });
       if (!r.ok) return { ok: false, error: r.error, hint: "Search is unavailable. Answer from what you know and mark it unverified." };
       ctx.searched.push(args.query);
       recordSources(ctx.swarm, r.results, "search", ctx.role);
@@ -6163,7 +6167,7 @@ async function runAgentToolInner(name, args, ctx) {
     }
     case "memory_search": { const hits = recallMemories(args.query, 6); return { ok: true, memories: hits.map(m => ({ kind: m.kind, text: m.text })) } }
     case "memory_save": return await saveMemory(args.text, { kind: args.kind, source: "agent:" + ctx.role, sessionId: ctx.who?.sessionId });
-    case "fetch_url": { const r = await fetchUrl(args.url, args.max_chars, ctx.who); if (r.ok) recordSources(ctx.swarm, [{ url: args.url, title: r.title }], "fetch", ctx.role); return r }
+    case "fetch_url": { const r = await fetchUrl(args.url, args.max_chars, ctx.who, { signal: ctx.signal }); if (r.ok) recordSources(ctx.swarm, [{ url: args.url, title: r.title }], "fetch", ctx.role); return r }
     case "search_workspace": return await dispatchTool("search_workspace", args, ctx.swarm);
     case "read_workspace_file": return await dispatchTool("read_workspace_file", args, ctx.swarm);
     case "create_artifact": {
@@ -6261,7 +6265,7 @@ async function runAgent(spec, swarm, opts = {}) {
      and hand the results over in the brief. Being unable to call a tool should
      not mean working blind. */
   if (wantsWeb && !toolsSupported) {
-    const pre = await webSearch(spec.search_query || spec.task.slice(0, 280), { max_results: s.webMaxResults });
+    const pre = await webSearch(spec.search_query || spec.task.slice(0, 280), { max_results: s.webMaxResults, signal: anySignal([runsAgentSignal(agent), RUN.abort?.signal]) });
     if (pre.ok && pre.results.length) {
       agent.searched.push("(pre-fetched) " + (spec.search_query || spec.task.slice(0, 60)));
       ctxParts.push("LIVE WEB RESULTS fetched for you (" + pre.engine + "). Cite these URLs where you use them:\n" +
@@ -6281,6 +6285,7 @@ async function runAgent(spec, swarm, opts = {}) {
   const started = performance.now(), lim = engineLimiter(agent), noteFit = ctxNoted(agent, R.label, whoRefs(who));
   let final = "", boardSeen = swarm?.blackboard?.length || 0;
   CTX_MSGS.set(agent, messages);
+  ctx.signal = anySignal([runsAgentSignal(agent), lim.signal, RUN.abort?.signal]);
   try {
     // The last round is always for writing the answer: no tools, everything found so far in plain text.
     const maxHops = toolsSupported ? clamp(Number(s.agentMaxHops) || 4, 2, 10) : 1;
@@ -8630,20 +8635,24 @@ async function computeExec(command, opt = {}) {
   const timeoutMs = clamp(Number(opt.timeoutSec) || 120, 1, 1800) * 1000;
   const t0 = performance.now(), cmd = String(command || "");
   if (!cmd.trim()) throw new Error("Empty command.");
+  if (opt.signal?.aborted) return { exitCode: null, stopped: true, output: "", ms: 0, where: computeLabel() };
+  let halt; const halted = new Promise((r) => { halt = () => r(null); opt.signal?.addEventListener("abort", halt, { once: true }); if (opt.signal?.aborted) halt() });
   let res;
   if (COMPUTE.kind === "linux") {
     const p = COMPUTE.vm.exec("sh", ["-lc", cmd], { cwd: opt.cwd || "/mnt/swarm", env: opt.env });
-    const r = await Promise.race([p, sleep(timeoutMs).then(() => null)]);
+    const r = await Promise.race([p, halted, sleep(timeoutMs).then(() => null)]);
     res = r ? { exitCode: r.exitCode ?? null, output: String(r.stdout || "") + (r.stderr ? String(r.stderr) : "") } : { exitCode: null, timedOut: true, output: "" };
   } else {
     let out = "", done;
     const finished = new Promise((r) => { done = r });
     const conn = await pftermConnect(COMPUTE.ep, { command: "bash", args: ["-lc", cmd], env: { TERM: "dumb", ...(opt.env || {}) }, cwd: opt.cwd, cols: 200, rows: 50 },
       { onData: (b) => { if (out.length < 400000) out += new TextDecoder().decode(b) }, onExit: (c) => done({ exitCode: c }) }, { direct: true });
-    const r = await Promise.race([finished, sleep(timeoutMs).then(() => null)]);
+    const r = await Promise.race([finished, halted, sleep(timeoutMs).then(() => null)]);
     if (!r) { try { conn.send("\x03") } catch { } conn.close() }
     res = { exitCode: r ? r.exitCode : null, timedOut: !r, output: stripAnsi2(out) };
   }
+  opt.signal?.removeEventListener("abort", halt);
+  if (res.timedOut && opt.signal?.aborted) { res.timedOut = false; res.stopped = true }
   res.ms = Math.round(performance.now() - t0);
   res.where = computeLabel();
   if (res.output.length > 60000) res.output = "…[" + (res.output.length - 60000) + " earlier chars cut]\n" + res.output.slice(-60000);
@@ -9004,10 +9013,11 @@ async function computeTool(name, a = {}, ctx = {}) {
   if (!ctx.approved && computeNeedsApproval(name, a)) {
     const ap = await askHuman(name, a, (ctx.label || "The orchestrator") + " · " + computeLabel(), ctx.who?.agentId);
     if (!ap.approved) return { ok: false, refused: true, error: "The user declined this. Continue without it and say so." };
+    if (ctx.signal?.aborted) return { ok: false, error: STOPPED_BY_YOU };
   }
   try {
     switch (name) {
-      case "run_command": { const r = await computeExec(a.command, { timeoutSec: a.timeout_sec }); return { ok: r.exitCode === 0, ...r } }
+      case "run_command": { const r = await computeExec(a.command, { timeoutSec: a.timeout_sec, signal: ctx.signal }); return r.stopped ? { ok: false, error: STOPPED_BY_YOU, output: r.output } : { ok: r.exitCode === 0, ...r } }
       case "write_files": return { ok: true, ...(await computeWriteFiles(a.files)) };
       case "read_files": { const fs2 = await computeReadFiles(a.paths); return { ok: true, files: fs2.map((f) => { const bytes = b64ToBytes(f.b64); const text = new TextDecoder("utf-8", { fatal: false }).decode(bytes); return { path: f.path, bytes: bytes.length, content: text.slice(0, 40000) } }) } }
       case "browser": {
@@ -11085,7 +11095,7 @@ async function executeToolCall(call, swarm) {
   // A command, page or connected tool must not hold a stopped run open. Agents stop by themselves.
   const leaf = COMPUTE_TOOL_NAMES.has(name) || name.startsWith("mcp__") || name === "web_search" || name === "fetch_url";
   try { const p = dispatchTool(name, args, swarm); result = await (leaf ? ctxRace(p, [RUN.abort?.signal], () => ctxDropApprovals()) : p) }
-  catch (e) { result = { ok: false, error: String(e && e.message || e) } }
+  catch (e) { result = { ok: false, error: RUN.abort?.signal.aborted ? STOPPED_BY_YOU : String(e && e.message || e) } }
   entry.ms = Math.round(performance.now() - t0);
   entry.ok = result?.ok !== false;
   entry.summary = toolSummary(name, args, result);
@@ -11121,7 +11131,7 @@ function toolSummary(name, args, r) {
 }
 
 async function dispatchTool(name, args, swarm) {
-  if (COMPUTE_TOOL_NAMES.has(name)) return computeTool(name, args, { swarm, label: "Orchestrator", who: { swarmId: swarm?.id, role: "orchestrator" } });
+  if (COMPUTE_TOOL_NAMES.has(name)) return computeTool(name, args, { swarm, label: "Orchestrator", who: { swarmId: swarm?.id, role: "orchestrator" }, signal: RUN.abort?.signal });
   if (UNBLOCK_NAMES.has(name)) return unblockTool(name, args, { swarm });
   switch (name) {
     case "recall_context": return ctxRecall(args, swarm);
@@ -11342,14 +11352,14 @@ async function dispatchTool(name, args, swarm) {
     }
 
     case "web_search": {
-      const r = await webSearch(args.query, { max_results: args.max_results });
+      const r = await webSearch(args.query, { max_results: args.max_results, signal: RUN.abort?.signal });
       if (r.ok) recordSources(swarm, r.results, "search", "orchestrator");
       return r.ok
         ? { ok: true, engine: r.engine, count: r.count, results: r.results.map(x => ({ title: x.title, url: x.url, snippet: (x.snippet || "").slice(0, 400) })) }
         : { ok: false, error: r.error };
     }
 
-    case "fetch_url": { const r = await fetchUrl(args.url, args.max_chars); if (r.ok) recordSources(swarm, [{ url: args.url, title: r.title }], "fetch", "orchestrator"); return r }
+    case "fetch_url": { const r = await fetchUrl(args.url, args.max_chars, null, { signal: RUN.abort?.signal }); if (r.ok) recordSources(swarm, [{ url: args.url, title: r.title }], "fetch", "orchestrator"); return r }
 
     case "list_skills": {
       const list = state.skills || [];
@@ -11380,7 +11390,7 @@ async function dispatchTool(name, args, swarm) {
 
     default: {
       const at = artifactTool(name, args); if (at) return at;
-      if (name.startsWith("mcp__")) return await mcpCallTool(name, args, "The orchestrator");
+      if (name.startsWith("mcp__")) return await mcpCallTool(name, args, "The orchestrator", { signal: RUN.abort?.signal });
       return { ok: false, error: "Unknown tool: " + name };
     }
   }
@@ -12686,16 +12696,16 @@ const MCP = { sessions: new Map(), tools: new Map(), status: new Map(), seq: 0 }
 const MCP_VERSION = "2025-06-18";
 function mcpServers() { return (state.settings.mcpServers || []).filter(s => s && s.url) }
 function mcpSafeName(s) { return String(s || "").toLowerCase().replace(/[^a-z0-9_]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 24) || "server" }
-async function mcpFetch(server, body, sessionId) {
+async function mcpFetch(server, body, sessionId, signal) {
   const headers = { "Content-Type": "application/json", Accept: "application/json, text/event-stream" };
   if (server.token) headers.Authorization = "Bearer " + server.token;
   if (sessionId) { headers["Mcp-Session-Id"] = sessionId; headers["MCP-Protocol-Version"] = MCP_VERSION }
-  const init = { method: "POST", headers, body: JSON.stringify(body) };
+  const init = { method: "POST", headers, body: JSON.stringify(body), signal };
   let res;
   const loopback = /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])[:/]/i.test(server.url);
   const ownOrigin = (() => { try { return new URL(server.url).origin === location.origin } catch { return false } })();
   if (ownOrigin || (!loopback && server.direct !== false)) {
-    try { res = await fetch(server.url, init) } catch (e) { if (!state.bridge.connected) throw e }
+    try { res = await fetch(server.url, init) } catch (e) { if (!state.bridge.connected || signal?.aborted) throw e }
   }
   if (!res) {
     if (!state.bridge.connected) throw new Error("This MCP server needs the bridge (browsers cannot call it directly), and the bridge is not connected.");
@@ -12721,14 +12731,22 @@ async function mcpReadResponse(res, id) {
   }
   return await res.json();
 }
-async function mcpRequest(server, method, params, retried) {
+async function mcpRequest(server, method, params, retried, signal) {
   const key = server.id;
   let sess = MCP.sessions.get(key);
   if (!sess && method !== "initialize") sess = await mcpInit(server);
   const id = ++MCP.seq;
-  const res = await mcpFetch(server, { jsonrpc: "2.0", id, method, params: params || {} }, sess?.sessionId);
-  if (res.status === 404 && sess?.sessionId && !retried) { MCP.sessions.delete(key); return mcpRequest(server, method, params, true) }   // session expired: one fresh try
-  const msg = await mcpReadResponse(res, id);
+  let msg;
+  try {
+    const res = await mcpFetch(server, { jsonrpc: "2.0", id, method, params: params || {} }, sess?.sessionId, signal);
+    if (res.status === 404 && sess?.sessionId && !retried) { MCP.sessions.delete(key); return mcpRequest(server, method, params, true, signal) }   // session expired: one fresh try
+    msg = await mcpReadResponse(res, id);
+  } catch (e) {
+    if (!signal?.aborted) throw e;
+    // Closing the connection does not stop the server's work: tell it.
+    mcpFetch(server, { jsonrpc: "2.0", method: "notifications/cancelled", params: { requestId: id, reason: "Stopped by the user" } }, sess?.sessionId).catch(() => {});
+    throw new Error(STOPPED_BY_YOU);
+  }
   if (msg?.error) throw new Error("MCP " + method + ": " + (msg.error.message || JSON.stringify(msg.error)));
   return msg?.result;
 }
@@ -12799,10 +12817,11 @@ async function mcpCallTool(fname, args, who, ctx = {}) {
     const ap = await askHuman(fname, args, (who || "The orchestrator") + " · MCP " + (hit.srv.name || ""), ctx.who?.agentId);
     if (!ap.approved) return { ok: false, refused: true, error: "The user declined this tool call. Continue without it and say so." };
   }
+  if (ctx.signal?.aborted) return { ok: false, error: STOPPED_BY_YOU };
   const t0 = performance.now(), started = ts();
   let out;
   try {
-    const r = await mcpRequest(hit.srv, "tools/call", { name: hit.tool, arguments: args || {} });
+    const r = await mcpRequest(hit.srv, "tools/call", { name: hit.tool, arguments: args || {} }, false, ctx.signal);
     const text = (r?.content || []).map(c => c.type === "text" ? c.text : c.type === "resource" ? (c.resource?.text || c.resource?.uri || "") : "[" + c.type + "]").join("\n");
     out = { ok: !r?.isError, server: hit.srv.name, tool: hit.tool, content: text.slice(0, 60000), structured: r?.structuredContent };
   } catch (e) { out = { ok: false, error: String(e.message || e) } }
