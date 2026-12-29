@@ -106,3 +106,29 @@ test("with the terminal off, the shell tools do not exist", async () => {
   const r = await call(off, "swarm_run_command", { command: "id" });
   assert.equal(r.isError, true); assert.match(r.content[0].text, /Allow Terminal/);
 });
+
+test("a file cannot be written through a dangling link out of the workspace", async () => {
+  const outside = path.join(home, "outside"); fs.mkdirSync(outside);
+  fs.symlinkSync(path.join(outside, "new"), path.join(ws, "dangling"));
+  fs.symlinkSync(path.join(outside, "newdir"), path.join(ws, "dangling-dir"));
+  for (const p of ["dangling", "dangling-dir/x.txt"]) {
+    const r = await call(on, "swarm_write_file", { path: p, content: "ESC" });
+    assert.equal(r.isError, true, p); assert.match(r.content[0].text, /through a link/);
+  }
+  assert.deepEqual(fs.readdirSync(outside), []);
+});
+
+test("swarm_run_command stops with its client, and with the bridge", { skip: process.platform === "win32" }, async () => {
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const pidIn = async (f) => { for (let i = 0; i < 60; i++) { try { const n = Number(fs.readFileSync(path.join(ws, f), "utf8")); if (n) return n; } catch { /* not yet */ } await wait(50); } throw new Error("no " + f); };
+  const gone = async (pid) => { for (let i = 0; i < 60; i++) { try { process.kill(pid, 0); if (/^State:\sZ/m.test(fs.readFileSync("/proc/" + pid + "/status", "utf8"))) return true; } catch (e) { if (e.code === "ESRCH") return true; } await wait(50); } return false; };
+  const ctl = new AbortController();
+  const run = (b, command, signal) => fetch(b.url + "/mcp", { method: "POST", signal, headers: { Authorization: "Bearer mcp-token" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "swarm_run_command", arguments: { command } } }) }).catch(() => {});
+  run(on, "sleep 300 & echo $! > left.pid; wait", ctl.signal);
+  const left = await pidIn("left.pid"); ctl.abort();
+  assert.equal(await gone(left), true, "the command outlived its client");
+  const b = await startBridge({ port: 0, token: "mcp-token", home, env: { PATH: process.env.PATH, HOME: home }, quiet: true, allowTerminal: true, terminalRoot: ws, detectLocalServers: async () => [] });
+  run(b, "sleep 300 & echo $! > closed.pid; wait");
+  const closed = await pidIn("closed.pid"); await b.close();
+  assert.equal(await gone(closed), true, "the command outlived the bridge");
+});

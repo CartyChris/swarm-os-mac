@@ -1328,6 +1328,21 @@ export function parseDotEnv(text) {
   return out;
 }
 
+/* A prompt that starts with "-" would be read as one of the CLI's own flags
+   (--yolo, --dangerously-skip-permissions). A line break in front keeps it text. */
+const promptArg = (template, prompt) => fill(template, "prompt", template === "{prompt}" && prompt.startsWith("-") ? "\n" + prompt : prompt);
+
+/* Does this path really end up inside root? Follows links from the deepest part
+   that exists; a link to nothing counts as leaving, as writing would create its target. */
+function reallyInside(root, p) {
+  const there = (x) => { try { fs.lstatSync(x); return true; } catch { return false; } };
+  if (!there(root)) return true;                    // nothing on disk yet, so no links either
+  let probe = p;
+  while (!there(probe) && probe !== root) probe = path.dirname(probe);
+  try { const r = path.relative(fs.realpathSync(root), fs.realpathSync(probe)); return !r.startsWith("..") && !path.isAbsolute(r); }
+  catch { return false; }
+}
+
 /* A redirect would carry the request, its key included, to a host nobody
    allow-listed. Name that host and nothing else from the address. */
 export function redirectError(target, location) {
@@ -1778,6 +1793,64 @@ export async function startBridge(opts = {}) {
     } catch (e) { return { ok: false, error: e.message }; }
   }
 
+  /* ------------------------------------------------- processes for agents
+   * Every CLI agent and command leads its own process group, so stopping it
+   * stops what it started too. Windows has no groups: there, only the child. */
+  const RUNNING = new Set();
+  const WIN = process.platform === "win32";
+  let closing = false;
+  const signalGroup = (child, sig) => { try { return WIN ? child.kill(sig) : process.kill(-child.pid, sig); } catch { return false; } };
+  const groupAlive = (child) => WIN ? child.exitCode === null && child.signalCode === null : signalGroup(child, 0);
+  const killAll = () => { for (const child of RUNNING) signalGroup(child, "SIGKILL"); };
+  process.on("exit", killAll);                       // a quit that did not wait for close() leaves nothing behind
+  function spawnGroup(bin, args, options) {
+    if (closing) throw Object.assign(new Error("The bridge is closing."), { status: 503 });
+    let child;
+    try { child = spawn(bin, args, { ...options, detached: !WIN }); }
+    catch (e) {
+      if (e.code === "E2BIG") throw Object.assign(new Error("That is too long for this system to pass to " + path.basename(bin) + ". Shorten it, or put the long part in a file."), { status: 413 });
+      throw e;
+    }
+    if (!child.pid) return child;                    // its "error" event says why
+    RUNNING.add(child);
+    // A job a finished command left in the background is still ours to stop, until it ends by itself.
+    child.on("exit", () => {
+      if (!groupAlive(child)) return RUNNING.delete(child);
+      const t = setInterval(() => { if (!RUNNING.has(child) || !groupAlive(child)) { RUNNING.delete(child); clearInterval(t); } }, 2000);
+      t.unref();
+    });
+    return child;
+  }
+  /* Ask, then insist after 2 s. Resolves once the group is gone, within 3 s. */
+  async function stopGroup(child) {
+    if (!RUNNING.has(child)) return;
+    signalGroup(child, "SIGTERM");
+    for (let i = 0; i < 60 && groupAlive(child); i++) { if (i === 40) signalGroup(child, "SIGKILL"); await sleep(50); }
+    RUNNING.delete(child);
+  }
+  /* Collect a command's output until it ends, runs out of time, or its client goes away. */
+  function finish(child, seconds, signal, capOut, capErr) {
+    return new Promise((resolve) => {
+      let out = "", err = "", timedOut = false;
+      const end = (code, error) => { clearTimeout(t); signal?.removeEventListener("abort", stop); resolve({ code, out, err, timedOut, error }); };
+      // Answer once the group is gone, even if a process that left it still holds the pipes.
+      const stop = () => stopGroup(child).then(() => { child.stdout.destroy(); child.stderr.destroy(); end(null); });
+      const t = setTimeout(() => { timedOut = true; stop(); }, seconds * 1000);
+      signal?.addEventListener("abort", stop);
+      if (signal?.aborted) stop();
+      child.stdout.on("data", (d) => { if (out.length < capOut) out += d.toString(); });
+      child.stderr.on("data", (d) => { if (err.length < capErr) err += d.toString(); });
+      child.on("close", (code) => end(code));
+      child.on("error", (e) => end(null, String(e.message || e)));
+    });
+  }
+  /* Aborts when the client leaves before its answer is complete. */
+  function clientGone(res) {
+    const gone = new AbortController();
+    res.on("close", () => { if (!res.writableFinished) gone.abort(); });
+    return gone.signal;
+  }
+
   const SANDBOXES = new Map();
   function sandboxPath(id) {
     const safe = String(id || "").replace(/[^a-zA-Z0-9_-]/g, "");
@@ -1993,26 +2066,15 @@ export async function startBridge(opts = {}) {
     const p = path.resolve(TERMINAL_ROOT, String(rel || ".").replace(/^\/+/, ""));
     const inside = (x) => { const r = path.relative(TERMINAL_ROOT, x); return r === "" || (!r.startsWith("..") && !path.isAbsolute(r)); };
     if (!inside(p)) throw new Error("Path leaves the workspace: " + rel);
-    let probe = p;
-    while (!fs.existsSync(probe) && probe !== TERMINAL_ROOT) probe = path.dirname(probe);
-    if (fs.existsSync(probe) && fs.existsSync(TERMINAL_ROOT)) {
-      const rr = path.relative(fs.realpathSync(TERMINAL_ROOT), fs.realpathSync(probe));
-      if (rr.startsWith("..") || path.isAbsolute(rr)) throw new Error("Path leaves the workspace through a link: " + rel);
-    }
+    if (!reallyInside(TERMINAL_ROOT, p)) throw new Error("Path leaves the workspace through a link: " + rel);
     return p;
   }
-  function runShell(command, cwd, timeoutSec) {
-    return new Promise((resolve) => {
-      const sh = fs.existsSync("/bin/bash") ? ["/bin/bash", ["-lc", command]] : ["/bin/sh", ["-c", command]];
-      const proc = spawn(sh[0], sh[1], { cwd, env: Object.assign({}, env, { TERM: "dumb" }), stdio: ["ignore", "pipe", "pipe"], detached: process.platform !== "win32" });
-      let out = "", err = "", killed = false;
-      const cap = 200000;
-      proc.stdout.on("data", (d) => { if (out.length < cap) out += d.toString(); });
-      proc.stderr.on("data", (d) => { if (err.length < cap) err += d.toString(); });
-      const t = setTimeout(() => { killed = true; try { process.kill(-proc.pid, "SIGKILL"); } catch { try { proc.kill("SIGKILL"); } catch { /* gone */ } } }, timeoutSec * 1000);
-      proc.on("close", (code) => { clearTimeout(t); resolve({ exitCode: killed ? 124 : code, stdout: out.slice(0, cap), stderr: err.slice(0, cap), timedOut: killed }); });
-      proc.on("error", (e) => { clearTimeout(t); resolve({ exitCode: 127, stdout: "", stderr: String(e.message || e), timedOut: false }); });
-    });
+  async function runShell(command, cwd, timeoutSec, signal) {
+    const sh = fs.existsSync("/bin/bash") ? ["/bin/bash", ["-lc", command]] : ["/bin/sh", ["-c", command]];
+    const child = spawnGroup(sh[0], sh[1], { cwd, env: Object.assign({}, env, { TERM: "dumb" }), stdio: ["ignore", "pipe", "pipe"] });
+    const r = await finish(child, timeoutSec, signal, 200000, 200000);
+    if (r.error) return { exitCode: 127, stdout: "", stderr: r.error, timedOut: false };
+    return { exitCode: r.timedOut ? 124 : r.code, stdout: r.out.slice(0, 200000), stderr: r.err.slice(0, 200000), timedOut: r.timedOut };
   }
   function mcpTools() {
     const tools = [
@@ -2032,7 +2094,7 @@ export async function startBridge(opts = {}) {
     return tools;
   }
   const mcpText = (obj, isError) => ({ content: [{ type: "text", text: typeof obj === "string" ? obj : JSON.stringify(obj, null, 2) }], ...(isError ? { isError: true } : {}) });
-  async function mcpCall(name, a = {}) {
+  async function mcpCall(name, a = {}, signal) {
     const known = mcpTools().some((t) => t.name === name);
     if (!known) {
       const why = /^swarm_(run_command|write_file|read_file|list_files)$/.test(name) ? "The shell and files are off. Turn on Allow Terminal (or start the bridge with --allow-terminal)."
@@ -2051,7 +2113,7 @@ export async function startBridge(opts = {}) {
           if (!String(a.command || "").trim()) return mcpText("command is empty", true);
           fs.mkdirSync(TERMINAL_ROOT, { recursive: true });
           const cwd = wsPath(a.cwd || ".");
-          const r = await runShell(String(a.command), cwd, Math.min(600, Math.max(1, Number(a.timeout_sec) || 120)));
+          const r = await runShell(String(a.command), cwd, Math.min(600, Math.max(1, Number(a.timeout_sec) || 120)), signal);
           return { ...mcpText(r), ...(r.exitCode === 0 ? {} : { isError: true }) };
         }
         case "swarm_write_file": {
@@ -2084,7 +2146,7 @@ export async function startBridge(opts = {}) {
     } catch (e) { return mcpText(String(e.message || e), true); }
     return mcpText("Unhandled tool", true);
   }
-  async function mcpHandle(msg) {
+  async function mcpHandle(msg, signal) {
     const ok = (result) => ({ jsonrpc: "2.0", id: msg.id, result });
     const fail = (code, message) => ({ jsonrpc: "2.0", id: msg?.id ?? null, error: { code, message } });
     if (!msg || msg.jsonrpc !== "2.0" || typeof msg.method !== "string") return fail(-32600, "Invalid request");
@@ -2101,7 +2163,7 @@ export async function startBridge(opts = {}) {
       }
       case "ping": return ok({});
       case "tools/list": return ok({ tools: mcpTools() });
-      case "tools/call": return ok(await mcpCall(String(msg.params?.name || ""), msg.params?.arguments || {}));
+      case "tools/call": return ok(await mcpCall(String(msg.params?.name || ""), msg.params?.arguments || {}, signal));
       case "resources/list": return ok({ resources: [] });
       case "prompts/list": return ok({ prompts: [] });
       default: return fail(-32601, "Method not found: " + msg.method);
@@ -2256,24 +2318,28 @@ export async function startBridge(opts = {}) {
       const prompt = String(p.prompt || "").slice(0, 200000);
       if (!prompt) return send(res, 400, { ok: false, error: "Empty prompt." });
 
-      let args = (Array.isArray(p.argv) && p.argv.length ? p.argv : def.argv).map((a) => fill(a, "prompt", prompt));
+      let args = (Array.isArray(p.argv) && p.argv.length ? p.argv : def.argv).map((a) => promptArg(String(a), prompt));
       if (p.model && def.modelFlag) args = args.concat(def.modelFlag.map((a) => fill(a, "model", p.model)));
       if (p.useSkills && def.skillsFlag && exists(SKILLS_DIR)) args = args.concat(def.skillsFlag.map((a) => fill(a, "skills", SKILLS_DIR)));
 
       const cwd = p.cwd && exists(p.cwd) ? p.cwd : (opts.cwd || process.cwd());
+      // Started before the answer begins, so a start that fails can still be a proper error.
+      const child = spawnGroup(bin, args, { cwd, env, stdio: ["ignore", "pipe", "pipe"] });
       cors(res);
       res.writeHead(200, { "Content-Type": "application/x-ndjson", "Cache-Control": "no-cache" });
-      const line = (o) => { try { res.write(JSON.stringify(o) + "\n"); } catch { /* client gone */ } };
-      line({ type: "start", cli: p.cli, bin, args: args.map((a) => (a === prompt ? "<prompt>" : a)), cwd });
+      const line = (o) => { if (!res.writableEnded && !res.destroyed) res.write(JSON.stringify(o) + "\n"); };
+      line({ type: "start", cli: p.cli, bin, args: args.map((a) => (a === prompt || a === "\n" + prompt ? "<prompt>" : a)), cwd });
 
-      const child = spawn(bin, args, { cwd, env, stdio: ["ignore", "pipe", "pipe"] });
-      const killTimer = setTimeout(() => { try { child.kill("SIGTERM"); } catch { /* gone */ } }, Math.min(1800, Number(p.timeoutSec) || 600) * 1000);
+      const end = (code) => { clearTimeout(killTimer); line({ type: "end", code }); res.end(); };
+      // Answer once the group is gone, even if a process that left it still holds the pipes.
+      const stop = () => stopGroup(child).then(() => { child.stdout.destroy(); child.stderr.destroy(); end(null); });
+      const killTimer = setTimeout(stop, Math.min(1800, Number(p.timeoutSec) || 600) * 1000);
       child.stdout.on("data", (d) => line({ type: "stdout", text: d.toString() }));
       child.stderr.on("data", (d) => line({ type: "stderr", text: d.toString() }));
       child.on("error", (e) => { line({ type: "error", error: e.message }); });
-      child.on("close", (code) => { clearTimeout(killTimer); line({ type: "end", code }); res.end(); });
+      child.on("close", end);
       // The client going away (Stop, or a closed window) ends the agent too.
-      res.on("close", () => { clearTimeout(killTimer); if (child.exitCode === null) { try { child.kill("SIGTERM"); } catch { /* gone */ } } });
+      clientGone(res).addEventListener("abort", stop);
       return;
     }
 
@@ -2354,25 +2420,17 @@ export async function startBridge(opts = {}) {
         sb.runs++;
         const sh = process.platform === "win32" ? "cmd" : "sh";
         const shArgs = process.platform === "win32" ? ["/c", cmd] : ["-lc", cmd];
-        const child = spawn(sh, shArgs, { cwd: sb.dir, env: Object.assign({}, env, { SWARM_SANDBOX: sb.id }) });
-        let out = "", err = "", killed = false, done = false;
-        const t = setTimeout(() => { killed = true; try { child.kill("SIGKILL"); } catch { /* gone */ } }, Math.min(600, Number(p.timeoutSec) || 120) * 1000);
-        child.stdout.on("data", (d) => { if (out.length < 400000) out += d.toString(); });
-        child.stderr.on("data", (d) => { if (err.length < 200000) err += d.toString(); });
-        child.on("close", (code) => {
-          clearTimeout(t);
-          if (done) return; done = true;
-          send(res, 200, { ok: !killed && code === 0, id: sb.id, exit: code, timedOut: killed, stdout: out.slice(-120000), stderr: err.slice(-40000) });
-        });
-        child.on("error", (e) => { clearTimeout(t); if (done) return; done = true; send(res, 500, { ok: false, error: e.message }); });
-        return;
+        const child = spawnGroup(sh, shArgs, { cwd: sb.dir, env: Object.assign({}, env, { SWARM_SANDBOX: sb.id }) });
+        const r = await finish(child, Math.min(600, Number(p.timeoutSec) || 120), clientGone(res), 400000, 200000);
+        if (r.error) return send(res, 500, { ok: false, error: r.error });
+        return send(res, 200, { ok: !r.timedOut && r.code === 0, id: sb.id, exit: r.code, timedOut: r.timedOut, stdout: r.out.slice(-120000), stderr: r.err.slice(-40000) });
       }
       if (p.op === "read") {
         const sb = SANDBOXES.get(p.id);
         if (!sb) return send(res, 404, { ok: false, error: "No such sandbox." });
         const target = path.resolve(sb.dir, String(p.path || ""));
         const rel = path.relative(sb.dir, target);
-        if (rel.startsWith("..") || path.isAbsolute(rel)) return send(res, 403, { ok: false, error: "Outside the sandbox." });
+        if (rel.startsWith("..") || path.isAbsolute(rel) || !reallyInside(sb.dir, target)) return send(res, 403, { ok: false, error: "Outside the sandbox." });
         return send(res, 200, { ok: true, path: rel, content: readText(target).slice(0, 200000) });
       }
       if (p.op === "write") {
@@ -2380,7 +2438,7 @@ export async function startBridge(opts = {}) {
         if (!sb) return send(res, 404, { ok: false, error: "No such sandbox." });
         const target = path.resolve(sb.dir, String(p.path || ""));
         const rel = path.relative(sb.dir, target);
-        if (!rel || rel.startsWith("..") || path.isAbsolute(rel)) return send(res, 403, { ok: false, error: "Outside the sandbox." });
+        if (!rel || rel.startsWith("..") || path.isAbsolute(rel) || !reallyInside(sb.dir, target)) return send(res, 403, { ok: false, error: "Outside the sandbox." });
         fs.mkdirSync(path.dirname(target), { recursive: true });
         fs.writeFileSync(target, String(p.content || ""), "utf8");
         return send(res, 200, { ok: true, path: rel, bytes: String(p.content || "").length });
@@ -2445,9 +2503,10 @@ export async function startBridge(opts = {}) {
       if (req.method !== "POST") { res.writeHead(405, { Allow: "POST" }); return res.end(); }
       const origin = req.headers.origin;
       if (origin && !/^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(origin)) { res.writeHead(403, { "Content-Type": "text/plain" }); return res.end("Cross-origin MCP requests are refused."); }
+      const signal = clientGone(res);
       let msg; try { msg = JSON.parse(await body(req) || "null"); } catch { return send(res, 400, { jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } }); }
       if (Array.isArray(msg)) return send(res, 400, { jsonrpc: "2.0", id: null, error: { code: -32600, message: "Batches are not supported" } });
-      const out = await mcpHandle(msg);
+      const out = await mcpHandle(msg, signal);
       if (!out) { res.writeHead(202); return res.end(); }
       res.writeHead(200, { "Content-Type": "application/json" });
       return res.end(JSON.stringify(out));
@@ -2504,8 +2563,12 @@ export async function startBridge(opts = {}) {
   return {
     port: boundPort, token: TOKEN, url: "http://127.0.0.1:" + boundPort, server,
     close: async () => {
+      closing = true;
       terminalStop();
+      const stopped = Promise.all([...RUNNING].map(stopGroup));   // each gives up within 3 s, so this cannot hang
       await browserStop().catch(() => {});
+      await stopped;
+      process.off("exit", killAll);
       await new Promise((resolve) => { server.closeAllConnections?.(); server.close(() => resolve()); });
     }
   };
@@ -2536,6 +2599,14 @@ if (isMain) {
     skillsDir: flag("--skills-dir", undefined),
     allowHosts: collect("--allow-host"),
     serveApp: flag("--serve-app", undefined)
+  }).then((b) => {
+    // Agents run in their own process groups, so Ctrl+C or a closed window reaches only this process: pass it on.
+    let asked = false;
+    for (const sig of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(sig, () => {
+      if (asked) process.exit(1);                    // asked twice: go now
+      asked = true;
+      b.close().finally(() => process.exit(0));
+    });
   }).catch((e) => {
     console.error("  SWARM OS Bridge could not start: " + (e.code === "EADDRINUSE" ? "port already in use. Pass --port <n>." : e.message));
     process.exit(1);

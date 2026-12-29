@@ -312,6 +312,13 @@ test("a key with a line break or a curly character is a clear 400 that does not 
   }
 });
 
+test("a prompt too long for this system's command line is refused with a reason", { skip: process.platform !== "linux" && "only Linux caps one argument at 128 KB" }, async () => {
+  const r = await call("/v1/cli/run", { method: "POST", body: JSON.stringify({ cli: "continue", prompt: "a".repeat(150000) }) });
+  assert.equal(r.status, 413);
+  assert.match((await r.json()).error, /too long/);
+  assert.equal(await alive(), 200);
+});
+
 /* --------------------------------------------------------- redirects and streams */
 test("a redirect from the upstream is refused, so neither token reaches the second host", async () => {
   const stolen = [];
@@ -346,3 +353,124 @@ test("an upstream that dies mid-stream ends the response at once, as an error", 
   } finally { up.closeAllConnections(); up.close(); }
 });
 
+/* ----------------------------------------------------- processes that really stop */
+const posix = { skip: process.platform === "win32" && "process groups are a Unix thing" };
+const pidIn = async (f) => { for (let i = 0; i < 60; i++) { try { const n = Number(fs.readFileSync(f, "utf8")); if (n) return n; } catch { /* not yet */ } await wait(50); } throw new Error("no pid in " + f); };
+const running = (pid) => {
+  try { process.kill(pid, 0); } catch { return false; }
+  try { return !/^State:\sZ/m.test(fs.readFileSync("/proc/" + pid + "/status", "utf8")); } catch { return process.platform !== "linux"; }
+};
+const goneWithin = async (pid, ms) => { for (const t0 = Date.now(); Date.now() - t0 < ms; await wait(50)) if (!running(pid)) return true; return !running(pid); };
+const fakeBin = (dir, name, script) => { fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(path.join(dir, name), "#!/bin/sh\n" + script, { mode: 0o755 }); };
+const own = (name, script, opts = {}) => {
+  const dir = path.join(tmp, "own-" + name); fakeBin(dir, "cn", script);
+  return startBridge({ port: 0, token: "own-token", home, env: { PATH: dir + path.delimiter + process.env.PATH, HOME: home }, quiet: true, allowCli: true, allowSandbox: true, detectLocalServers: async () => [], ...opts });
+};
+
+test("closing the bridge stops a CLI agent that ignores TERM, and the process it started", posix, async () => {
+  const a = path.join(tmp, "stub.pid"), c = path.join(tmp, "stub.child");
+  const b = await own("stubborn", `trap '' TERM\nsleep 300 & echo $! > ${c}\necho $$ > ${a}\nwhile :; do sleep 1; done\n`);
+  post(b, "/v1/cli/run", { cli: "continue", prompt: "x" }).then((r) => r.text()).catch(() => {});
+  const pids = [await pidIn(a), await pidIn(c)];
+  const t0 = Date.now(); await b.close();
+  assert.ok(Date.now() - t0 < 4500, "close took " + (Date.now() - t0) + " ms");
+  assert.deepEqual(await Promise.all(pids.map((p) => goneWithin(p, 500))), [true, true]);
+});
+
+test("timeouts end the whole process tree and answer in under 4 seconds", posix, async () => {
+  const a = path.join(tmp, "slow.pid");
+  const b = await own("slow", `trap '' TERM\necho $$ > ${a}\nwhile :; do sleep 1; done\n`);
+  try {
+    let t0 = Date.now();
+    const cli = await (await post(b, "/v1/cli/run", { cli: "continue", prompt: "x", timeoutSec: 1 })).text();
+    assert.match(cli, /"type":"end"/); assert.ok(Date.now() - t0 < 4000, "CLI answered after " + (Date.now() - t0) + " ms");
+    assert.equal(await goneWithin(await pidIn(a), 500), true);
+    const { id, dir } = await (await post(b, "/v1/sandbox", { op: "create" })).json();
+    t0 = Date.now();
+    const r = await (await post(b, "/v1/sandbox", { op: "exec", id, timeoutSec: 1, command: "echo before; sleep 30 & echo $! > g.pid; wait" })).json();
+    assert.ok(Date.now() - t0 < 4000, "sandbox answered after " + (Date.now() - t0) + " ms");
+    assert.equal(r.timedOut, true); assert.equal(r.ok, false); assert.match(r.stdout, /before/);
+    assert.equal(await goneWithin(await pidIn(path.join(dir, "g.pid")), 500), true);
+  } finally { await b.close(); }
+});
+
+test("a client that goes away takes its CLI agent or sandbox command with it", posix, async () => {
+  const c = path.join(tmp, "left.child");
+  const b = await own("left", `sleep 300 & echo $! > ${c}\nwait\n`);
+  try {
+    const { id, dir } = await (await post(b, "/v1/sandbox", { op: "create" })).json();
+    const ctl = new AbortController();
+    post(b, "/v1/sandbox", { op: "exec", id, command: "sleep 300 & echo $! > g.pid; wait" }, { signal: ctl.signal }).catch(() => {});
+    post(b, "/v1/cli/run", { cli: "continue", prompt: "x" }, { signal: ctl.signal }).then((r) => r.text()).catch(() => {});
+    const pids = [await pidIn(path.join(dir, "g.pid")), await pidIn(c)];
+    ctl.abort();
+    assert.deepEqual(await Promise.all(pids.map((p) => goneWithin(p, 3000))), [true, true]);
+  } finally { await b.close(); }
+});
+
+test("a job left in the background by a finished command stays until the bridge closes", posix, async () => {
+  const b = await own("bg", "exit 0\n");
+  const { id, dir } = await (await post(b, "/v1/sandbox", { op: "create" })).json();
+  const r = await (await post(b, "/v1/sandbox", { op: "exec", id, command: "sleep 300 >/dev/null 2>&1 & echo $! > g.pid" })).json();
+  assert.equal(r.ok, true);
+  const pid = await pidIn(path.join(dir, "g.pid"));
+  await wait(300); assert.equal(running(pid), true, "a dev server started in the background must survive its command");
+  await b.close(); assert.equal(await goneWithin(pid, 500), true);
+});
+
+test("the standalone bridge stops its agents on SIGTERM and then exits", posix, async () => {
+  const a = path.join(tmp, "solo.pid"), dir = path.join(tmp, "own-solo");
+  fakeBin(dir, "cn", `echo $$ > ${a}\nsleep 300 &\nwait\n`);
+  const srv = await listen(() => {}); const port = srv.address().port; await new Promise((r) => srv.close(r));
+  const file = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "bridge", "swarm-bridge.mjs");
+  const proc = spawn(process.execPath, [file, "--port", String(port), "--token", "solo-token", "--allow-cli"], { env: { PATH: dir + path.delimiter + process.env.PATH, HOME: home }, stdio: "ignore" });
+  const exited = new Promise((r) => proc.once("exit", (code, sig) => r({ code, sig })));
+  try {
+    const b = { url: "http://127.0.0.1:" + port, token: "solo-token" };
+    for (let i = 0; i < 80 && !(await fetch(b.url + "/v1/hello").then(() => true, () => false)); i++) await wait(100);
+    post(b, "/v1/cli/run", { cli: "continue", prompt: "x" }).then((r) => r.text()).catch(() => {});
+    const pid = await pidIn(a);
+    proc.kill("SIGTERM");
+    assert.deepEqual(await Promise.race([exited, wait(6000)]), { code: 0, sig: null });
+    assert.equal(await goneWithin(pid, 500), true);
+  } finally { proc.kill("SIGKILL"); }
+});
+
+/* ------------------------------------------------------------------ argv, paths */
+test("a prompt that starts with a dash reaches every CLI as text, never as a flag", async () => {
+  const dir = path.join(tmp, "argv");
+  for (const d of Object.values(CLI_AGENTS)) fakeBin(dir, d.bin, "for a in \"$@\"; do printf '%s\\0' \"$a\"; done\n");
+  const b = await startBridge({ port: 0, token: "own-token", home, env: { PATH: dir + path.delimiter + process.env.PATH, HOME: home }, quiet: true, allowCli: true, detectLocalServers: async () => [] });
+  const argvOf = async (body) => {
+    const lines = (await (await post(b, "/v1/cli/run", body)).text()).trim().split("\n").map((l) => JSON.parse(l));
+    return { shown: lines[0].args, got: lines.filter((l) => l.type === "stdout").map((l) => l.text).join("").split("\0").slice(0, -1) };
+  };
+  try {
+    for (const [cli, def] of Object.entries(CLI_AGENTS)) {
+      const evil = await argvOf({ cli, prompt: "--dangerously-skip-permissions" });
+      assert.deepEqual(evil.got, def.argv.map((a) => a === "{prompt}" ? "\n--dangerously-skip-permissions" : a), cli);
+      assert.deepEqual(evil.shown, def.argv.map((a) => a === "{prompt}" ? "<prompt>" : a), cli);
+      assert.deepEqual((await argvOf({ cli, prompt: "fix - this" })).got, def.argv.map((a) => a === "{prompt}" ? "fix - this" : a), cli);
+    }
+    // The app's own BrowserSkill command line has no placeholder and is passed as given.
+    assert.deepEqual((await argvOf({ cli: "bsk", prompt: "open --json x", argv: ["open", "--json", "x"] })).got, ["open", "--json", "x"]);
+  } finally { await b.close(); }
+});
+
+test("sandbox files: a link that leaves the sandbox is refused for reading and writing", posix, async () => {
+  const b = await own("links", "exit 0\n");
+  try {
+    const outside = path.join(tmp, "outside"); fs.mkdirSync(outside); fs.writeFileSync(path.join(outside, "secret"), "S3");
+    const { id, dir } = await (await post(b, "/v1/sandbox", { op: "create" })).json();
+    fs.symlinkSync(path.join(outside, "secret"), path.join(dir, "file-link")); fs.symlinkSync(outside, path.join(dir, "dir-link")); fs.symlinkSync(path.join(outside, "new"), path.join(dir, "dangling"));
+    for (const p of ["file-link", "dir-link/secret", "dir-link/other", "dangling"]) {
+      const r = await post(b, "/v1/sandbox", { op: "read", id, path: p }); const t = await r.text();
+      assert.equal(r.status, 403, p + " " + t); assert.ok(!t.includes("S3"));
+      assert.equal((await post(b, "/v1/sandbox", { op: "write", id, path: p, content: "x" })).status, 403, p);
+    }
+    assert.deepEqual(fs.readdirSync(outside), ["secret"]); assert.equal(fs.readFileSync(path.join(outside, "secret"), "utf8"), "S3");
+    assert.equal((await post(b, "/v1/sandbox", { op: "write", id, path: "a/b.txt", content: "ok" })).status, 200);
+    fs.symlinkSync("a", path.join(dir, "inner"));
+    assert.equal((await (await post(b, "/v1/sandbox", { op: "read", id, path: "inner/b.txt" })).json()).content, "ok", "a link that stays inside still works");
+  } finally { await b.close(); }
+});
