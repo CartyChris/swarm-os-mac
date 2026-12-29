@@ -591,6 +591,7 @@ export async function launchChrome({ executable, headless = true, profileDir, wi
   try { fs.rmSync(portFile, { force: true }); } catch { /* none */ }
   const args = ["--remote-debugging-port=0", "--user-data-dir=" + profileDir, "--no-first-run", "--no-default-browser-check",
     "--disable-background-networking", "--disable-component-update", "--disable-sync", "--disable-features=Translate,MediaRouter,OptimizationHints",
+    "--enable-features=LocalNetworkAccessChecks,LocalNetworkAccessChecksWebSockets",   // on by default in recent versions; see setLocal in agent-browser.mjs
     "--window-size=" + width + "," + height, ...extraArgs, "about:blank"];
   if (headless) args.unshift("--headless=new");
   if (process.platform === "linux" && process.getuid && process.getuid() === 0) args.unshift("--no-sandbox");
@@ -890,7 +891,7 @@ export async function startBridge(opts = {}) {
   async function browserLoad() { return opts.agentBrowserModule || import("./agent-browser.mjs"); }
   async function browserStart(p) {
     if (BROWSER && !BROWSER.b.cdp.closed) {
-      if (!p.restart && (!p.mode || p.mode === BROWSER.mode) && !p.cdpUrl) { BROWSER.b.allowLocal = !!p.allowLocal; return BROWSER; }
+      if (!p.restart && (!p.mode || p.mode === BROWSER.mode) && !p.cdpUrl) { await BROWSER.b.setLocal(!!p.allowLocal); return BROWSER; }
       await browserStop();
     }
     const AB = await browserLoad();
@@ -903,7 +904,7 @@ export async function startBridge(opts = {}) {
       wsUrl = launched.wsUrl; proc = launched.proc;
     }
     let b;
-    try { b = await AB.AgentBrowser.connect(wsUrl, { allowLocal: !!p.allowLocal, lookup: opts.browserLookup }); }
+    try { b = await AB.AgentBrowser.connect(wsUrl, { allowLocal: !!p.allowLocal, own: !remote, lookup: opts.browserLookup }); }
     catch (e) { if (proc) try { proc.kill("SIGKILL"); } catch { /* gone */ } throw e; }
     BROWSER = { b, proc, mode, remote, started: new Date().toISOString(), waiters: new Set(), url: remote ? AB.redactUrl(wsUrl) : null };
     const me = BROWSER;

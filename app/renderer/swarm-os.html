@@ -1701,6 +1701,7 @@ export async function launchChrome({ executable, headless = true, profileDir, wi
   try { fs.rmSync(portFile, { force: true }); } catch { /* none */ }
   const args = ["--remote-debugging-port=0", "--user-data-dir=" + profileDir, "--no-first-run", "--no-default-browser-check",
     "--disable-background-networking", "--disable-component-update", "--disable-sync", "--disable-features=Translate,MediaRouter,OptimizationHints",
+    "--enable-features=LocalNetworkAccessChecks,LocalNetworkAccessChecksWebSockets",   // on by default in recent versions; see setLocal in agent-browser.mjs
     "--window-size=" + width + "," + height, ...extraArgs, "about:blank"];
   if (headless) args.unshift("--headless=new");
   if (process.platform === "linux" && process.getuid && process.getuid() === 0) args.unshift("--no-sandbox");
@@ -2000,7 +2001,7 @@ export async function startBridge(opts = {}) {
   async function browserLoad() { return opts.agentBrowserModule || import("./agent-browser.mjs"); }
   async function browserStart(p) {
     if (BROWSER && !BROWSER.b.cdp.closed) {
-      if (!p.restart && (!p.mode || p.mode === BROWSER.mode) && !p.cdpUrl) { BROWSER.b.allowLocal = !!p.allowLocal; return BROWSER; }
+      if (!p.restart && (!p.mode || p.mode === BROWSER.mode) && !p.cdpUrl) { await BROWSER.b.setLocal(!!p.allowLocal); return BROWSER; }
       await browserStop();
     }
     const AB = await browserLoad();
@@ -2013,7 +2014,7 @@ export async function startBridge(opts = {}) {
       wsUrl = launched.wsUrl; proc = launched.proc;
     }
     let b;
-    try { b = await AB.AgentBrowser.connect(wsUrl, { allowLocal: !!p.allowLocal, lookup: opts.browserLookup }); }
+    try { b = await AB.AgentBrowser.connect(wsUrl, { allowLocal: !!p.allowLocal, own: !remote, lookup: opts.browserLookup }); }
     catch (e) { if (proc) try { proc.kill("SIGKILL"); } catch { /* gone */ } throw e; }
     BROWSER = { b, proc, mode, remote, started: new Date().toISOString(), waiters: new Set(), url: remote ? AB.redactUrl(wsUrl) : null };
     const me = BROWSER;
@@ -2783,7 +2784,9 @@ const KEYS = {
 export class AgentBrowser {
   /* wsUrl: a browser-level CDP WebSocket (ws://…/devtools/browser/<id>, or a
      provider's wss:// endpoint). allowLocal: let pages on private addresses
-     load (off by default, so an agent cannot reach your router or intranet). */
+     load (off by default, so an agent cannot reach your router or intranet).
+     own: this browser was started for the agent alone, so every tab in it may
+     be guarded; in anyone else's browser only the agent's tab is touched. */
   static async connect(wsUrl, opts = {}) {
     const b = new AgentBrowser(opts);
     b.cdp = await new Cdp(wsUrl, opts.WebSocket).open(opts.connectTimeoutMs || 15000);
@@ -2792,7 +2795,7 @@ export class AgentBrowser {
     return b;
   }
   constructor(opts = {}) {
-    this.allowLocal = !!opts.allowLocal;
+    this.allowLocal = !!opts.allowLocal; this.own = !!opts.own; this.popups = new Map();   // session -> target of a tab the page opened
     this.onFrame = null; this.frame = null; this.frameSeq = 0; this.casting = false;
     this.viewport = { width: opts.width || 1280, height: opts.height || 800 };
     this.lookup = opts.lookup || nodeLookup; this.looked = new Map();
@@ -2812,6 +2815,16 @@ export class AgentBrowser {
     await this.cdp.send("Runtime.enable", {}, s).catch(() => {});
     await this.cdp.send("Emulation.setDeviceMetricsOverride", { width: this.viewport.width, height: this.viewport.height, deviceScaleFactor: 1, mobile: false }, s).catch(() => {});
     await this._guard(s);
+    await this.setLocal(this.allowLocal);
+    if (this.own) await this.cdp.send("Target.setAutoAttach", { autoAttach: true, waitForDebuggerOnStart: true, flatten: true, filter: [{ type: "page" }] });
+  }
+  /* A WebSocket never passes _paused. Chrome itself checks the address it really
+     connects to (Local Network Access) and asks; the answer is given here for
+     every page. Versions without that check refuse the command: nothing is lost. */
+  async setLocal(on) {
+    this.allowLocal = !!on;
+    if (!this.own) return;                          // it would change every tab of a browser that is not ours
+    for (const name of ["local-network-access", "local-network", "loopback-network"]) await this.cdp.send("Browser.setPermission", { permission: { name }, setting: on ? "granted" : "denied" }).catch(() => {});
   }
   /* Every request a page makes passes through _paused, redirects included, and so
      do those of its cross-site frames, which are targets of their own. */
@@ -2827,6 +2840,15 @@ export class AgentBrowser {
       else if (/^https?:$/.test(u.protocol)) await this._checkAddress(u.hostname);
     } catch (e) { why = String(e.message || e); }
     if (why && p.resourceType === "Document") { this.lastBlocked = p.request.url; this.blockedWhy = why; }
+    // A tab the page opened: the agent only sees its own, so a page that may load loads there and the new tab goes.
+    const tab = p.resourceType === "Document" && p.request.method === "GET" && this.popups.get(s);
+    if (tab && tab === p.frameId) {
+      this.popups.delete(s);
+      await this.cdp.send("Fetch.failRequest", { requestId: p.requestId, errorReason: "Aborted" }, s).catch(() => {});
+      await this.cdp.send("Target.closeTarget", { targetId: tab }).catch(() => {});
+      if (!why) await this.cdp.send("Page.navigate", { url: p.request.url }, this.session).catch(() => {});
+      return;
+    }
     await this.cdp.send(why ? "Fetch.failRequest" : "Fetch.continueRequest", why ? { requestId: p.requestId, errorReason: "BlockedByClient" } : { requestId: p.requestId }, s).catch(() => {});
   }
   /* Throws unless every address behind this host is public (or local ones are allowed). */
@@ -2849,8 +2871,10 @@ export class AgentBrowser {
   _event(m) {
     if (m.method === "__closed") { this.closedReason = this.closedReason || "The browser went away."; return; }
     if (m.method === "Fetch.requestPaused") { this._paused(m.params, m.sessionId); return; }
-    if (m.method === "Target.attachedToTarget" && m.sessionId) {   // a frame or worker of this page, held until it is guarded
-      const s = m.params.sessionId;
+    if (m.method === "Target.detachedFromTarget") { this.popups.delete(m.params.sessionId); return; }
+    if (m.method === "Target.attachedToTarget" && (m.sessionId || m.params.targetInfo.targetId !== this.targetId)) {   // a frame, a worker or another tab, held until it is guarded
+      const s = m.params.sessionId, t = m.params.targetInfo;
+      if (!m.sessionId && t.openerId) this.popups.set(s, t.targetId);
       this._guard(s).then(() => this.cdp.send("Runtime.runIfWaitingForDebugger", {}, s)).catch(() => {});
       return;
     }
@@ -9783,6 +9807,7 @@ function renderBrowserView() {
         ${(s.browserMode === "remote") ? `<input id="cdpUrl" type="password" placeholder="wss://… or http://host:9222 (Browserbase, Steel, Browserless, your Chrome)" value="${esc(s.cdpUrl || "")}" style="flex:1;min-width:220px">` : ""}
         <label class="check" style="padding:6px 9px"><input type="checkbox" data-set="browserAllowLocal" ${s.browserAllowLocal ? "checked" : ""}>Allow local addresses</label>
       </div>
+      ${s.browserAllowLocal ? "" : `<p class="subtle" style="margin-top:8px">${s.browserMode === "remote" ? "Pages cannot open local or private addresses. In a remote browser, a page can still reach the network that browser runs in through a new tab or a WebSocket." : "Pages cannot open local or private addresses, in new tabs either. For WebSockets this needs a current version of Chrome, so keep it up to date."}</p>`}
       ${ABROWSER.error ? `<div class="banner bad" style="margin-top:10px">${I.circleAlert}<div>${esc(ABROWSER.error)}</div></div>` : ""}
       ${ABROWSER.running ? `<div class="row" style="margin-top:10px;gap:6px"><input id="abUrl" placeholder="https://…" value="${esc(ABROWSER.info?.url || "")}" style="flex:1;min-width:200px"><button class="btn small primary" data-action="ab-open">Go</button><button class="btn small" data-action="ab-back" aria-label="Back">${I.arrowLeft}</button><span class="pill info">${esc(ABROWSER.kind || "")}</span></div>` : ""}
     </div>

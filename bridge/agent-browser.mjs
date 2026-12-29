@@ -157,7 +157,9 @@ const KEYS = {
 export class AgentBrowser {
   /* wsUrl: a browser-level CDP WebSocket (ws://…/devtools/browser/<id>, or a
      provider's wss:// endpoint). allowLocal: let pages on private addresses
-     load (off by default, so an agent cannot reach your router or intranet). */
+     load (off by default, so an agent cannot reach your router or intranet).
+     own: this browser was started for the agent alone, so every tab in it may
+     be guarded; in anyone else's browser only the agent's tab is touched. */
   static async connect(wsUrl, opts = {}) {
     const b = new AgentBrowser(opts);
     b.cdp = await new Cdp(wsUrl, opts.WebSocket).open(opts.connectTimeoutMs || 15000);
@@ -166,7 +168,7 @@ export class AgentBrowser {
     return b;
   }
   constructor(opts = {}) {
-    this.allowLocal = !!opts.allowLocal;
+    this.allowLocal = !!opts.allowLocal; this.own = !!opts.own; this.popups = new Map();   // session -> target of a tab the page opened
     this.onFrame = null; this.frame = null; this.frameSeq = 0; this.casting = false;
     this.viewport = { width: opts.width || 1280, height: opts.height || 800 };
     this.lookup = opts.lookup || nodeLookup; this.looked = new Map();
@@ -186,6 +188,16 @@ export class AgentBrowser {
     await this.cdp.send("Runtime.enable", {}, s).catch(() => {});
     await this.cdp.send("Emulation.setDeviceMetricsOverride", { width: this.viewport.width, height: this.viewport.height, deviceScaleFactor: 1, mobile: false }, s).catch(() => {});
     await this._guard(s);
+    await this.setLocal(this.allowLocal);
+    if (this.own) await this.cdp.send("Target.setAutoAttach", { autoAttach: true, waitForDebuggerOnStart: true, flatten: true, filter: [{ type: "page" }] });
+  }
+  /* A WebSocket never passes _paused. Chrome itself checks the address it really
+     connects to (Local Network Access) and asks; the answer is given here for
+     every page. Versions without that check refuse the command: nothing is lost. */
+  async setLocal(on) {
+    this.allowLocal = !!on;
+    if (!this.own) return;                          // it would change every tab of a browser that is not ours
+    for (const name of ["local-network-access", "local-network", "loopback-network"]) await this.cdp.send("Browser.setPermission", { permission: { name }, setting: on ? "granted" : "denied" }).catch(() => {});
   }
   /* Every request a page makes passes through _paused, redirects included, and so
      do those of its cross-site frames, which are targets of their own. */
@@ -201,6 +213,15 @@ export class AgentBrowser {
       else if (/^https?:$/.test(u.protocol)) await this._checkAddress(u.hostname);
     } catch (e) { why = String(e.message || e); }
     if (why && p.resourceType === "Document") { this.lastBlocked = p.request.url; this.blockedWhy = why; }
+    // A tab the page opened: the agent only sees its own, so a page that may load loads there and the new tab goes.
+    const tab = p.resourceType === "Document" && p.request.method === "GET" && this.popups.get(s);
+    if (tab && tab === p.frameId) {
+      this.popups.delete(s);
+      await this.cdp.send("Fetch.failRequest", { requestId: p.requestId, errorReason: "Aborted" }, s).catch(() => {});
+      await this.cdp.send("Target.closeTarget", { targetId: tab }).catch(() => {});
+      if (!why) await this.cdp.send("Page.navigate", { url: p.request.url }, this.session).catch(() => {});
+      return;
+    }
     await this.cdp.send(why ? "Fetch.failRequest" : "Fetch.continueRequest", why ? { requestId: p.requestId, errorReason: "BlockedByClient" } : { requestId: p.requestId }, s).catch(() => {});
   }
   /* Throws unless every address behind this host is public (or local ones are allowed). */
@@ -223,8 +244,10 @@ export class AgentBrowser {
   _event(m) {
     if (m.method === "__closed") { this.closedReason = this.closedReason || "The browser went away."; return; }
     if (m.method === "Fetch.requestPaused") { this._paused(m.params, m.sessionId); return; }
-    if (m.method === "Target.attachedToTarget" && m.sessionId) {   // a frame or worker of this page, held until it is guarded
-      const s = m.params.sessionId;
+    if (m.method === "Target.detachedFromTarget") { this.popups.delete(m.params.sessionId); return; }
+    if (m.method === "Target.attachedToTarget" && (m.sessionId || m.params.targetInfo.targetId !== this.targetId)) {   // a frame, a worker or another tab, held until it is guarded
+      const s = m.params.sessionId, t = m.params.targetInfo;
+      if (!m.sessionId && t.openerId) this.popups.set(s, t.targetId);
       this._guard(s).then(() => this.cdp.send("Runtime.runIfWaitingForDebugger", {}, s)).catch(() => {});
       return;
     }
