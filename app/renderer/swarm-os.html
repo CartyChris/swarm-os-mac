@@ -15348,6 +15348,7 @@ function render() {
   if (draft !== undefined) state.draft = draft;
   const scrolled = $("#messages");
   const wasAtBottom = scrolled ? (scrolled.scrollHeight - scrolled.scrollTop - scrolled.clientHeight < 90) : true;
+  if (scrolled && CHATX.top != null && !CHATX.hook) CHATX.mark = chatMark();
 
   // A background re-render (streaming, a bridge poll) must not steal the field
   // someone is typing in, or throw away what they typed in it.
@@ -16864,7 +16865,7 @@ function searchToChat(s, p, words) {
     if (!found) { f.q = words[0] || ""; chatFindRun(); node.scrollIntoView({ block: "start", behavior: "instant" }) }
     if (box) { box.value = f.q; box.focus({ preventScroll: true }) }
     node.classList.add("flash"); setTimeout(() => node.classList.remove("flash"), 3300);
-    const sc = chatScroller(); CHATX.userAt = Date.now(); CHATX.top = sc.scrollHeight - sc.scrollTop - sc.clientHeight < 90 ? null : sc.scrollTop; chatJumpPaint();
+    CHATX.userAt = Date.now(); chatPlace();
   });
 }
 /* A text box cannot scroll to a character, so a hidden copy with the text up to that point tells how far down it is. */
@@ -20710,7 +20711,7 @@ function shellTabIntoView() {
 }
 
 
-const CHATX = { sid: null, drafts: {}, queue: [], expanded: new Set(), find: { open: false, q: "", i: 0, n: 0 }, at: { el: null, items: [], sel: 0, start: 0 }, top: null, seen: 0, userAt: 0, hook: 0, timer: 0 };
+const CHATX = { sid: null, drafts: {}, queue: [], expanded: new Set(), find: { open: false, q: "", i: 0, n: 0 }, at: { el: null, items: [], sel: 0, start: 0 }, top: null, mark: null, seen: 0, userAt: 0, hook: 0, timer: 0 };
 try { CHATX.drafts = JSON.parse(localStorage.getItem("swarm_chat_drafts") || "{}") || {} } catch {}
 function chatSplit(c) { const t = String(c || ""), i = t.indexOf("\n\n<swarm-context>"); return i < 0 ? { text: t, ctx: "" } : { text: t.slice(0, i), ctx: t.slice(i) } }
 function chatTokens(t) { return Math.ceil(String(t || "").length / 4) }
@@ -20788,6 +20789,14 @@ function chatBar() {
 }
 function chatJump() { return `<div class="chat-jumpwrap"><button id="chatJump" class="btn small chat-jump" data-action="chat-jump" hidden>${I.arrowDown} <span>Jump to latest</span></button></div>${chatHook()}` }
 function chatScroller() { const m = $("#messages"); return !m ? null : m.scrollHeight > m.clientHeight + 4 ? m : state.layout === "simple" ? document.scrollingElement : m }
+/* Where the reader is: null at the end of the chat, else how far down. */
+function chatPlace() { const sc = chatScroller(); if (!sc) return; CHATX.top = sc.scrollHeight - sc.scrollTop - sc.clientHeight < 90 ? null : sc.scrollTop; chatJumpPaint() }
+/* A redraw keeps the first message on screen where it is. A number of pixels will not do: messages above get their real
+   height when they first come near, the browser scrolls along, and it tells us only a frame or more later. */
+function chatMark() {
+  const m = $("#messages"), top = Math.max(0, m.getBoundingClientRect().top), n = [...m.querySelectorAll(":scope>[data-mid]")].find(n => n.getBoundingClientRect().bottom > top);
+  return n ? { mid: n.dataset.mid, y: n.getBoundingClientRect().top } : null;
+}
 function chatHook() { if (!CHATX.hook) { CHATX.hook = 1; queueMicrotask(() => { CHATX.hook = 0; chatAfter() }) } return "" }
 function chatSaveDraft(sid, v) {
   if (v) CHATX.drafts[sid] = v; else delete CHATX.drafts[sid];
@@ -20802,7 +20811,9 @@ function chatAfter() {
     CHATX.sid = sid; CHATX.top = null; CHATX.seen = n;
   } else if (cur !== (CHATX.drafts[sid] || "")) chatSaveDraft(sid, cur);
   const sc = chatScroller();
-  if (sc && n) sc.scrollTo({ top: CHATX.top == null ? sc.scrollHeight : CHATX.top, behavior: "instant" });
+  const mark = CHATX.top != null && CHATX.mark, at = mark && $(`#messages>[data-mid="${safeCss(mark.mid)}"]`);
+  if (at) at.style.contentVisibility = "visible";     // drawn from scratch, it only has a guessed height until it is laid out
+  if (sc && n) sc.scrollTo({ top: at ? sc.scrollTop + at.getBoundingClientRect().top - mark.y : CHATX.top ?? sc.scrollHeight, behavior: "instant" });
   chatMeter(); chatJumpPaint(); if (CHATX.find.open) chatFindRun();
 }
 function chatJumpPaint() {
@@ -20824,7 +20835,7 @@ function chatFindRun(step, mid) {
   if (mid) { const k = rs.findIndex(r => r.startContainer.parentElement.closest("[data-mid]")?.dataset.mid === mid); if (k < 0) return 0; f.i = k }
   if (window.Highlight && CSS.highlights) { CSS.highlights.set("chat-find", new Highlight(...rs)); CSS.highlights.set("chat-find-on", new Highlight(...(f.n ? [rs[f.i]] : []))) }
   const c = $("#chatFindN"); if (c) c.textContent = q ? (f.n ? `${f.i + 1} of ${f.n}` : "No matches") : "";
-  if (step != null && f.n) { const el = rs[f.i].startContainer.parentElement, go = () => { CHATX.userAt = Date.now(); el.scrollIntoView({ block: "center", behavior: "instant" }) }; go(); requestAnimationFrame(go) }   // again once the messages around it have their real height
+  if (step != null && f.n) { const el = rs[f.i].startContainer.parentElement, go = () => { CHATX.userAt = Date.now(); el.scrollIntoView({ block: "center", behavior: "instant" }); chatPlace() }; go(); requestAnimationFrame(go) }   // again once the messages around it have their real height
   return f.n;
 }
 /* Follow-ups read off the reply itself: no model call. */
@@ -21120,8 +21131,8 @@ document.addEventListener("focusout", e => { if (e.target?.id === "chatInput") s
 ["wheel", "touchmove", "pointerdown"].forEach(t => document.addEventListener(t, () => { CHATX.userAt = Date.now() }, { passive: true, capture: true }));
 document.addEventListener("scroll", e => {
   if (e.target !== document && e.target?.id !== "messages") return;
-  const sc = chatScroller(); if (!sc || !$("#chatInput") || Date.now() - CHATX.userAt > 1500) return;
-  CHATX.top = sc.scrollHeight - sc.scrollTop - sc.clientHeight < 90 ? null : sc.scrollTop; chatJumpPaint();
+  if (!$("#chatInput") || Date.now() - CHATX.userAt > 1500) return;
+  chatPlace();
 }, true);
 document.addEventListener("paste", e => { if (e.target?.id === "chatInput" && e.clipboardData?.files.length) { e.preventDefault(); attachToChat(e.clipboardData.files) } });
 const chatDropZone = e => [...(e.dataTransfer?.types || [])].includes("Files") ? e.target?.closest?.(".chat-shell,.simple") : null;

@@ -123,6 +123,28 @@ for (const layout of ["simple", "advanced"]) test(`search: a chat opens at the m
   await look('"the kumquat ferry"'); await page.keyboard.press("Enter"); await page.waitForFunction(() => document.querySelector("#chatFind")?.value === "kumquat"); assert.equal(await page.textContent("#chatFindN"), "2 of 2");
 });
 
+test("search: a redraw leaves you at the message, whatever the browser has not told us yet and however long the chat above is", async (t) => {
+  if (skip) return t.skip(skip);
+  const y = () => page.evaluate(() => Math.round([...document.querySelectorAll('[data-mid="l11"] p')].find((x) => /walnut/.test(x.textContent)).getBoundingClientRect().top));
+  const near = async (y0, what) => { await page.waitForTimeout(150); const y1 = await y(); assert.ok(Math.abs(y1 - y0) < 5, `${what}: the message went from ${y0} to ${y1}`); };
+  await page.evaluate(() => {
+    const pad = "Filler sentence that takes some room on the page.\n\n".repeat(12);
+    // Long replies above it fold up when find closes.
+    SWARM.state.sessions.push({ id: "s4", title: "Long one", created: "2026-01-01T00:00:00Z", updated: "2026-01-01T00:00:00Z", messages: Array.from({ length: 30 }, (_, i) => ({ id: "l" + i, role: i % 2 ? "assistant" : "user", content: i === 11 ? pad + "The walnut barge leaves.\n\n" + pad : i === 5 ? pad.repeat(14) : pad, created: "2026-01-01T00:00:00Z" })) });
+    // The browser reports a scroll a frame or more after it happened. Here, not at all.
+    window.addEventListener("scroll", window.__late = (e) => e.stopImmediatePropagation(), true);
+    SWARM.state.layout = "advanced"; SWARM.state.view = "orchestrator"; SWARM.state.currentSessionId = "s2"; SWARM.CHATX.find.open = false; SWARM.render();
+  });
+  t.after(() => page.evaluate(() => { window.removeEventListener("scroll", window.__late, true); SWARM.state.sessions = SWARM.state.sessions.filter((s) => s.id !== "s4"); SWARM.state.currentSessionId = "s2"; SWARM.CHATX.find.open = false; SWARM.render(); }));
+  await look("walnut barge"); await page.keyboard.press("Enter");
+  await page.waitForFunction(() => document.querySelector('[data-mid="l11"]')?.classList.contains("flash")); await page.waitForTimeout(300);
+  const at = await y(); assert.ok(at > 60 && at < 800, "the match is not on screen: " + at);
+  await page.evaluate(() => SWARM.render()); await near(at, "drawing again");
+  await page.evaluate(() => { SWARM.CHATX.find.open = false; SWARM.render(); }); await near(at, "closing find");
+  await page.evaluate(() => { SWARM.state.view = "memory"; SWARM.render(); }); await page.waitForTimeout(150);
+  await page.evaluate(() => { SWARM.state.view = "orchestrator"; SWARM.render(); }); await near(at, "back from another view");
+});
+
 test("search: an artifact opens in the code view at the line", async (t) => {
   if (skip) return t.skip(skip);
   await page.evaluate(() => { SWARM.state.layout = "simple"; SWARM.state.view = "orchestrator"; SWARM.render(); });
