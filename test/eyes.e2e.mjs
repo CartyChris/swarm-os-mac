@@ -15,13 +15,14 @@ const app = path.join(root, "app", "renderer");
 const CHROME = process.env.CHROME_PATH || ["/opt/pw-browsers/chromium-1194/chrome-linux/chrome", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"].find((p) => fs.existsSync(p));
 const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".png": "image/png", ".webmanifest": "application/json" };
 
-let calls = [], hold = null, verdict = "not json at all";
+let calls = [], hold = null, verdict = "not json at all", fail = false;
 const server = http.createServer((req, res) => {
   const u = new URL(req.url, "http://x");
   if (u.pathname === "/models") { res.writeHead(200, { "content-type": "application/json" }); return res.end('{"data":[{"id":"t"}]}'); }
   if (u.pathname === "/chat/completions") {
     let s = ""; req.on("data", (c) => (s += c)); return req.on("end", async () => {
       const b = JSON.parse(s); calls.push(b); if (hold) await hold;
+      if (fail) { res.writeHead(400, { "content-type": "application/json" }); return res.end('{"error":{"message":"it broke"}}'); }
       const text = /You are a verifier/.test(JSON.stringify(b.messages[0])) ? verdict : "An answer.";
       if (!b.stream) { res.writeHead(200, { "content-type": "application/json" }); return res.end(JSON.stringify({ choices: [{ message: { content: text } }], usage: { prompt_tokens: 1, completion_tokens: 1, cost: 0.01 } })); }
       res.writeHead(200, { "content-type": "text/event-stream" });
@@ -94,6 +95,13 @@ test("a used-up daily limit says which limit it is, and spends nothing on checki
   assert.match(t, /A spending limit stopped this run\. You have used all of today's limit/); assert.doesNotMatch(t, /DEFINITION OF DONE|\bMET\b/);
   assert.equal(calls.length, 0, "no call is made past the limit");
   await page.evaluate(() => { SWARM.state.settings.routeDayBudget = 0; });
+});
+
+test("a run that ended in an error is not checked and offers nothing to go on from", { skip }, async () => {
+  calls = []; fail = true; await send("break"); await idle(); fail = false;
+  assert.match(await last(), /The run stopped with an error/); assert.doesNotMatch(await last(), /DEFINITION OF DONE/);
+  assert.equal(await page.evaluate(() => { SWARM.state.settings.followUps = true; SWARM.render(); const n = document.querySelectorAll(".followups button").length; SWARM.state.settings.followUps = false; return n; }), 0);
+  assert.equal(calls.filter((b) => !b.stream).length, 0, "no call checks an answer that is not there");
 });
 
 test("three requests on a phone can all be answered, and the bar stays on one line", { skip }, async () => {

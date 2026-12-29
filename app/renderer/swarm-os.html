@@ -12343,14 +12343,14 @@ async function runOrchestrator(userText, attachments = [], { resume } = {}) {
   liveFinish("msg:" + assistant.id);
 
   /* ---- The guarantee: this run gets a Definition of Done, no matter what. */
-  // Past a spending limit there is nothing finished to check, and checking would spend more.
-  if (s.requireDoD && (swarm.dod || stoppedReason !== "budget")) {
+  // After an error or a used-up limit there is nothing finished to check, and checking would cost another call.
+  if (s.requireDoD && (swarm.dod || !["budget", "error"].includes(stoppedReason))) {
     if (!swarm.dod) {
       swarm.dod = await deriveDoD(swarm.objective, assistant.content);
       await logEvent("dod", "Definition of Done derived by harness", { level: "warn", reason: "orchestrator did not declare one" });
     }
     const alreadyVerified = swarm.dodReport && !["none", "failed"].includes(swarm.dodReport.verifier);
-    if (s.autoVerifyDoD && !alreadyVerified && stoppedReason !== "stopped" && stoppedReason !== "budget") {
+    if (s.autoVerifyDoD && !alreadyVerified && !["stopped", "budget", "error"].includes(stoppedReason)) {
       swarm.dodReport = await verifyDoD(swarm.dod, assistant.content);
     }
     assistant.dod = swarm.dod;
@@ -20751,6 +20751,7 @@ function chatFindRun(step, mid) {
 /* Follow-ups read off the reply itself: no model call. */
 function chatFollowUps(m) {
   const t = String(msgView(m).content || ""), out = [], prose = t.replace(/```[\s\S]*?(```|$)/g, "");
+  if (/^\*\*(The run stopped with an error|Stopped|A spending limit)/.test(t)) return [];   // there is no answer to go on from
   const unmet = (m.dodReport?.results || m.dodReport?.criteria || []).find(r => r && r.status === "unmet");
   if (unmet?.text) out.push("Fix what is still unmet: " + unmet.text.slice(0, 90));
   const file = t.match(/```\w*[^\n]*title="([^"]+)"/)?.[1], lang = t.match(/```([a-z]+)/i)?.[1];
