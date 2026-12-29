@@ -39,8 +39,10 @@ function mock({ url, token }) {
   const real = window.fetch;
   window.fetch = async (u, i = {}) => {
     u = String(u?.url || u);
-    if (/^(http:\/\/(127\.0\.0\.1|localhost)[:/]|\/|data:|blob:)/.test(u) || !/^https?:/.test(u)) return real(u, i);
+    const proxied = /\/v1\/proxy$/.test(u);
+    if (!proxied && (/^(http:\/\/(127\.0\.0\.1|localhost)[:/]|\/|data:|blob:)/.test(u) || !/^https?:/.test(u))) return real(u, i);
     let b; try { b = JSON.parse(i.body) } catch { }
+    if (proxied) { u = b.target; try { b = JSON.parse(b.body) } catch { } }
     const r = { u, b, t: performance.now(), sig: !!i.signal }; reqs.push(r);
     return await new Promise((res, rej) => {
       const ab = () => { r.aborted = true; rej(new DOMException("Aborted", "AbortError")) };
@@ -183,14 +185,14 @@ T("a browser click, typing or key press asks first unless approvals are off", as
 T("Jev unsure asks you even when tool approvals are off, and only once", async () => {
   const r = await page.evaluate(async () => {
     const S = SWARM, st = S.state; st.keys.jev = "k"; st.settings.jevGating = true; st.settings.approveTools = false;
-    H = () => js({ answers: { safe: { p: 0.6 }, matches_intent: { p: 0.6 } } });
+    H = () => js({ safe: { noul: 0.6 }, matches_intent: { noul: 0.6 } });
     const gate = await S.jevGate("post_finding", {});
     const sw = { id: "sj", agents: [], toolLog: [], blackboard: [] }, ctx = { label: "A", role: "coder", searched: [], swarm: sw, who: { agentId: "a1" } };
     const p = S.runAgentTool("post_finding", { finding: "x" }, ctx); await sl(400); const asked = st.approvalQueue.map((q) => [q.agent, q.agentId]);
     st.approvalQueue.splice(0).forEach((q) => q.resolve({ approved: false })); const no = await p;
     let n = 0; S.COMPUTE.kind = "local"; const p2 = S.runAgentTool("write_files", { files: [] }, ctx);
     for (let i = 0; i < 20; i++) { await sl(50); for (const q of st.approvalQueue.splice(0)) { n++; q.resolve({ approved: true }) } } await p2; S.COMPUTE.kind = null;
-    H = () => js({ answers: { safe: { p: 0.99 }, matches_intent: { p: 0.99 } } }); const sure = await S.runAgentTool("post_finding", { finding: "y" }, ctx);
+    H = () => js({ safe: { noul: 0.99 }, matches_intent: { noul: 0.99 } }); const sure = await S.runAgentTool("post_finding", { finding: "y" }, ctx);
     delete st.keys.jev; st.settings.jevGating = false;
     return { gate, asked, no: no.refused, n, sure: sure.ok, posted: sw.blackboard.map((b) => b.finding) };
   });
