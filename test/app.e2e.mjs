@@ -915,7 +915,7 @@ test("shell: seven groups, the menu collapses and expands, sub-tabs and shortcut
   assert.equal(await page.evaluate(() => document.documentElement.dataset.side), "expanded");
   await page.click('.side [data-gnav="activity"]');
   assert.equal(await page.evaluate(() => SWARM.state.view), "activity");
-  assert.deepEqual(await page.locator(".subtabs [data-subtab]").evaluateAll((b) => b.map((x) => x.dataset.subtab)), ["activity", "monitor", "trace", "evals", "runs"]);
+  assert.deepEqual(await page.locator(".subtabs [data-subtab]").evaluateAll((b) => b.map((x) => x.dataset.subtab)), ["activity", "usage", "monitor", "trace", "evals", "runs"]);
   await page.click('.subtabs [data-subtab="evals"]');
   assert.equal(await page.evaluate(() => SWARM.state.view), "evals");
   await page.keyboard.press("Control+3");
