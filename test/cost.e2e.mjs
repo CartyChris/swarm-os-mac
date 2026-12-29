@@ -94,7 +94,7 @@ test("price: a known count with no known price is unknown, not free, until you s
     H = () => answer({ prompt_tokens: 1000, completion_tokens: 1000, total_tokens: 2000 });
     o.first = (await call({ stream: false }, "openai:no-price")).cost;
     await call({ stream: false }, "openai:no-price");
-    Object.assign(o, { calls: m.unknownCalls, tokens: m.unknownTokens, shown: S.costText(m), cost: m.cost, assumed: m.assumed, told: told(/no known price/i), counted: S.routeBudgetNow().spent, day: S.ROUTE_H.assumed });
+    Object.assign(o, { calls: m.unknownCalls, tokens: m.unknownTokens, shown: S.costText(m), cost: m.cost, assumed: m.assumed, told: told(/no known price/i), counted: S.routeBudgetNow().spent, day: { ...S.ROUTE_H.assumed } });
     S.RUN.metrics.assumed = 2; o.stopped = (await call({ stream: false }, "openai:no-price")).error; S.RUN.metrics.assumed = 0;
     S.state.settings.priceOverrides = { "openai:no-price": { in: 2, out: 4 } }; o.own = (await call({ stream: false }, "openai:no-price")).cost;
     o.free = (await call({ stream: false }, "groq:whatever")).cost; o.unknownAfter = m.unknownCalls;

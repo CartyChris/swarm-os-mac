@@ -4042,6 +4042,8 @@ const DEFAULT_SETTINGS = {
   contextTokens: 32000,                  // window to assume for a local model that does not say how large its own is
   selfUnblock: false, unblockDepth: 1, unblockHelpers: 3,   // agents may start helpers when blocked: off until you turn it on
   budgetUsd: 3, stopOnBudget: true,
+  priceOverrides: {},                    // "provider:model" -> { in, out, cached } in dollars per million tokens
+  promptCaching: true,                   // mark long prompts to Claude so their unchanged start is billed at a tenth
   judgeEnabled: true, judgeThreshold: 70, dedupeGuard: true, dupThreshold: .82,
   requireDoD: true, autoVerifyDoD: true, dodStrict: false,
   includeWorkspace: false, workspaceBudget: 14000, autoArtifacts: true,
@@ -4147,6 +4149,8 @@ function emptyMetrics() {
     calls: 0, agents: 0, accepted: 0, rejected: 0, failed: 0, cacheHits: 0,
     searches: 0, fetches: 0, toolCalls: 0,
     promptTokens: 0, completionTokens: 0, tokens: 0, cost: 0,
+    unknownCalls: 0, unknownTokens: 0, assumed: 0, assumedTold: false,   // calls with no known price, and what they count as toward a limit
+    cachedTokens: 0, saved: 0,
     byModel: {}, byProvider: {}
   };
 }
@@ -4163,18 +4167,20 @@ function emptyMetrics() {
    host: a 4xx answer means the browser was allowed to talk to it, a TypeError
    means it was blocked. Hosts marked "bridge" genuinely cannot be reached from a
    web page and are routed through the local companion instead.
+
+   `streamUsage`: accepts stream_options, so a streamed answer ends with its token counts.
    ========================================================================== */
 
 const PROVIDERS = {
   openrouter: {
     label: "OpenRouter", short: "OR", wire: "openai", cors: "direct",
     base: "https://openrouter.ai/api/v1", chat: "/chat/completions", models: "/models",
-    auth: "bearer", keyHint: "sk-or-v1-…", oauth: "pkce", reportsCost: true, nativeWeb: true,
+    auth: "bearer", keyHint: "sk-or-v1-…", oauth: "pkce", reportsCost: true, streamUsage: true, nativeWeb: true,
     keyUrl: "https://openrouter.ai/keys",
     note: "One key for 400+ models across every lab, and the only provider here with a real browser sign-in."
   },
   zai: {
-    label: "z.ai · GLM Coding Plan", short: "GLM", wire: "openai", cors: "bridge",
+    label: "z.ai · GLM Coding Plan", short: "GLM", wire: "openai", cors: "bridge", streamUsage: true,
     base: "https://api.z.ai/api/coding/paas/v4", chat: "/chat/completions",
     modelsBase: "https://api.z.ai/api/paas/v4", models: "/models", modelsCors: "direct",
     auth: "bearer", keyHint: "your z.ai API key", subscription: true,
@@ -4198,7 +4204,7 @@ const PROVIDERS = {
     fallbackModels: ["claude-opus-5", "claude-sonnet-4.6", "claude-haiku-4-5-20251001"]
   },
   openai: {
-    label: "OpenAI", short: "OAI", wire: "openai", cors: "direct",
+    label: "OpenAI", short: "OAI", wire: "openai", cors: "direct", streamUsage: true,
     base: "https://api.openai.com/v1", chat: "/chat/completions", models: "/models",
     auth: "bearer", keyHint: "sk-…", keyUrl: "https://platform.openai.com/api-keys"
   },
@@ -4211,7 +4217,7 @@ const PROVIDERS = {
     freeNote: "AI Studio free tier: Flash models only, daily limits; Pro is paid."
   },
   moonshot: {
-    label: "Moonshot · Kimi", short: "KIMI", wire: "openai", cors: "direct",
+    label: "Moonshot · Kimi", short: "KIMI", wire: "openai", cors: "direct", streamUsage: true,
     base: "https://api.moonshot.ai/v1", chat: "/chat/completions", models: "/models",
     auth: "bearer", subscription: true, keyUrl: "https://platform.moonshot.ai/console/api-keys",
     note: "Kimi coding-plan credits. The OpenAI surface is browser-reachable; the Anthropic one is not.",
@@ -4224,37 +4230,37 @@ const PROVIDERS = {
     corsNote: "Measured: the Anthropic surface blocks browsers. Routed through the bridge."
   },
   deepseek: {
-    label: "DeepSeek", short: "DS", wire: "openai", cors: "direct",
+    label: "DeepSeek", short: "DS", wire: "openai", cors: "direct", streamUsage: true,
     base: "https://api.deepseek.com", chat: "/chat/completions", models: "/models",
     auth: "bearer", keyUrl: "https://platform.deepseek.com/api_keys",
     fallbackModels: ["deepseek-chat", "deepseek-reasoner"]
   },
   groq: {
-    label: "Groq", short: "GRQ", wire: "openai", cors: "direct",
+    label: "Groq", short: "GRQ", wire: "openai", cors: "direct", streamUsage: true,
     base: "https://api.groq.com/openai/v1", chat: "/chat/completions", models: "/models",
     auth: "bearer", keyUrl: "https://console.groq.com/keys",
     freeTier: true, freeModels: "*", fallbackModels: ["openai/gpt-oss-120b", "llama-3.3-70b-versatile", "qwen/qwen3-32b"],
     freeNote: "Free plan: daily request and token limits per model."
   },
   mistral: {
-    label: "Mistral", short: "MST", wire: "openai", cors: "direct",
+    label: "Mistral", short: "MST", wire: "openai", cors: "direct", streamUsage: true,
     base: "https://api.mistral.ai/v1", chat: "/chat/completions", models: "/models",
     auth: "bearer", keyUrl: "https://console.mistral.ai/api-keys",
     freeTier: true, freeModels: "*", fallbackModels: ["mistral-large-latest", "devstral-latest", "codestral-latest", "mistral-small-latest"],
     freeNote: "Experiment plan: free, about 1 billion tokens a month, low rate limits; your data may be used for training."
   },
   xai: {
-    label: "xAI · Grok", short: "XAI", wire: "openai", cors: "direct",
+    label: "xAI · Grok", short: "XAI", wire: "openai", cors: "direct", streamUsage: true,
     base: "https://api.x.ai/v1", chat: "/chat/completions", models: "/models",
     auth: "bearer", keyUrl: "https://console.x.ai"
   },
   together: {
-    label: "Together", short: "TGT", wire: "openai", cors: "direct",
+    label: "Together", short: "TGT", wire: "openai", cors: "direct", streamUsage: true,
     base: "https://api.together.xyz/v1", chat: "/chat/completions", models: "/models",
     auth: "bearer", keyUrl: "https://api.together.ai/settings/api-keys"
   },
   cerebras: {
-    label: "Cerebras", short: "CBR", wire: "openai", cors: "bridge",
+    label: "Cerebras", short: "CBR", wire: "openai", cors: "bridge", streamUsage: true,
     base: "https://api.cerebras.ai/v1", chat: "/chat/completions", models: "/models",
     auth: "bearer", keyUrl: "https://cloud.cerebras.ai",
     corsNote: "Measured: blocks browser requests. Routed through the bridge.",
@@ -4699,10 +4705,43 @@ function modelSupports(ref, param) {
 }
 function modelInputs(ref) { return modelMeta(ref)?.architecture?.input_modalities || curatedMeta(ref)?.tags || [] }
 function modelContext(ref) { return modelMeta(ref)?.context_length || null }
+/* Dollars per million tokens, or null when nobody has told us. Your own price wins. Another provider's price for the same model id does not count. */
 function modelPrice(ref) {
-  const p = modelMeta(ref)?.pricing;
-  if (!p) return null;
-  return { in: (Number(p.prompt) || 0) * 1e6, out: (Number(p.completion) || 0) * 1e6 };
+  const r = parseRef(ref), own = state.settings.priceOverrides?.[makeRef(r.provider, r.model)];
+  const p = own ? null : state.models.find(m => m.provider === r.provider && m.id === r.model)?.pricing;
+  const num = (v, by = 1) => v == null || v === "" || !(Number(v) >= 0) ? null : Number(v) * by;
+  const inn = own ? num(own.in) : num(p?.prompt, 1e6), out = own ? num(own.out) : num(p?.completion, 1e6);
+  if (inn == null || out == null) return null;
+  const claude = isClaudeRef(r);         // Anthropic bills a cache read at a tenth and a write at 1.25 times
+  return { in: inn, out, read: (own ? num(own.cached) : num(p.input_cache_read, 1e6)) ?? (claude ? inn * .1 : inn), write: (own ? null : num(p.input_cache_write, 1e6)) ?? (claude ? inn * 1.25 : inn) };
+}
+function isClaudeRef(r) { return r.provider === "anthropic" || r.provider === "openrouter" && /^~?anthropic\//.test(r.model) }
+/* The price of a call that may have been answered under a longer model name than the one asked for. Free and plan-covered models cost nothing. */
+function callPrice(pid, ids) {
+  for (const id of ids) { const p = id && modelPrice(makeRef(pid, id)); if (p) return p }
+  return providerCfg(pid).subscription || ids.some(id => id && isFreeRef(makeRef(pid, id))) ? { in: 0, out: 0, read: 0, write: 0 } : null;
+}
+/* What an unpriced model counts as toward a money limit: the dearest known price on that provider, else $5 in and $25 out. */
+function assumedPrice(pid) {
+  const own = Object.keys(state.settings.priceOverrides || {}).filter(k => parseRef(k).provider === pid);
+  const known = [...(state.modelsByProvider[pid] || []).map(m => makeRef(pid, m.id)), ...own].map(modelPrice).filter(p => p && p.in + p.out > 0);
+  const top = k => Math.max(...known.map(p => p[k])), inn = known.length ? top("in") : 5;
+  return { in: inn, out: known.length ? top("out") : 25, read: inn, write: known.length ? top("write") : inn };
+}
+/* prompt_tokens holds the whole prompt; the cached part of it is counted here, under whichever name the provider uses. */
+function usageCache(u) {
+  const all = u.prompt_tokens || 0, d = u.prompt_tokens_details || {};
+  const read = Math.min(all, Number(u.cached_tokens ?? d.cached_tokens ?? u.prompt_cache_hit_tokens) || 0);
+  return { read, write: Math.min(all - read, Number(u.cache_write_tokens ?? d.cache_write_tokens) || 0) };
+}
+function usageCost(u, price) {
+  const c = usageCache(u);
+  return (((u.prompt_tokens || 0) - c.read - c.write) * price.in + c.read * price.read + c.write * price.write + (u.completion_tokens || 0) * price.out) / 1e6;
+}
+/* A run's cost in words. A call nobody can price is said to be unknown, never $0. */
+function costText(m) {
+  if (!m?.unknownCalls) return fmtMoney(m?.cost);
+  return (m.cost > 0 ? fmtMoney(m.cost) + " + " : "") + "cost unknown (" + fmtNum(m.unknownTokens) + " tokens)";
 }
 
 /* ================================================================= BRIDGE
@@ -4819,6 +4858,7 @@ function providerPrefs() {
 }
 
 /* ---- OpenAI wire ---- */
+const STREAM_USAGE_OFF = new Set();      // providers that refused stream_options since the page opened
 function buildOpenAIBody(pid, model, messages, opt) {
   const s = state.settings;
   const body = { model, messages, max_tokens: Number(opt.maxTokens || s.max_tokens) || 4096 };
@@ -4838,7 +4878,8 @@ function buildOpenAIBody(pid, model, messages, opt) {
   if (opt.web && providerCfg(pid).nativeWeb && !s.freeMode) body.plugins = [{ id: "web", max_results: clamp(Number(s.webMaxResults) || 5, 1, 10) }];
   if (opt.fallbacks?.length && pid === "openrouter") { body.models = [model, ...opt.fallbacks]; body.route = "fallback" }
   if (pid === "openrouter") { const pp = providerPrefs(); if (pp) body.provider = pp }
-  if (opt.stream) { body.stream = true; if (providerCfg(pid).reportsCost) body.stream_options = { include_usage: true } }
+  if (s.promptCaching !== false && pid === "openrouter" && isClaudeRef({ provider: pid, model })) cacheOpenRouter(body);
+  if (opt.stream) { body.stream = true; if (providerCfg(pid).streamUsage && !STREAM_USAGE_OFF.has(pid)) body.stream_options = { include_usage: true } }
   return body;
 }
 
@@ -4884,6 +4925,36 @@ function toAnthropic(messages) {
   if (!out.length) out.push({ role: "user", content: "(no input)" });
   return { system, messages: out };
 }
+/* Anthropic's usage counts cached input apart from input_tokens. Elsewhere prompt_tokens is the whole prompt, so it is here too. */
+function anthropicUsage(u) {
+  const read = u.cache_read_input_tokens || 0, write = u.cache_creation_input_tokens || 0, inn = (u.input_tokens || 0) + read + write, out = u.output_tokens || 0;
+  return { prompt_tokens: inn, completion_tokens: out, total_tokens: inn + out, cached_tokens: read, cache_write_tokens: write };
+}
+/* Mark the end of the tools, the system text and the conversation: Claude then reuses the unchanged start of the next prompt. A prefix under about 1,024 tokens cannot be cached. */
+const CACHE_MARK = { type: "ephemeral" }, CACHE_MIN = 1024 * 3.6;
+function cacheAnthropic(body) {
+  let n = body.tools ? JSON.stringify(body.tools).length : 0;
+  if (n >= CACHE_MIN) body.tools[body.tools.length - 1].cache_control = CACHE_MARK;
+  n += (body.system || "").length;
+  if (body.system && n >= CACHE_MIN) body.system = [{ type: "text", text: body.system, cache_control: CACHE_MARK }];
+  const last = body.messages[body.messages.length - 1];
+  if (n + body.messages.reduce((t, m) => t + JSON.stringify(m.content).length, 0) < CACHE_MIN) return;
+  if (typeof last.content === "string") { if (last.content.trim()) last.content = [{ type: "text", text: last.content, cache_control: CACHE_MARK }] }
+  else { const b = last.content[last.content.length - 1]; if (b && (b.type !== "text" || b.text.trim())) b.cache_control = CACHE_MARK }
+}
+/* The same for Claude through OpenRouter, which takes the marks on text parts: the system text and the latest user turn. */
+function cacheOpenRouter(body) {
+  let n = body.tools ? JSON.stringify(body.tools).length : 0;
+  const at = role => body.messages.map(m => m.role).lastIndexOf(role), marks = new Set([at("system"), at("user")]);
+  body.messages = body.messages.map((m, i) => {
+    n += JSON.stringify(m.content ?? "").length;
+    if (!marks.has(i) || n < CACHE_MIN) return m;
+    const parts = typeof m.content === "string" ? [{ type: "text", text: m.content }] : (m.content || []).slice(), k = parts.map(p => p.type === "text" && !!p.text?.trim()).lastIndexOf(true);
+    if (k < 0) return m;
+    parts[k] = { ...parts[k], cache_control: CACHE_MARK };
+    return { ...m, content: parts };
+  });
+}
 function buildAnthropicBody(pid, model, messages, opt) {
   const s = state.settings;
   const { system, messages: msgs } = toAnthropic(messages);
@@ -4895,6 +4966,7 @@ function buildAnthropicBody(pid, model, messages, opt) {
     body.tools = opt.tools.map(t2 => ({ name: t2.function.name, description: t2.function.description, input_schema: t2.function.parameters }));
     if (opt.tool_choice === "required") body.tool_choice = { type: "any" };
   }
+  if (s.promptCaching !== false && pid === "anthropic") cacheAnthropic(body);
   if (opt.stream) body.stream = true;
   return body;
 }
@@ -4968,14 +5040,14 @@ async function consumeOpenAIStream(res, onDelta, signal, onTool) {
 }
 async function consumeAnthropicStream(res, onDelta, signal, onTool) {
   let content = "", reasoning = "", model = "", finish = null;
-  let inTok = 0, outTok = 0;
+  const used = {}, count = u => { for (const k in u || {}) if (u[k] != null) used[k] = u[k] };   // later counts replace earlier ones
   const acc = new Map();
   await readSSE(res, (j, ev) => {
     const type = j.type || ev;
     if (type === "error") throw streamError(j.error || j, { content, reasoning, toolCalls: finishToolCalls(acc) });
     if (type === "message_start") {
       model = j.message?.model || model;
-      inTok = j.message?.usage?.input_tokens || 0;
+      count(j.message?.usage);
     } else if (type === "content_block_start") {
       const cb = j.content_block || {};
       if (cb.type === "tool_use") acc.set(j.index, { id: cb.id, type: "function", function: { name: cb.name, arguments: "" } });
@@ -4989,10 +5061,10 @@ async function consumeAnthropicStream(res, onDelta, signal, onTool) {
       }
     } else if (type === "message_delta") {
       if (j.delta?.stop_reason) finish = j.delta.stop_reason;
-      if (j.usage?.output_tokens) outTok = j.usage.output_tokens;
+      count(j.usage);
     }
   }, signal);
-  const usage = { prompt_tokens: inTok, completion_tokens: outTok, total_tokens: inTok + outTok };
+  const usage = anthropicUsage(used);
   return { content, reasoning, usage, model, finish, toolCalls: finishToolCalls(acc) };
 }
 function finishToolCalls(acc) {
@@ -5017,38 +5089,51 @@ function parseAnthropicResponse(data, fallbackModel) {
   const reasoning = blocks.filter(b => b.type === "thinking").map(b => b.thinking || "").join("");
   const toolCalls = blocks.filter(b => b.type === "tool_use")
     .map(b => ({ id: b.id, type: "function", function: { name: b.name, arguments: JSON.stringify(b.input || {}) } }));
-  const u = data.usage || {};
   return {
     content, reasoning, toolCalls,
-    usage: { prompt_tokens: u.input_tokens || 0, completion_tokens: u.output_tokens || 0, total_tokens: (u.input_tokens || 0) + (u.output_tokens || 0) },
+    usage: anthropicUsage(data.usage || {}),
     model: data.model || fallbackModel, finish: data.stop_reason || null, raw: data
   };
 }
 
 /* --------------------------------------------------------------- accounting */
-function recordUsage(pid, model, usage, ms) {
+/* Returns the cost, or null when it is not known. `asked` is the model id the
+   call named; `guess` stands in for the token counts when the provider sent none. */
+function recordUsage(pid, model, usage, ms, { asked, guess } = {}) {
   const m = RUN.metrics;
   m.calls++;
-  let cost = 0;
+  let cost = 0, unknown = false;
+  const price = usage || guess ? callPrice(pid, [asked, model]) : null;
   if (usage) {
     const pt = usage.prompt_tokens || 0, ct = usage.completion_tokens || 0;
     m.promptTokens += pt; m.completionTokens += ct;
     m.tokens += usage.total_tokens || (pt + ct);
     if (usage.cost != null) cost = Number(usage.cost) || 0;
-    else {
-      const price = modelPrice(model);                 // derive when the provider will not say
-      if (price) cost = (pt / 1e6) * price.in + (ct / 1e6) * price.out;
-    }
+    else if (price) cost = usageCost(usage, price);    // derive when the provider will not say
+    else unknown = true;
     m.cost += cost;
+    const c = usageCache(usage);
+    m.cachedTokens += c.read;
+    if (price) m.saved += (c.read * (price.in - price.read) - c.write * (price.write - price.in)) / 1e6;
+  } else if (guess && !(price && !price.in && !price.out)) unknown = true;
+  let assumed = 0;
+  if (unknown) {
+    const n = usage || guess;
+    m.unknownCalls++; m.unknownTokens += (n.prompt_tokens || 0) + (n.completion_tokens || 0);
+    if (budgetLimited()) {
+      const by = price || assumedPrice(pid);
+      m.assumed += assumed = usageCost(n, by);
+      if (!m.assumedTold) { m.assumedTold = true; logEvent("budget", (price ? providerCfg(pid).label + " did not say how many tokens " + model + " used" : "There is no known price for " + model) + ". Toward your limit it counts at " + fmtMoney(by.in) + " in and " + fmtMoney(by.out) + " out per million tokens." + (price ? "" : " Set the real price in Swarm, Router."), { level: "warn" }) }
+    }
   }
   const key = pid + ":" + model;
   const b = m.byModel[key] || (m.byModel[key] = { provider: pid, calls: 0, tokens: 0, cost: 0, ms: 0 });
-  b.calls++; b.ms += ms || 0;
+  b.calls++; b.ms += ms || 0; if (unknown) b.unknown = (b.unknown || 0) + 1;
   if (usage) { b.tokens += usage.total_tokens || 0; b.cost += cost }
   const p = m.byProvider[pid] || (m.byProvider[pid] = { calls: 0, tokens: 0, cost: 0, subscription: !!providerCfg(pid).subscription });
-  p.calls++; if (usage) { p.tokens += usage.total_tokens || 0; p.cost += cost }
-  routeSpendNote(cost);
-  return cost;
+  p.calls++; if (unknown) p.unknown = (p.unknown || 0) + 1; if (usage) { p.tokens += usage.total_tokens || 0; p.cost += cost }
+  routeSpendNote(cost, assumed);
+  return unknown ? null : cost;
 }
 /* True when a limit is used up and the swarm must stop. With "switch to free
    models" chosen, freeGate swaps the model instead and the run carries on. */
@@ -5157,7 +5242,8 @@ async function callOne(pid, model, messages, opt) {
   const s = state.settings, p = providerCfg(pid);
   if (p.wire === "cli") return callCliAgent(pid, model, messages, opt);
   const here = makeRef(pid, model), whole = messages, offered = opt.tools;
-  const fitted = () => { const f = ctxPrepare(here, whole, { ...opt, tools: offered }); messages = f.messages; opt = { ...opt, tools: f.tools }; try { opt.onFit && opt.onFit(f.info) } catch { } };
+  let fit = null;
+  const fitted = () => { const f = ctxPrepare(here, whole, { ...opt, tools: offered }); fit = f.info; messages = f.messages; opt = { ...opt, tools: f.tools }; try { opt.onFit && opt.onFit(f.info) } catch { } };
   fitted();
   if (p.wire === "peer") return callPeer(model, messages, opt);
   if (p.wire === "chromeai") return callChromeAI(model, messages, opt);
@@ -5194,6 +5280,12 @@ async function callOne(pid, model, messages, opt) {
         clearTimeout(timer);
         lastErr = new Error(p.label + " " + res.status + ": " + t.slice(0, 400));
         lastErr.retryAfter = res.headers.get("retry-after");
+        // It does not know the option that asks for token counts: leave it out from now on.
+        if ([400, 422].includes(res.status) && body.stream_options && /stream_options/i.test(t)) {
+          STREAM_USAGE_OFF.add(pid); body = build(); attempt--;
+          logEvent("fallback", p.label + " cannot report usage while streaming. Asking again without it.", { level: "info" });
+          continue;
+        }
         // Too long for this model: learn its real window, prune to fit, and send again.
         if ([400, 413, 422, 500].includes(res.status) && refits < 4 && (res.status === 413 || CTX_OVERFLOW.test(t))) {
           refits++; attempt--;
@@ -5225,7 +5317,8 @@ async function callOne(pid, model, messages, opt) {
       out.provider = pid;
       out.ref = makeRef(pid, out.model);
       out.ms = Math.round(performance.now() - started);
-      out.cost = recordUsage(pid, out.model, out.usage, out.ms);
+      const wrote = out.content.length + out.reasoning.length + (out.toolCalls.length ? JSON.stringify(out.toolCalls).length : 0);
+      out.cost = recordUsage(pid, out.model, out.usage, out.ms, { asked: model, guess: { prompt_tokens: fit.used, completion_tokens: Math.ceil(wrote / CTX_CHARS) } });
       out.subscription = !!p.subscription;
       endSpan(span, { ok: true, tokens: out.usage?.total_tokens || 0, cost: out.cost });
       if (s.cacheResponses && !wantStream && !out.toolCalls.length) RUN.cache.set(key, out);
@@ -6056,7 +6149,7 @@ function newSwarm(objective, sessionId) {
 function currentSwarm() { return state.swarms.find(s => s.id === state.currentSwarmId) || null }
 async function saveSwarm(sw) {
   if (!sw) return;
-  sw.metrics = { calls: RUN.metrics.calls, agents: sw.agents.length, tokens: RUN.metrics.tokens, cost: RUN.metrics.cost, accepted: RUN.metrics.accepted, rejected: RUN.metrics.rejected, failed: RUN.metrics.failed };
+  sw.metrics = { calls: RUN.metrics.calls, agents: sw.agents.length, tokens: RUN.metrics.tokens, cost: RUN.metrics.cost, accepted: RUN.metrics.accepted, rejected: RUN.metrics.rejected, failed: RUN.metrics.failed, unknownCalls: RUN.metrics.unknownCalls, unknownTokens: RUN.metrics.unknownTokens, cachedTokens: RUN.metrics.cachedTokens, saved: RUN.metrics.saved };
   try { await DB.put("swarms", JSON.parse(JSON.stringify(sw))) } catch {}
 }
 
@@ -7334,6 +7427,7 @@ function renderProviders() {
         <label class="check"><input type="checkbox" data-set="judgeEnabled" ${s.judgeEnabled ? "checked" : ""}>Judge-gate swarm output</label>
         <label class="check"><input type="checkbox" data-set="dedupeGuard" ${s.dedupeGuard ? "checked" : ""}>Flag near-duplicate agents</label>
         <label class="check"><input type="checkbox" data-set="cacheResponses" ${s.cacheResponses ? "checked" : ""}>Cache identical calls</label>
+        <label class="check"><input type="checkbox" data-set="promptCaching" ${s.promptCaching !== false ? "checked" : ""}>Reuse long prompts with Claude (prompt caching)</label>
         <label class="check"><input type="checkbox" data-set="smartParams" ${s.smartParams ? "checked" : ""}>Drop unsupported parameters</label>
         <label class="check"><input type="checkbox" data-set="stream" ${s.stream ? "checked" : ""}>Stream responses</label>
         <label class="check"><input type="checkbox" data-set="traceEnabled" ${s.traceEnabled ? "checked" : ""}>Record a trace</label>
@@ -10565,7 +10659,7 @@ function renderSimple() {
       </div>
       <p class="simple-foot">
         <span id="chatMeter"></span>
-        ${busy ? `hop ${RUN.hop} · ${RUN.metrics.agents} agents · ${fmtMoney(RUN.metrics.cost)}` : `${ready.length} provider${ready.length === 1 ? "" : "s"} · ${(state.skills || []).filter(x => x.enabled).length} skill${(state.skills || []).filter(x => x.enabled).length === 1 ? "" : "s"} active`}
+        ${busy ? `hop ${RUN.hop} · ${RUN.metrics.agents} agents · ${esc(costText(RUN.metrics))}` : `${ready.length} provider${ready.length === 1 ? "" : "s"} · ${(state.skills || []).filter(x => x.enabled).length} skill${(state.skills || []).filter(x => x.enabled).length === 1 ? "" : "s"} active`}
         ${jevReady() ? ` · <span title="Jev is routing, judging and gating this run">Jev on</span>` : ""}
       </p>
     </footer>
@@ -13317,7 +13411,7 @@ function runMarkdown(swarm) {
   if (!swarm) return "";
   const L = [];
   L.push(`# ${APP} run — ${fmtTime(swarm.created)}`, "", `**Objective:** ${swarm.objective}`, "");
-  L.push(`**Status:** ${swarm.status} · **Agents:** ${swarm.agents.length} · **Hops:** ${swarm.hops} · **Cost:** ${fmtMoney(swarm.metrics?.cost)} · **Tokens:** ${fmtNum(swarm.metrics?.tokens)}`, "");
+  L.push(`**Status:** ${swarm.status} · **Agents:** ${swarm.agents.length} · **Hops:** ${swarm.hops} · **Cost:** ${costText(swarm.metrics)} · **Tokens:** ${fmtNum(swarm.metrics?.tokens)}${swarm.metrics?.cachedTokens ? ` · **Cached:** ${fmtNum(swarm.metrics.cachedTokens)}` : ""}${swarm.metrics?.saved > 0 ? ` · **Saved by caching:** ${fmtMoney(swarm.metrics.saved)}` : ""}`, "");
   if (swarm.dod) L.push(dodMarkdown(swarm.dod, swarm.dodReport), "");
   L.push("## Final answer", "", swarm.finalText || "_none_", "");
   if (swarm.toolLog.length) {
@@ -13576,7 +13670,7 @@ function runStatus() {
   const busy = RUN.active, ready = configuredProviders();
   return {
     kind: busy ? "busy" : ready.length ? "ok" : "warn",
-    text: busy ? `Working · hop ${RUN.hop} · ${RUN.metrics.agents} agent${RUN.metrics.agents === 1 ? "" : "s"} · ${fmtMoney(RUN.metrics.cost)}`
+    text: busy ? `Working · hop ${RUN.hop} · ${RUN.metrics.agents} agent${RUN.metrics.agents === 1 ? "" : "s"} · ${costText(RUN.metrics)}`
       : ready.length ? `Ready · ${ready.length} provider${ready.length === 1 ? "" : "s"}${state.bridge.connected ? " · bridge" : ""}${state.settings.freeMode ? " · free" : ""}` : "No provider yet"
   };
 }
@@ -13789,7 +13883,7 @@ function renderMessage(m) {
     <div class="msg-meta"><span>Orchestrator</span><span>${esc(v.model || "")}</span><span>${fmtTime(v.created || m.created)}</span>
       ${sw?.agents.length ? `<span class="pill accent">${sw.agents.length} agents</span>` : ""}
       ${sw?.toolLog.length ? `<span class="pill info">${sw.toolLog.length} tool calls</span>` : ""}
-      ${m.streaming ? `<span class="typing"><i></i><i></i><i></i></span>` : sw?.metrics?.tokens ? `<span>${fmtNum(sw.metrics.tokens)} tokens</span><span>${fmtMoney(sw.metrics.cost)}</span>` : ""}
+      ${m.streaming ? `<span class="typing"><i></i><i></i><i></i></span>` : sw?.metrics?.tokens ? `<span>${fmtNum(sw.metrics.tokens)} tokens</span>${sw.metrics.cachedTokens ? `<span>${fmtNum(sw.metrics.cachedTokens)} cached</span>` : ""}<span>${esc(costText(sw.metrics))}</span>` : ""}
     </div>
     <div class="bubble">
       ${m.reasoning && state.settings.showThinking && m.streaming ? `<details style="margin-bottom:10px"><summary class="subtle" style="cursor:pointer">thinking…</summary><pre class="mono" style="white-space:pre-wrap;font-size:11px;color:var(--muted);max-height:180px;overflow:auto">${esc(m.reasoning.slice(-2500))}</pre></details>` : ""}
@@ -13839,7 +13933,8 @@ function renderSwarmView() {
       <div class="metric"><b>${sw.toolLog.length}</b><span>Tool calls</span></div>
       <div class="metric"><b>${sw.hops || 0}</b><span>Hops</span></div>
       <div class="metric"><b>${fmtNum(RUN.metrics.tokens)}</b><span>Tokens</span></div>
-      <div class="metric"><b>${fmtMoney(RUN.metrics.cost)}</b><span>Cost</span></div>
+      <div class="metric"><b>${RUN.metrics.unknownCalls && !RUN.metrics.cost ? "Unknown" : fmtMoney(RUN.metrics.cost)}</b><span>${RUN.metrics.unknownCalls ? `Cost, ${RUN.metrics.unknownCalls} call${RUN.metrics.unknownCalls === 1 ? "" : "s"} (${fmtNum(RUN.metrics.unknownTokens)} tokens) unknown` : "Cost"}</span></div>
+      ${RUN.metrics.saved > 0 ? `<div class="metric"><b>${fmtMoney(RUN.metrics.saved)}</b><span>Saved by caching</span></div>` : ""}
     </div>
 
     ${runsRescueBar(sw)}
@@ -13853,7 +13948,7 @@ function renderSwarmView() {
       <div class="panel">
         <div class="panel-title"><div><h3>Cost by model</h3><p>What each model actually charged this run.</p></div></div>
         ${Object.keys(RUN.metrics.byModel).length ? `<table class="data"><thead><tr><th>Model</th><th>Calls</th><th>Tokens</th><th>Time</th><th>Cost</th></tr></thead><tbody>
-          ${Object.entries(RUN.metrics.byModel).sort((a, b) => b[1].cost - a[1].cost).map(([m, v]) => `<tr><td class="mono">${esc(m)}</td><td>${v.calls}</td><td>${fmtNum(v.tokens)}</td><td>${fmtMs(v.ms)}</td><td>${fmtMoney(v.cost)}</td></tr>`).join("")}
+          ${Object.entries(RUN.metrics.byModel).sort((a, b) => b[1].cost - a[1].cost).map(([m, v]) => `<tr><td class="mono">${esc(m)}</td><td>${v.calls}</td><td>${fmtNum(v.tokens)}</td><td>${fmtMs(v.ms)}</td><td>${v.unknown && !v.cost ? "unknown" : fmtMoney(v.cost)}</td></tr>`).join("")}
         </tbody></table>` : `<div class="empty">No calls billed yet.</div>`}
       </div>
     </div>
@@ -15354,6 +15449,9 @@ async function doAction(action, el) {
 
     case "route-sort": { const k = el.dataset.k; ROUTE_UI.dir = ROUTE_UI.sort === k ? -ROUTE_UI.dir : k === "key" || k === "median" || k === "per1k" ? 1 : -1; ROUTE_UI.sort = k; return render() }
     case "route-wake": { delete ROUTE_H.cool[el.dataset.k]; routeSave(); toast("It will be used again from the next call."); return render() }
+    case "price-pick": { ROUTE_UI.price = { ref: el.dataset.ref }; render(); $("#price-in")?.focus(); return }
+    case "price-save": return priceSave();
+    case "price-drop": return priceDrop(el.dataset.ref);
     case "route-test": return routeTestAll();
     case "route-preview": { const text = ($("#routeTry")?.value || "").trim(); if (!text) return toast("Type a task first."); state.routeTry = { text }; ROUTE_UI.preview = await routePreview(text); return render() }
 
@@ -17852,7 +17950,7 @@ function routeRetryMs(err, now) {
 }
 function routeHealthAdd(h, c, now) {
   const key = c.pid + ":" + c.model;
-  h.calls.push({ at: now, pid: c.pid, model: c.model, ok: !!c.ok, ms: Math.round(c.ms) || 0, cost: Number(c.cost) || 0, tokens: Number(c.tokens) || 0, kind: c.ok ? null : c.kind || "other" });
+  h.calls.push({ at: now, pid: c.pid, model: c.model, ok: !!c.ok, ms: Math.round(c.ms) || 0, cost: Number(c.cost) || 0, ...(c.cost === null ? { unpriced: 1 } : {}), tokens: Number(c.tokens) || 0, kind: c.ok ? null : c.kind || "other" });
   h.calls = h.calls.filter((x) => now - x.at < ROUTE_WINDOW).slice(-ROUTE_MAX);
   if (c.ok) { delete h.cool[key]; delete h.cool[c.pid]; return h }
   if (c.kind === "request") return h;              // the request was wrong, not the provider
@@ -17872,9 +17970,9 @@ function routeStats(h, now) {
   for (const c of h.calls) {
     if (now - c.at >= ROUTE_WINDOW) continue;
     const k = c.pid + ":" + c.model, r = by[k] || (by[k] = { key: k, pid: c.pid, model: c.model, calls: 0, ok: 0, times: [], cost: 0, tokens: 0, lastKind: null });
-    r.calls++; r.lastKind = c.kind; if (c.ok) { r.ok++; r.times.push(c.ms) } r.cost += c.cost; r.tokens += c.tokens;
+    r.calls++; r.lastKind = c.kind; if (c.ok) { r.ok++; r.times.push(c.ms) } r.cost += c.cost; r.tokens += c.tokens; if (c.unpriced) r.unpriced = 1;
   }
-  return Object.values(by).map(({ times, ...r }) => { times.sort((a, b) => a - b); return { ...r, rate: r.ok / r.calls, median: times.length ? times[times.length >> 1] : null, per1k: r.tokens ? r.cost / r.tokens * 1000 : null } });
+  return Object.values(by).map(({ times, ...r }) => { times.sort((a, b) => a - b); return { ...r, rate: r.ok / r.calls, median: times.length ? times[times.length >> 1] : null, per1k: r.tokens && !r.unpriced ? r.cost / r.tokens * 1000 : null } });
 }
 function routeDay(now) { const d = new Date(now), z = (n) => String(n).padStart(2, "0"); return d.getFullYear() + "-" + z(d.getMonth() + 1) + "-" + z(d.getDate()) }
 function routeBudget({ run, runCap, day, dayCap }) {
@@ -17906,11 +18004,15 @@ function routeSkipResting(tiers) {
 }
 function routeBudgetNow() {
   const s = state.settings;
-  return routeBudget({ run: RUN.metrics.cost, runCap: s.stopOnBudget ? s.budgetUsd : 0, day: ROUTE_H.spend[routeDay(Date.now())] || 0, dayCap: s.routeDayBudget });
+  return routeBudget({ run: RUN.metrics.cost + (RUN.metrics.assumed || 0), runCap: s.stopOnBudget ? s.budgetUsd : 0, day: routeDaySpent(), dayCap: s.routeDayBudget });
 }
+/* Known spending today, plus what calls with no known price count as. */
+function routeDaySpent() { const d = routeDay(Date.now()); return (ROUTE_H.spend[d] || 0) + (ROUTE_H.assumed?.[d] || 0) }
+function budgetLimited() { const s = state.settings; return s.stopOnBudget && Number(s.budgetUsd) > 0 || Number(s.routeDayBudget) > 0 }
 function routeFreeOnly() { return state.settings.routeBudgetAction === "free" && routeBudgetNow().level === "stop" && !!pickFreeRef() }
-function routeSpendNote(cost) {
+function routeSpendNote(cost, assumed = 0) {
   const day = routeDay(Date.now());
+  if (assumed > 0) { const a = ROUTE_H.assumed ||= {}; a[day] = (a[day] || 0) + assumed; for (const k of Object.keys(a).sort().slice(0, -31)) delete a[k]; routeSave() }
   if (cost > 0) { ROUTE_H.spend[day] = (ROUTE_H.spend[day] || 0) + cost; for (const k of Object.keys(ROUTE_H.spend).sort().slice(0, -31)) delete ROUTE_H.spend[k]; routeSave() }
   const b = routeBudgetNow(), mark = b.scope + b.level + b.cap;
   if ((b.level !== "warn" && b.level !== "stop") || ROUTE_UI.told === mark) return;
@@ -17950,16 +18052,42 @@ function routeScoreboard() {
       ${rows.map((r) => `<tr><td><b class="mono">${esc(r.model)}</b><div class="subtle">${esc(providerCfg(r.pid).label)}</div></td><td>${routeHealthCell(r)}</td><td>${r.calls}</td><td>${pct(r.rate)}</td><td class="nowrap">${r.median == null ? `<span class="subtle">none yet</span>` : esc(fmtMs(r.median))}</td><td>${r.per1k == null ? `<span class="subtle">unknown</span>` : r.per1k ? "$" + r.per1k.toFixed(5) : "free"}</td><td>${pct(r.accepted)}${r.judged ? `<div class="subtle">${r.judged} judged</div>` : ""}</td></tr>`).join("")}</tbody></table>`
       : `<p class="subtle">No calls yet. Run a task, or use Test my models below.</p>`}</section>`;
 }
+/* Your own prices, for models whose provider does not publish one. The half-typed form lives in ROUTE_UI so live re-renders keep it. */
+document.addEventListener("input", (e) => { const k = e.target?.dataset?.price; if (k) ROUTE_UI.price = { ...ROUTE_UI.price, [k]: e.target.value } });
+function pricePanel() {
+  const own = Object.entries(state.settings.priceOverrides || {}), f = ROUTE_UI.price || {}, set = new Set(own.map(([k]) => k));
+  const open = Object.entries(RUN.metrics.byModel).filter(([k, v]) => v.unknown && !set.has(k)).map(([k]) => k);
+  const box = (k, label) => `<div><label for="price-${k}">${label}</label><input id="price-${k}" data-price="${k}" type="number" min="0" step="0.01" value="${esc(f[k] ?? "")}"></div>`;
+  return `<div id="priceOwn"><h3 style="margin-top:14px">Your own prices</h3><p class="subtle">In dollars per million tokens, for models whose cost shows as unknown. Until you set one, they count toward a limit at a high price.</p>
+    ${open.length ? `<div class="row" style="gap:6px;flex-wrap:wrap"><span class="subtle">Unknown in this run:</span>${open.map((k) => `<button class="btn tiny" data-action="price-pick" data-ref="${esc(k)}">${esc(k)}</button>`).join("")}</div>` : ""}
+    <label for="price-ref">Model</label><input id="price-ref" data-price="ref" value="${esc(f.ref ?? "")}" placeholder="openai:gpt-5.2">
+    <div class="cols3">${box("in", "Input")}${box("out", "Output")}${box("cached", "Cached input (optional)")}</div>
+    <div class="row" style="margin-top:8px"><button class="btn small" data-action="price-save">Save price</button></div>
+    ${own.map(([k, p]) => `<div class="rowitem"><b class="mono" style="flex:1;overflow-wrap:anywhere">${esc(k)}</b><span class="subtle">$${esc(p.in)} in, $${esc(p.out)} out${p.cached != null ? ", $" + esc(p.cached) + " cached" : ""}</span><button class="btn tiny" data-action="price-drop" data-ref="${esc(k)}" aria-label="Remove the price for ${esc(k)}">${I.x}</button></div>`).join("")}</div>`;
+}
+async function priceSave() {
+  const f = ROUTE_UI.price || {}, r = parseRef(f.ref), num = (v) => String(v ?? "").trim() !== "" && Number(v) >= 0 && isFinite(v) ? Number(v) : null, p = { in: num(f.in), out: num(f.out) }, cached = num(f.cached);
+  if (!r.model) return toast("Name the model first, like openai:gpt-5.2.");
+  if (p.in == null || p.out == null) return toast("Give a price of 0 or more for input and for output.");
+  if (cached != null) p.cached = cached;
+  state.settings.priceOverrides = { ...state.settings.priceOverrides, [makeRef(r.provider, r.model)]: p }; ROUTE_UI.price = null;
+  await saveSettings(); toast("Price saved. It counts from the next call."); render();
+}
+async function priceDrop(ref) {
+  const { [ref]: _gone, ...rest } = state.settings.priceOverrides || {};
+  state.settings.priceOverrides = rest; await saveSettings(); render();
+}
 function routeBudgetPanel() {
-  const s = state.settings, day = ROUTE_H.spend[routeDay(Date.now())] || 0, now = routeBudgetNow();
+  const s = state.settings, day = routeDaySpent(), now = routeBudgetNow();
   const bar = (label, spent, cap) => { const p = cap > 0 ? spent / cap : 0; return `<div class="route-bar"><div class="row"><span>${label}</span><b>${esc(fmtMoney(spent))}${cap > 0 ? " of " + esc(fmtMoney(cap)) : ""}</b></div>${cap > 0 ? `<div class="route-track" role="meter" aria-label="${label}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.min(100, Math.round(p * 100))}"><i class="${p >= 1 ? "bad" : p >= .8 ? "warn" : ""}" style="width:${Math.min(100, p * 100).toFixed(1)}%"></i></div>` : `<p class="subtle">No limit set</p>`}</div>` };
   return `<section class="panel route-budget"><div class="panel-title"><div><h3>Budget guard</h3><p>You get a warning at 80% of a limit. Set a limit to 0 to turn it off.</p></div></div>
     ${now.level === "warn" || now.level === "stop" ? `<div class="banner warn" role="status"><span>${I.triangleAlert}</span><div>${esc(routeBudgetText(now))}</div></div>` : ""}
-    ${bar("Spent today", day, Number(s.routeDayBudget) || 0)}${bar("Spent this run", RUN.metrics.cost, s.stopOnBudget ? Number(s.budgetUsd) || 0 : 0)}
+    ${bar("Spent today", day, Number(s.routeDayBudget) || 0)}${bar("Spent this run", RUN.metrics.cost + (RUN.metrics.assumed || 0), s.stopOnBudget ? Number(s.budgetUsd) || 0 : 0)}
+    ${RUN.metrics.assumed ? `<p class="subtle">Includes about ${esc(fmtMoney(RUN.metrics.assumed))} for ${RUN.metrics.unknownCalls} call${RUN.metrics.unknownCalls === 1 ? "" : "s"} with an unknown cost.</p>` : ""}
     <div class="cols2"><div><label for="routeDayCap">Limit per day ($)</label><input id="routeDayCap" type="number" min="0" step="0.25" value="${esc(s.routeDayBudget || 0)}" data-set-num="routeDayBudget"></div>
       <div><label for="routeRunCap">Limit per run ($)</label><input id="routeRunCap" type="number" min="0" step="0.25" value="${esc(s.budgetUsd)}" data-set-num="budgetUsd"></div></div>
     <label class="check"><input type="checkbox" data-set="stopOnBudget" ${s.stopOnBudget ? "checked" : ""}> Use the limit per run</label>
-    <label for="routeBudgetAct">When a limit is used up</label><select id="routeBudgetAct" data-set="routeBudgetAction"><option value="stop" ${s.routeBudgetAction !== "free" ? "selected" : ""}>Stop making calls</option><option value="free" ${s.routeBudgetAction === "free" ? "selected" : ""}>Switch to free models</option></select></section>`;
+    <label for="routeBudgetAct">When a limit is used up</label><select id="routeBudgetAct" data-set="routeBudgetAction"><option value="stop" ${s.routeBudgetAction !== "free" ? "selected" : ""}>Stop making calls</option><option value="free" ${s.routeBudgetAction === "free" ? "selected" : ""}>Switch to free models</option></select>${pricePanel()}</section>`;
 }
 async function routePreview(text) {
   const tiers = routeTiers(), local = localDifficulty(text), at = (i) => tiers[clamp(i, 0, tiers.length - 1)], own = state.settings.defaultAgentModel;
@@ -18522,7 +18650,7 @@ document.addEventListener("change", e => { const k = e.target?.dataset?.insightS
 function insightDur(ms) { const m = Math.round(ms / 60000); return ms < 60000 ? fmtMs(ms) : m < 60 ? `${Math.floor(ms / 60000)}m ${Math.round(ms % 60000 / 1000)}s` : `${Math.floor(m / 60)}h ${m % 60}m` }
 function insightSpend() {
   const prov = Object.entries(RUN.metrics.byProvider || {}).sort((a, b) => b[1].calls - a[1].calls);
-  return prov.length ? `<div class="panel"><div class="panel-title"><div><h3>Spend by provider</h3><p>Providers on a subscription are marked. Their usage counts against that plan, not the dollar total.</p></div></div><table class="data"><thead><tr><th>Provider</th><th>Calls</th><th>Tokens</th><th>Cost</th></tr></thead><tbody>${prov.map(([pid, v]) => `<tr><td>${esc(providerCfg(pid)?.label || pid)} ${v.subscription ? `<span class="pill accent">plan</span>` : ""}</td><td>${v.calls}</td><td>${fmtNum(v.tokens)}</td><td>${v.subscription && !v.cost ? "on plan" : fmtMoney(v.cost)}</td></tr>`).join("")}</tbody></table></div>` : "";
+  return prov.length ? `<div class="panel"><div class="panel-title"><div><h3>Spend by provider</h3><p>Providers on a subscription are marked. Their usage counts against that plan, not the dollar total.</p></div></div><table class="data"><thead><tr><th>Provider</th><th>Calls</th><th>Tokens</th><th>Cost</th></tr></thead><tbody>${prov.map(([pid, v]) => `<tr><td>${esc(providerCfg(pid)?.label || pid)} ${v.subscription ? `<span class="pill accent">plan</span>` : ""}</td><td>${v.calls}</td><td>${fmtNum(v.tokens)}</td><td>${v.subscription && !v.cost ? "on plan" : v.unknown && !v.cost ? "unknown" : fmtMoney(v.cost)}</td></tr>`).join("")}</tbody></table></div>` : "";
 }
 /* One saved run as comparable numbers. Anything not recorded stays null and is shown as such. */
 function insightRun(sw) {
@@ -18625,7 +18753,7 @@ Object.assign(window.SWARM, {
 
   deskAP, deskPilotRun, deskPilotStop, osOpen, OSUI, deskSnap, deskTile, deskCycle,
 
-  ROUTE_H, ROUTE_UI, routeHealthNew, routeHealthAdd, routeCooling, routeStats, routeBudget, routeErrorKind, routeRetryMs, routeResting, routeBudgetNow, budgetExceeded, routePreview, routeRows, routeTestAll, routeTestRefs, routeSkipResting,
+  ROUTE_H, ROUTE_UI, routeHealthNew, routeHealthAdd, routeCooling, routeStats, routeBudget, routeErrorKind, routeRetryMs, routeResting, routeBudgetNow, budgetExceeded, modelPrice, costText, runMarkdown, routePreview, routeRows, routeTestAll, routeTestRefs, routeSkipResting,
 
   toast, shellToast, shellEmpty, shellFuzzy, shellRank, shellKeysOpen, shellKeysClose, openCmdk, closeCmdk, shellTyping,
   shellContrast, shellReadable, shellOnAccent, shellApplySkin: applySkin, shellThemeSkin: themeSkin,
