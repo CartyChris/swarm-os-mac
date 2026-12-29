@@ -197,3 +197,12 @@ test("a failed resume stops the sandbox but never deletes the user's disk", asyn
     assert.equal(log.filter((l) => l[0] === "stop").length, 2);
   } finally { s.close(); }
 });
+
+test("a cookie with broken percent-encoding is a locked 401, not a crash", async () => {
+  const s = await serve({ env: ENV, ...stubSdk() });
+  try {
+    s.setCookie("swarm_sbx=%");
+    const r = await s.call({ action: "create" });
+    assert.equal(r.status, 401); assert.match(r.json.error, /locked/);
+  } finally { s.close(); }
+});

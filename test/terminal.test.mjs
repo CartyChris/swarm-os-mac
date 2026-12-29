@@ -177,6 +177,26 @@ test("a large paste arrives complete while the program echoes it back (input and
   fs.rmSync(file);
 });
 
+test("SSE: output nobody reads is capped, with one note where the oldest was dropped", async () => {
+  const q = "?token=" + encodeURIComponent(term.token);
+  const { id } = await (await fetch(term.url + "/s" + q, { method: "POST", body: JSON.stringify({ command: "bash", args: ["-c", "head -c 9000000 /dev/zero | tr '\\0' x; echo LAST; echo done > flood.done"] }) })).json();
+  for (let i = 0; i < 200 && !fs.existsSync(path.join(root, "flood.done")); i++) await new Promise((r) => setTimeout(r, 50));
+  fs.rmSync(path.join(root, "flood.done"));
+  const out = await (await fetch(term.url + "/s/" + id + "/out" + q, { signal: AbortSignal.timeout(15000) })).text();
+  const text = out.split("\n\n").filter((e) => e.startsWith("data: ")).map((e) => Buffer.from(e.slice(6), "base64").toString("latin1")).join("");
+  assert.ok(text.length > 3e6 && text.length < 4.3e6, "kept " + text.length + " bytes");
+  assert.equal(text.split("earlier output was dropped").length - 1, 1);
+  assert.match(text.slice(0, 200), /earlier output was dropped/); assert.match(text, /LAST\r\n$/);
+});
+
+test("the idle reaper counts output as activity", () => {
+  const script = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "bridge", "pfterm.py");
+  const py = "import sys, time, importlib.util as u\nm = u.module_from_spec(u.spec_from_file_location('pfterm', sys.argv[1])); m.__spec__.loader.exec_module(m)\n" +
+    "s = m.Session({'command': '/bin/sh', 'args': ['-c', 'sleep 0.5; echo hi; sleep 3']}, '/tmp'); s.touched = 0; time.sleep(1.5)\nprint('active' if time.time() - s.touched < 60 else 'idle'); s.end()";
+  const r = spawnSync("python3", ["-c", py, script], { encoding: "utf8" });
+  assert.equal(r.stdout.trim(), "active", r.stderr);
+});
+
 test("stop ends pfterm", async () => {
   assert.deepEqual(await (await call(on, "/v1/terminal", { op: "stop" })).json(), { ok: true, stopped: true });
   await new Promise((r) => setTimeout(r, 300));

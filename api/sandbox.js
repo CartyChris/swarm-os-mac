@@ -46,7 +46,9 @@ const clampMinutes = (m, dflt) => Math.min(MAX_MINUTES, Math.max(MIN_MINUTES, Ma
 function readCookie(req, name) {
   for (const part of String(req.headers.cookie || "").split(";")) {
     const i = part.indexOf("=");
-    if (i > 0 && part.slice(0, i).trim() === name) return decodeURIComponent(part.slice(i + 1).trim());
+    if (i > 0 && part.slice(0, i).trim() === name) {
+      try { return decodeURIComponent(part.slice(i + 1).trim()); } catch { return ""; }   // broken encoding: not our cookie
+    }
   }
   return "";
 }
@@ -82,7 +84,9 @@ function createSandboxHandler(opts = {}) {
   const fetchImpl = opts.fetch || globalThis.fetch;
   const healthWaitMs = opts.healthWaitMs ?? 30000;
   const pftermSource = () => opts.pfterm ?? fs.readFileSync(path.join(__dirname, "..", "bridge", "pfterm.py"));
-  const failures = new Map();          // ip → {n, until}: best effort, per instance
+  // Both limits live in this instance's memory. Vercel may run several, each with its own count, so they
+  // slow guessing down but do not cap it: the access code's length is the real protection.
+  const failures = new Map();          // ip → {n, until}
   const creates = new Map();           // ip → [timestamps]
 
   const ipOf = (req) => String(req.headers["x-forwarded-for"] || req.socket?.remoteAddress || "?").split(",")[0].trim();

@@ -261,22 +261,39 @@ test("a call for a metered model is served free by the local model, through the 
   assert.equal(r.cost, 0);
 });
 
+test("a bridge address that answers with a redirect never sends the pairing token on", async (t) => {
+  if (skip) return t.skip(skip);
+  const hits = [], cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "*, X-Swarm-Token, Content-Type" };
+  const second = http.createServer((req, res) => { hits.push(req.method + " " + (req.headers["x-swarm-token"] || "")); res.writeHead(200, cors); res.end("{}"); });
+  await new Promise((r) => second.listen(0, "127.0.0.1", r));
+  const first = http.createServer((req, res) => { if (req.method === "OPTIONS") { res.writeHead(204, cors); return res.end(); } res.writeHead(307, { ...cors, Location: "http://127.0.0.1:" + second.address().port + "/stolen" }); res.end(); });
+  await new Promise((r) => first.listen(0, "127.0.0.1", r));
+  t.after(() => { first.close(); second.close(); });
+  const msg = await page.evaluate(async (url) => {
+    const keep = SWARM.state.settings.bridgeUrl; SWARM.state.settings.bridgeUrl = url;
+    try { await SWARM.callModel([{ role: "user", content: "x" }], { ref: "ollama:llama3.2:3b", stream: false }); return "no error" }
+    catch (e) { return String(e.message) } finally { SWARM.state.settings.bridgeUrl = keep }
+  }, "http://127.0.0.1:" + first.address().port);
+  assert.notEqual(msg, "no error");
+  assert.deepEqual(hits, []);
+});
+
 test("with free mode on and no free model, a metered call is refused, not sent", async (t) => {
   if (skip) return t.skip(skip);
   seen.length = 0;
   const msg = await page.evaluate(async () => {
     const keep = SWARM.state.bridge;
     SWARM.state.bridge = { ...keep, localServers: [] };
-    SWARM.state.settings.useKeyless = false;
+    SWARM.state.settings.publicFree = false;
     try { await SWARM.callModel([{ role: "user", content: "x" }], { ref: "anthropic:claude-opus-5", stream: false }); return "no error" }
     catch (e) { return String(e.message) }
-    finally { SWARM.state.bridge = keep; SWARM.state.settings.useKeyless = true }
+    finally { SWARM.state.bridge = keep }
   });
   assert.match(msg, /Free mode is on and no free model is reachable/);
   assert.equal(seen.length, 0);
 });
 
-test("with no local model and no keys, free mode falls back to a no-key provider (Pollinations)", async (t) => {
+test("with no local model and no keys, free mode falls back to a public service you turned on (Pollinations)", async (t) => {
   if (skip) return t.skip(skip);
   const hits = [];
   await page.route("https://gen.pollinations.ai/v1/chat/completions", async (r) => {
@@ -285,16 +302,107 @@ test("with no local model and no keys, free mode falls back to a no-key provider
   });
   const out = await page.evaluate(async () => {
     const keep = SWARM.state.bridge;
-    SWARM.state.bridge = { ...keep, localServers: [] };
+    SWARM.state.bridge = { ...keep, localServers: [] }; SWARM.state.settings.publicFree = true;
     try { const r = await SWARM.callModel([{ role: "user", content: "hi" }], { ref: "anthropic:claude-opus-5", stream: false }); return r.content }
     catch (e) { return "ERR " + e.message }
-    finally { SWARM.state.bridge = keep }
+    finally { SWARM.state.bridge = keep; SWARM.state.settings.publicFree = false }
   });
   assert.equal(out, "POLLINATIONS-OK");
   assert.equal(hits.length, 1);
   assert.equal(hits[0].model, "openai");
   assert.ok(await page.evaluate(() => SWARM.isFreeRef("mistral:devstral-latest") && SWARM.isFreeRef("google:gemini-2.5-flash") && !SWARM.isFreeRef("google:gemini-3-pro-preview")), "free-tier lists decide what is free");
   await page.unroute("https://gen.pollinations.ai/v1/chat/completions");
+});
+
+/* A second page with a recording shell, or as a plain browser tab that is hidden. */
+async function awayPage(t, { native, permission = "granted" }) {
+  // Its own profile: a plain tab registers a service worker, and these pages save settings.
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 960 } }); t.after(() => ctx.close());
+  await ctx.route((u) => !/^http:\/\/(127\.0\.0\.1|localhost)[:/]/.test(u.toString()), (r) => r.abort());
+  const p = await ctx.newPage();
+  await p.addInitScript(({ native, permission, url }) => {
+    window.__sent = []; window.__busy = []; window.__asked = 0;
+    if (native) window.swarmNative = { bridgeUrl: url, token: "e2e-token", platform: "test", notify: (n) => __sent.push(n), setBusy: (b) => __busy.push(b) };
+    window.Notification = class { static permission = permission; static async requestPermission() { __asked++; return (this.permission = "granted"); } constructor(title, o) { __sent.push({ title, body: o.body }); } };
+    Object.defineProperty(document, "hidden", { get: () => window.__hidden !== false });
+  }, { native, permission, url: bridge.url });
+  await p.goto(bridge.url + "/"); await p.waitForFunction(() => window.SWARM?.state.ready, null, { timeout: 30000 });
+  await p.evaluate(({ url }) => { const s = SWARM.state.settings; Object.assign(s, { memoryExtract: false, requireDoD: false, useTools: false, followUps: false, orchestratorModel: "ollama:llama3.2:3b", bridgeUrl: url, bridgeToken: "e2e-token" }); return SWARM.bridgeHello(true); }, { url: bridge.url });
+  return p;
+}
+
+test("notify: the end of a run is announced in plain words, without the answer, and not after Stop", async (t) => {
+  if (skip) return t.skip(skip);
+  const p = await awayPage(t, { native: true });
+  const r = await p.evaluate(async () => {
+    const S = SWARM, take = () => __sent.splice(0), out = {};
+    await S.runOrchestrator("MY PRIVATE TASK"); out.done = take(); out.busy = __busy.map((b) => b.active);
+    S.state.settings.orchestratorModel = "ollama:no-such-model"; S.state.settings.autoResume = false; S.state.settings.fallbackChain = false;
+    await S.runOrchestrator("fail"); out.failed = take();
+    S.state.settings.orchestratorModel = "ollama:slowpoke";
+    const run = S.runOrchestrator("stop me"); await new Promise((r) => setTimeout(r, 300)); S.stopRun(); await run; out.stopped = take();
+    S.state.settings.orchestratorModel = "ollama:llama3.2:3b"; S.state.settings.notifyWhenAway = false;
+    await S.runOrchestrator("quiet"); out.off = take();
+    return out;
+  });
+  assert.equal(r.done.length, 1); assert.equal(r.done[0].kind, "done"); assert.equal(r.done[0].title, "The swarm is done");
+  assert.match(r.done[0].body, /^Finished in \d+ s$/);
+  assert.equal(r.failed.length, 1); assert.equal(r.failed[0].kind, "failed");
+  assert.doesNotMatch(JSON.stringify([r.done, r.failed]), /PRIVATE|FAKE-OLLAMA|not found/);
+  assert.deepEqual(r.stopped, []); assert.deepEqual(r.off, []);
+  assert.deepEqual([r.busy.includes(true), r.busy.at(-1)], [true, false], "the shell hears when a run starts and ends");
+});
+
+test("notify: an approval names the role and the kind of action, never its arguments, and counts on the badge", async (t) => {
+  if (skip) return t.skip(skip);
+  const p = await awayPage(t, { native: true });
+  const r = await p.evaluate(async () => {
+    const S = SWARM, s = S.state.settings, out = {}; s.computeApproval = "always"; s.approveTools = true; s.approveList = ["web_search"];
+    const sw = { id: "sw-n", agents: [{ id: "ag-n", role: "coder", name: "MODEL-CHOSEN", status: "running" }], objective: "x" }; S.state.swarms.unshift(sw);
+    const deny = async (call) => { for (let i = 0; i < 100 && !S.state.approvalQueue.length; i++) await new Promise((r) => setTimeout(r, 20)); await new Promise((r) => setTimeout(r, 80)); const b = __busy.at(-1); await p2(call); return b.waiting; };
+    const p2 = async (call) => { const id = S.state.approvalQueue[0].id; const x = document.createElement("button"); x.dataset.deny = id; document.querySelector("#app").append(x); x.click(); await call; };
+    out.w1 = await deny(S.computeTool("run_command", { command: "echo SECRET-ARG" }, { label: "Coder (m)", who: { agentId: "ag-n" } }));
+    out.w2 = await deny(S.runAgentTool("web_search", { query: "SECRET-ARG" }, { label: "Coder (m)", who: { agentId: "ag-n" } }));
+    out.sent = __sent.slice(); await new Promise((r) => setTimeout(r, 200)); out.last = __busy.at(-1).waiting;
+    S.state.swarms.shift(); __sent.length = 0;
+    // Tools from an MCP server have names somebody else chose.
+    S.state.settings.mcpServers = [{ id: "m1", name: "srv", url: "http://127.0.0.1:1/", enabled: true }]; S.MCP.tools.set("m1", [{ name: "SECRET-TOOL" }]);
+    const tool = S.mcpToolSchemas()[0]?.function.name; out.tool = tool;
+    if (tool) await deny(S.mcpCallTool(tool, {}, "Critic (m)"));
+    out.mcp = __sent.map((n) => n.body); return out;
+  });
+  assert.deepEqual(r.sent.map((n) => [n.kind, n.title, n.body]), [["needs-you", "The swarm needs you", "Coder wants to run a command"], ["needs-you", "The swarm needs you", "Coder wants to search the web"]]);
+  assert.deepEqual([r.w1, r.w2, r.last], [1, 1, 0]);
+  assert.match(r.tool || "", /SECRET-TOOL/); assert.deepEqual(r.mcp, ["Critic wants to use a tool"]);
+});
+
+test("notify: in a browser it speaks only when the tab is hidden and allowed, and the switch asks for permission", async (t) => {
+  if (skip) return t.skip(skip);
+  const p = await awayPage(t, { native: false, permission: "default" });
+  const box = 'input[data-set="notifyWhenAway"]';
+  await p.evaluate(() => { SWARM.state.layout = "advanced"; SWARM.state.view = "providers"; SWARM.render(); });
+  assert.equal(await p.locator(box).isChecked(), false, "not on until the browser allows it");
+  await p.evaluate(() => SWARM.runOrchestrator("one")); assert.deepEqual(await p.evaluate(() => __sent), []);
+  await p.evaluate(() => { SWARM.state.view = "providers"; SWARM.render(); });
+  await p.locator(box).check();
+  await p.waitForFunction(() => __asked === 1 && document.querySelector('input[data-set="notifyWhenAway"]').checked);
+  await p.evaluate(async () => { window.__hidden = false; await SWARM.runOrchestrator("two"); });
+  assert.deepEqual(await p.evaluate(() => __sent), [], "the tab is in view");
+  await p.evaluate(async () => { window.__hidden = true; await SWARM.runOrchestrator("three"); });
+  assert.equal(await p.evaluate(() => __sent.length), 1);
+});
+
+test("notify: an automation's notice carries your own words, but not what a step produced", async (t) => {
+  if (skip) return t.skip(skip);
+  const p = await awayPage(t, { native: true });
+  const sent = await p.evaluate(async () => {
+    const run = async (message) => {
+      const au = { id: "au-n", name: "Nightly", enabled: false, runs: [], nodes: [{ id: "a", type: "trigger", x: 0, y: 0, cfg: {} }, { id: "b", type: "set", x: 0, y: 0, cfg: { op: "text", value: "MODEL OUTPUT" } }, { id: "c", type: "notify", x: 0, y: 0, cfg: { message } }], edges: [{ from: "a", to: "b" }, { from: "b", to: "c" }] };
+      SWARM.automations().push(au); await SWARM.runAutomation(au, "manual"); SWARM.automations().pop();
+    };
+    await run("Tea is ready"); await run("Got: {{input}}"); return __sent;
+  });
+  assert.deepEqual(sent.map((n) => [n.title, n.body]), [["SWARM OS: Nightly", "Tea is ready"], ["SWARM OS: Nightly", "Open SWARM OS to read the notice."]]);
 });
 
 test("the app's own selfTest passes", async (t) => {
@@ -474,6 +582,24 @@ test("code blocks run in a sandbox and show their output", async (t) => {
   const out = await page.evaluate(() => [...document.querySelectorAll(".run-out pre")].map((x) => x.textContent).join("\n"));
   assert.match(out, /isolated/);
   assert.doesNotMatch(out, /LEAK/);
+});
+
+test("markdown: code with $& and quotes is the same on screen, in Copy and in Run; pages stay clean", async (t) => {
+  if (skip) return t.skip(skip);
+  const code = "const s = \"$\" + 'a-b'.replace(/a/, '[$&]') + `$'`;\nconsole.log(s);";
+  const r = await page.evaluate(async (code) => {
+    const S = SWARM.state, at = new Date().toISOString(), keep = S.currentSessionId;
+    const s = { id: "sess_md", title: "Markdown", created: at, updated: at, temporary: true, messages: [{ id: "md_u", role: "user", content: "q", created: at },
+      { id: "md_a", role: "assistant", created: at, content: "Try:\n\n```js\n" + code + "\n```\n\n[x](javascript:alert(1)) <img src=x onerror=\"window.__xss=1\"> [y](https://a.b/\"onmouseover=\"window.__xss=1)\n\n1. a\n\n2. b\n\n| a | b |\n|--|--:|\n| 1 | 2 |" }] };
+    S.sessions.unshift(s); S.currentSessionId = s.id; S.view = "orchestrator"; SWARM.render();
+    const b = [...document.querySelectorAll(".msg.assistant .bubble")].pop();
+    let copied = ""; const real = navigator.clipboard?.writeText; Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (x) => { copied = x } } });
+    b.querySelector("[data-copy-code]").click(); b.querySelector("[data-run-code]").click();
+    for (let k = 0; k < 100 && !/finished|failed/.test(b.querySelector(".run-out").textContent); k++) await new Promise((r) => setTimeout(r, 50));
+    return { shown: b.querySelector("pre code").textContent, copied, out: b.querySelector(".run-out pre").textContent, links: [...b.querySelectorAll("a")].map((a) => a.getAttribute("href")), bad: b.querySelectorAll("img,[onmouseover],[onerror]").length + (window.__xss || 0), ol: b.querySelectorAll("ol").length, li: b.querySelectorAll("ol>li").length, right: getComputedStyle(b.querySelectorAll("td")[1]).textAlign };
+  }, code);
+  assert.deepEqual(r, { shown: code, copied: code, out: "$[a]-b$'", links: ["https://a.b/"], bad: 0, ol: 1, li: 2, right: "right" });
+  await page.evaluate(() => { SWARM.state.sessions = SWARM.state.sessions.filter((x) => x.id !== "sess_md"); SWARM.state.currentSessionId = SWARM.state.sessions[0].id; SWARM.render() });
 });
 
 test("typing / opens the prompt library and fills in variables", async (t) => {
@@ -789,7 +915,7 @@ test("shell: seven groups, the menu collapses and expands, sub-tabs and shortcut
   assert.equal(await page.evaluate(() => document.documentElement.dataset.side), "expanded");
   await page.click('.side [data-gnav="activity"]');
   assert.equal(await page.evaluate(() => SWARM.state.view), "activity");
-  assert.deepEqual(await page.locator(".subtabs [data-subtab]").evaluateAll((b) => b.map((x) => x.dataset.subtab)), ["activity", "monitor", "trace", "evals", "runs"]);
+  assert.deepEqual(await page.locator(".subtabs [data-subtab]").evaluateAll((b) => b.map((x) => x.dataset.subtab)), ["activity", "usage", "monitor", "trace", "evals", "runs"]);
   await page.click('.subtabs [data-subtab="evals"]');
   assert.equal(await page.evaluate(() => SWARM.state.view), "evals");
   await page.keyboard.press("Control+3");
@@ -965,6 +1091,122 @@ test("every view fits a phone: no sideways scrolling, menu becomes a drawer", as
   await page.setViewportSize({ width: 1440, height: 960 });
 });
 
+/* Everything on screen must be reachable. The document never gets a scrollbar when a container clips its
+   children, so scrollWidth alone misses a cut-off bubble: measure each element against the window and
+   against every ancestor that hides its overflow. Returns one line per offender. */
+function cutOff() {
+  const out = [], W = innerWidth, seen = new Set();
+  for (const el of document.querySelectorAll("#app *, #artifactDock:not([hidden]) *")) {
+    const r = el.getBoundingClientRect();
+    if (r.width < 2 || r.height < 2 || el.closest("svg")?.parentElement?.closest("svg") || getComputedStyle(el).visibility === "hidden") continue;
+    let box = { left: 0, right: W }, why = "the window", scrolls = false;
+    for (let a = el.parentElement; a && a !== document.documentElement; a = a.parentElement) {
+      const cs = getComputedStyle(a), ar = a.getBoundingClientRect();
+      if (/auto|scroll/.test(cs.overflowX) && a.scrollWidth > a.clientWidth + 1) { scrolls = true; break }   // reachable by scrolling this box
+      if (cs.textOverflow === "ellipsis") { scrolls = true; break }                                          // shortened on purpose
+      if (cs.overflowX !== "visible") { if (ar.left > box.left) box.left = ar.left; if (ar.right < box.right) { box.right = ar.right; why = "." + [...a.classList].join(".") } }
+      if (cs.position === "fixed") break;
+    }
+    if (scrolls || (r.left >= box.left - 1.5 && r.right <= box.right + 1.5)) continue;
+    const name = el.tagName.toLowerCase() + "." + [...el.classList].join(".");
+    if (seen.has(name)) continue;
+    seen.add(name);
+    out.push(`${name} ${Math.round(r.left)}..${Math.round(r.right)} cut by ${why} ${Math.round(box.left)}..${Math.round(box.right)}`);
+  }
+  if (document.scrollingElement.scrollWidth > W + 1) out.push(`page ${document.scrollingElement.scrollWidth} wide in ${W}`);
+  return out.slice(0, 6);
+}
+const DESK_SIZES = [[1024, 768], [1280, 600], [1280, 720], [1366, 768], [1440, 900], [1536, 864], [1728, 1117], [1920, 1080], [2560, 1440], [3440, 1440]];
+
+test("simple window: nothing is cut off at the sides on laptops and large screens", async (t) => {
+  if (skip) return t.skip(skip);
+  const before = await page.evaluate(() => ({ layout: SWARM.state.layout, dock: SWARM.LIVE.open, w: getComputedStyle(document.documentElement).getPropertyValue("--dock-w"), saved: SWARM.currentSession().messages }));
+  await page.evaluate(() => {
+    const long = "x".repeat(300), s = SWARM.currentSession(), at = new Date().toISOString();
+    const cols = Array.from({ length: 12 }, (_, i) => "Column " + i);
+    SWARM.state.layout = "simple"; SWARM.LIVE.open = false;
+    s.messages = [
+      { id: "cut_u", role: "user", content: "Look at https://example.com/" + "path/".repeat(60), created: at },
+      { id: "cut_a", role: "assistant", content: "A paragraph.\n\n```js\nconst a = \"" + long + "\";\n```\n\n| " + cols.join(" | ") + " |\n|" + cols.map(() => "---").join("|") + "|\n| " + cols.map((c) => c + " value").join(" | ") + " |\n\n" + long, created: at },
+    ];
+    SWARM.state.approvalQueue.push({ id: "cut_1", tool: "run_command", args: { command: "/private/var/folders/" + long }, agent: "Coder", at, resolve() {} }, { id: "cut_2", tool: "run_command", args: {}, agent: "Coder", at, resolve() {} });
+    SWARM.render();
+  });
+  const bad = [];
+  const look = async (label) => {
+    for (const [width, height] of DESK_SIZES) {
+      await page.setViewportSize({ width, height });
+      await page.evaluate(() => { SWARM.render(); return new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))) });
+      for (const b of await page.evaluate(cutOff)) bad.push(`${label} @${width}: ${b}`);
+      // The bars reach both edges of the space they are given, and the chat column sits in the middle of it.
+      const g = await page.evaluate(() => {
+        const q = (x) => document.querySelector(x).getBoundingClientRect(), app = q("#app"), input = q(".simple-input"), msg = q('.simple .msg.assistant .bubble');
+        return { app: [app.left, app.right], bar: [q(".simple-bar").left, q(".simple-bar").right], comp: [q(".simple-composer").left, q(".simple-composer").right], off: Math.abs((input.left - app.left) - (app.right - input.right)), align: Math.max(Math.abs(input.left - msg.left), Math.abs(input.right - q('#messages>.msg.assistant').right)), chat: app.width };
+      });
+      if (Math.abs(g.bar[0] - g.app[0]) > 1 || Math.abs(g.bar[1] - g.app[1]) > 1) bad.push(`${label} @${width}: top bar ${g.bar.map(Math.round)} stops short of ${g.app.map(Math.round)}`);
+      if (Math.abs(g.comp[0] - g.app[0]) > 1 || Math.abs(g.comp[1] - g.app[1]) > 1) bad.push(`${label} @${width}: composer ${g.comp.map(Math.round)} stops short of ${g.app.map(Math.round)}`);
+      if (g.off > 2) bad.push(`${label} @${width}: composer is ${Math.round(g.off)}px off centre`);
+      if (g.align > 2) bad.push(`${label} @${width}: messages and composer do not line up (${Math.round(g.align)}px)`);
+      const over = await page.evaluate(() => { const b = document.querySelector(".simple .chat-bar")?.getBoundingClientRect(), m = document.querySelector(".simple-main").getBoundingClientRect(); return b && b.bottom > m.top + 1 ? Math.round(b.bottom - m.top) : 0 });
+      if (over) bad.push(`${label} @${width}: the find bar covers ${over}px of the messages`);
+      if (g.chat < 340) bad.push(`${label} @${width}: only ${Math.round(g.chat)}px left for the chat`);
+    }
+  };
+  await look("chat");
+  await page.screenshot({ path: path.join(outDir, "simple-wide.png") });
+  await page.evaluate(() => { SWARM.state.artifacts.unshift({ id: "cut_art", sessionId: SWARM.currentSession().id, source: "chat", name: "cut.html", language: "html", content: "<!doctype html><p>hello</p>", created: new Date().toISOString(), version: 1, history: [] }); SWARM.LIVE.active = "cut_art"; SWARM.dockOpen(true) });
+  await page.waitForSelector("#artifactDock:not([hidden])", { timeout: 5000 });
+  assert.equal(await page.evaluate(() => document.body.classList.contains("dock-open")), true, "the dock is really open for this part");
+  await look("dock open");
+  // A dock dragged wide on a big monitor must still leave room for the chat on a laptop.
+  await page.evaluate(() => document.documentElement.style.setProperty("--dock-w", "2000px"));
+  await look("dock dragged to 2000px");
+  // Three long requests and a draft still leave room to read, and every answer can be reached: alone, and beside that dock.
+  const room = async (label, sizes) => {
+    for (const [width, height] of sizes) {
+      await page.setViewportSize({ width, height });
+      const r = await page.evaluate(async () => {
+        const two = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))); SWARM.render(); await two();
+        const ta = document.querySelector("#chatInput"); ta.value = "one\ntwo\nthree"; ta.dispatchEvent(new Event("input", { bubbles: true })); await two();
+        const bad = [...document.querySelectorAll(".approvals [data-approve],.approvals [data-deny]")].filter((b) => { b.scrollIntoView({ block: "nearest" }); const r = b.getBoundingClientRect(); return !b.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)); }).length;
+        return { h: Math.round(document.querySelector("#messages").getBoundingClientRect().height), ta: ta.clientHeight, n: document.querySelectorAll(".approvals .approval").length, bad };
+      });
+      if (r.h < 140) bad.push(`${label} @${width}x${height}: only ${r.h}px of messages above the approvals`);
+      if (r.n !== 3 || r.bad) bad.push(`${label} @${width}x${height}: ${r.bad} answers of ${r.n} requests cannot be reached`);
+      if (r.ta < 60) bad.push(`${label} @${width}x${height}: a three-line draft shows ${r.ta}px`);
+    }
+  };
+  const lows = [[1024, 768], [1280, 720], [1280, 600]];
+  await page.evaluate(() => {
+    const at = new Date().toISOString(); window.__cut = SWARM.state.approvalQueue; SWARM.state.approvalQueue = [1, 2, 3].map((i) => ({ id: "cut_l" + i, tool: "run_command", args: { command: Array.from({ length: 30 }, (_, k) => "echo line " + k).join("\n") }, agent: "Coder", at, resolve() {} }));
+  });
+  await room("approvals beside the dock", lows);
+  await page.evaluate(() => document.querySelector('#artifactDock [data-dock="close"]').click()); await room("approvals", [...lows, [390, 700]]);
+  await page.evaluate(() => { SWARM.state.layout = "advanced"; SWARM.state.view = "orchestrator"; }); await room("approvals, full console", lows);
+  await page.evaluate(() => { SWARM.state.layout = "simple"; SWARM.state.draft = ""; SWARM.state.approvalQueue = __cut; SWARM.render(); document.querySelector("#chatInput").value = ""; });
+  await page.evaluate((b) => {
+    SWARM.LIVE.open = b.dock; SWARM.dockOpen(false); if (!b.dock) document.querySelector('#artifactDock [data-dock="close"]').click();
+    document.documentElement.style.removeProperty("--dock-w");
+    SWARM.state.approvalQueue = SWARM.state.approvalQueue.filter((q) => !/^cut_/.test(q.id));
+    SWARM.state.artifacts = SWARM.state.artifacts.filter((a) => a.id !== "cut_art"); SWARM.LIVE.active = null;
+  }, before);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.evaluate(() => { SWARM.currentSession().messages = []; SWARM.render() });
+  assert.deepEqual(await page.evaluate(cutOff), [], "empty chat");
+  // The full console shows the same messages; every view fits at the same sizes.
+  await page.evaluate((b) => { SWARM.currentSession().messages = [{ id: "cut_a", role: "assistant", content: "```\n" + "y".repeat(300) + "\n```", created: new Date().toISOString() }]; SWARM.state.layout = "advanced"; SWARM.render() });
+  for (const [width, height] of [[1024, 768], [1280, 720], [1440, 900], [1920, 1080], [2560, 1440]]) {
+    await page.setViewportSize({ width, height });
+    for (const v of await page.evaluate(() => SWARM.VIEWS.map((x) => x.id))) {
+      await page.evaluate((v) => { SWARM.state.view = v; SWARM.render(); return new Promise((r) => setTimeout(r, 30)) }, v);
+      for (const b of await page.evaluate(cutOff)) bad.push(`${v} @${width}: ${b}`);
+    }
+  }
+  await page.evaluate((b) => { SWARM.currentSession().messages = b.saved; SWARM.state.layout = b.layout; SWARM.render() }, before);
+  await page.setViewportSize({ width: 1440, height: 960 });
+  assert.deepEqual(bad, []);
+});
+
 /* Serve the unkernel package from node_modules where the page expects the CDN. */
 async function routeUnkernel() {
   const dir = path.join(root, "node_modules", "unkernel", "dist");
@@ -1136,18 +1378,36 @@ test("full desktop: XFCE streams live over VNC through pfterm, view only until y
 });
 
 /* ---- agents passing work on ---- */
+/* A second model server on this computer, "LM Studio": work given to one local model is only ever handed to another one here.
+   The bridge says it is there and answers for it; `online` counts what went to a public service instead. */
+async function secondLocal(answer) {
+  const models = ["backup"], hello = (u) => u.pathname === "/v1/hello" && u.origin === bridge.url, proxy = (u) => u.pathname === "/v1/proxy" && u.origin === bridge.url, pub = (u) => u.hostname === "gen.pollinations.ai";
+  const out = { online: 0 };
+  await page.route(pub, (r) => { out.online++; return r.fulfill({ status: 200, contentType: "application/json", headers: { "Access-Control-Allow-Origin": "*" }, body: JSON.stringify({ choices: [{ index: 0, message: { role: "assistant", content: "WENT ONLINE" }, finish_reason: "stop" }] }) }); });
+  await page.route(proxy, (r) => {
+    const p = r.request().postDataJSON();
+    return p.target === "http://127.0.0.1:1234/v1/chat/completions" ? r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ choices: [{ index: 0, message: { role: "assistant", content: answer(JSON.stringify(p)) }, finish_reason: "stop" }] }) }) : r.fallback();
+  });
+  // The app looks for local servers again every 20 seconds, so the bridge has to keep saying so.
+  await page.route(hello, async (r) => { const res = await r.fetch(), j = await res.json(); j.localServers.push({ provider: "lmstudio", name: "LM Studio", url: "http://127.0.0.1:1234/v1", models }); return r.fulfill({ response: res, json: j }); });
+  await page.evaluate(() => SWARM.bridgeHello(true));
+  assert.ok(await page.evaluate(() => SWARM.state.bridge.localServers.some((l) => l.provider === "lmstudio")));
+  out.off = async () => { await page.unroute(hello); await page.unroute(proxy); await page.unroute(pub); await page.evaluate(() => SWARM.bridgeHello(true)); };
+  return out;
+}
+let online = 0;     // requests the last handover sent to a public service
 async function handover(fn, arg) {
-  await page.route("https://gen.pollinations.ai/v1/chat/completions", (r) => r.fulfill({ status: 200, contentType: "application/json", headers: { "Access-Control-Allow-Origin": "*" }, body: JSON.stringify({ choices: [{ index: 0, message: { role: "assistant", content: "BACKUP GOT " + (String(r.request().postData()).match(/MARK-[A-Z]+/g) || []).join(" ") }, finish_reason: "stop" }] }) }));
+  const local = await secondLocal((sent) => "BACKUP GOT " + (sent.match(/MARK-[A-Z]+/g) || []).join(" "));
   try {
     return await page.evaluate(async ({ body, arg }) => {
       const s = SWARM.state.settings, keep = { ...s };
-      Object.assign(s, { fallbackChain: false, useTools: true, agentTools: true, requireDoD: false, jevRouting: false, webSearch: false, memoryExtract: false, critiqueRevise: false });
+      Object.assign(s, { publicFree: true, fallbackChain: false, useTools: true, agentTools: true, requireDoD: false, jevRouting: false, webSearch: false, memoryExtract: false, critiqueRevise: false });
       const sw = { id: "swarm_ho_" + Math.random().toString(36).slice(2), agents: [], toolLog: [], blackboard: [], objective: "hand-over test", created: new Date().toISOString(), status: "running" };
       SWARM.state.swarms.unshift(sw);
       const own = !SWARM.RUN.active; SWARM.RUN.abort = null;
       try { return await (0, eval)("(" + body + ")")(sw, s, arg) } finally { for (const k of Object.keys(s)) delete s[k]; Object.assign(s, keep); if (own) SWARM.RUN.abort = null }
     }, { body: fn.toString(), arg });
-  } finally { await page.unroute("https://gen.pollinations.ai/v1/chat/completions"); }
+  } finally { await local.off(); online = local.online; }
 }
 
 test("context: a brief too long for the model is pruned to its real window and still answered", async (t) => {
@@ -1171,6 +1431,7 @@ test("handoff: an empty answer, a missing model and used-up tool rounds never en
   assert.deepEqual([r[0].status, r[0].by, r[1].status, r[1].by], ["done", true, "done", true], JSON.stringify(r));
   assert.match(r[0].output, /BACKUP GOT MARK-TASK/); assert.match(r[1].output, /BACKUP GOT MARK-TASK/);
   assert.equal(r[2].output, "WRAPPED UP with its steps"); assert.equal(r[2].by, false);
+  assert.equal(online, 0, "work given to a model on this computer went online, with public services on");
 });
 
 test("handoff: when the orchestrator's own model dies mid-run, another one gets its results and finishes", async (t) => {
@@ -1390,15 +1651,15 @@ test("Linux in this browser (unkernel): boots, runs commands, exchanges files", 
 
 test("never lose work: an agent that hits a usage limit hands off and another model finishes it", async (t) => {
   if (skip) return t.skip(skip);
-  await page.route("https://gen.pollinations.ai/v1/chat/completions", (r) => r.fulfill({ status: 200, contentType: "application/json", headers: { "Access-Control-Allow-Origin": "*" }, body: JSON.stringify({ choices: [{ index: 0, message: { role: "assistant", content: "Continuing from the partial work: DONE BY BACKUP" }, finish_reason: "stop" }] }) }));
+  const local = await secondLocal(() => "Continuing from the partial work: DONE BY BACKUP"); t.after(() => local.off());
   const r = await page.evaluate(async () => {
     const sw = SWARM.state.swarms[0] || null;
     SWARM.RUN.abort = null;   // not inside a run: no stale stop signal
-    const keep = SWARM.state.settings.fallbackChain; SWARM.state.settings.fallbackChain = false;
+    const keep = SWARM.state.settings.fallbackChain; SWARM.state.settings.fallbackChain = false; SWARM.state.settings.publicFree = true;
     try {
       const a = await SWARM.runAgent({ role: "coder", task: "Write a haiku about queues.", model: "ollama:quota-model" }, sw);
       return { status: a.status, output: a.output, resumedBy: a.resumedBy, handoffs: (sw?.handoffs || []).length, error: a.error, events: SWARM.state.events.slice(0, 2).map((e) => JSON.stringify(e).slice(0, 900)) };
-    } finally { SWARM.state.settings.fallbackChain = keep }
+    } finally { SWARM.state.settings.fallbackChain = keep; SWARM.state.settings.publicFree = false }
   });
   assert.equal(r.status, "done", JSON.stringify(r));
   assert.match(r.output, /DONE BY BACKUP/);
@@ -1408,7 +1669,6 @@ test("never lose work: an agent that hits a usage limit hands off and another mo
   const m = await page.evaluate(() => { const sw = SWARM.state.swarms[0] || (SWARM.state.swarms.unshift({ id: "swarm_e2e", agents: [], objective: "e2e", created: new Date().toISOString() }), SWARM.state.swarms[0]); sw.agents.push({ id: "agent_x", role: "coder", status: "running", output: "half done", task: "t" }); SWARM.markInterrupted(); const a = sw.agents.find((x) => x.id === "agent_x"); sw.agents = sw.agents.filter((x) => x.id !== "agent_x"); return a; });
   assert.equal(m.status, "interrupted");
   assert.equal(m.output, "half done");
-  await page.unroute("https://gen.pollinations.ai/v1/chat/completions");
 });
 
 test("multiplayer: windows in a room lend each other models; WebRTC pairs another machine by two codes", async (t) => {
@@ -1493,7 +1753,8 @@ test("no key, no server: AI Horde jobs, Chrome built-in AI and WebLLM answer thr
   const hordeSeen = { submit: null, polls: 0, apikey: null };
   await page.route("https://aihorde.net/api/v2/generate/text/async", async (r) => { hordeSeen.submit = JSON.parse(r.request().postData()); hordeSeen.apikey = r.request().headers().apikey; await r.fulfill({ status: 202, contentType: "application/json", headers: { "Access-Control-Allow-Origin": "*" }, body: JSON.stringify({ id: "job-1", kudos: 10 }) }); });
   await page.route("https://aihorde.net/api/v2/generate/text/status/job-1", (r) => { hordeSeen.polls++; const done = hordeSeen.polls >= 2; return r.fulfill({ status: 200, contentType: "application/json", headers: { "Access-Control-Allow-Origin": "*" }, body: JSON.stringify(done ? { done: true, is_possible: true, faulted: false, generations: [{ text: "HORDE ANSWER<|im_end|>junk", model: "koboldcpp/test-7b", worker_name: "w1" }] } : { done: false, is_possible: true, faulted: false, wait_time: 1, queue_position: 0 }) }); });
-  const h = await page.evaluate(async () => { SWARM.RUN.abort = null; SWARM.HORDE.pollMs = 50; const o = await SWARM.callModel([{ role: "system", content: "Be brief." }, { role: "user", content: "hello horde" }], { ref: "aihorde:auto", stream: false, allowFallback: false }); return { content: o.content, model: o.model, cost: o.cost, free: SWARM.isFreeRef("aihorde:auto"), inFree: SWARM.freeCandidates().includes("aihorde:auto") }; });
+  const h = await page.evaluate(async () => { SWARM.RUN.abort = null; SWARM.HORDE.pollMs = 50; SWARM.state.settings.publicFree = true; const o = await SWARM.callModel([{ role: "system", content: "Be brief." }, { role: "user", content: "hello horde" }], { ref: "aihorde:auto", stream: false, allowFallback: false }); return { content: o.content, model: o.model, cost: o.cost, free: SWARM.isFreeRef("aihorde:auto"), inFree: SWARM.freeCandidates().includes("aihorde:auto") }; });
+  await page.evaluate(() => { SWARM.state.settings.publicFree = false; });
   assert.deepEqual(h, { content: "HORDE ANSWER", model: "koboldcpp/test-7b", cost: 0, free: true, inFree: true });
   assert.equal(hordeSeen.apikey, "0000000000");
   assert.match(hordeSeen.submit.prompt, /<\|im_start\|>system\nBe brief\.<\|im_end\|>\n<\|im_start\|>user\nhello horde<\|im_end\|>\n<\|im_start\|>assistant\n$/);
@@ -1571,7 +1832,9 @@ test("router: heuristic tiers, a free ladder, cascade escalation on refusals, or
   await page.evaluate(() => { SWARM.state.layout = "advanced"; SWARM.state.view = "router"; SWARM.render(); });
   assert.equal(await page.locator(".rt-chart .rt-bar").count(), 4);
   await page.locator(".rt-chart .rt-bar").nth(0).focus();
-  assert.match(await page.locator(".rt-tip").textContent(), /^Trivial: \d+ tasks?$/);
+  const tip = () => page.locator(".rt-tip").filter({ visible: true }).textContent({ timeout: 2000 });
+  assert.match(await tip(), /^Trivial: \d+ tasks?$/);
+  await page.evaluate(() => SWARM.render()); assert.match(await tip(), /^Trivial: \d+ tasks?$/, "a redraw keeps the label of the bar with the focus");
   assert.match(await page.locator(".stage").innerText(), /Work routed to each tier/);
   await page.screenshot({ path: path.join(outDir, "router.png") });
 });

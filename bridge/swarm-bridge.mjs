@@ -67,9 +67,10 @@ import path from "node:path";
 import os from "node:os";
 import crypto from "node:crypto";
 import { spawn, spawnSync } from "node:child_process";
+import { pipeline } from "node:stream";
 import { fileURLToPath } from "node:url";
 
-export const VERSION = "1.1.0";
+export const VERSION = "1.2.0";
 
 export const DEFAULT_ALLOWED_HOSTS = [
   "openrouter.ai", "api.z.ai", "open.bigmodel.cn",
@@ -226,6 +227,33 @@ export function parseDotEnv(text) {
   }
   return out;
 }
+
+/* A prompt that starts with "-" would be read as one of the CLI's own flags
+   (--yolo, --dangerously-skip-permissions). A line break in front keeps it text. */
+const promptArg = (template, prompt) => fill(template, "prompt", template === "{prompt}" && prompt.startsWith("-") ? "\n" + prompt : prompt);
+
+/* Does this path really end up inside root? Follows links from the deepest part
+   that exists; a link to nothing counts as leaving, as writing would create its target. */
+function reallyInside(root, p) {
+  const there = (x) => { try { fs.lstatSync(x); return true; } catch { return false; } };
+  if (!there(root)) return true;                    // nothing on disk yet, so no links either
+  let probe = p;
+  while (!there(probe) && probe !== root) probe = path.dirname(probe);
+  try { const r = path.relative(fs.realpathSync(root), fs.realpathSync(probe)); return !r.startsWith("..") && !path.isAbsolute(r); }
+  catch { return false; }
+}
+
+/* A redirect would carry the request, its key included, to a host nobody
+   allow-listed. Name that host and nothing else from the address. */
+export function redirectError(target, location) {
+  let host = "an address that could not be read";
+  try { host = new URL(location, target).host || host; } catch { /* keep the wording */ }
+  return "upstream_redirect: " + target.hostname + " tried to send this request on to " + host + ". The bridge does not follow redirects.";
+}
+/* Node's reason names the header but never its value, which may be a key. */
+export const unsendable = (e) => /header/i.test(e.message)
+  ? "The request could not be sent: " + e.message + ". Check the key for a line break, a curly quote or another special character."
+  : "The request could not be sent: " + (e.code || "it is not valid HTTP") + ".";
 
 function makeWhich(env) {
   return function whichSync(bin) {
@@ -563,6 +591,7 @@ export async function launchChrome({ executable, headless = true, profileDir, wi
   try { fs.rmSync(portFile, { force: true }); } catch { /* none */ }
   const args = ["--remote-debugging-port=0", "--user-data-dir=" + profileDir, "--no-first-run", "--no-default-browser-check",
     "--disable-background-networking", "--disable-component-update", "--disable-sync", "--disable-features=Translate,MediaRouter,OptimizationHints",
+    "--enable-features=LocalNetworkAccessChecks,LocalNetworkAccessChecksWebSockets",   // on by default in recent versions; see setLocal in agent-browser.mjs
     "--window-size=" + width + "," + height, ...extraArgs, "about:blank"];
   if (headless) args.unshift("--headless=new");
   if (process.platform === "linux" && process.getuid && process.getuid() === 0) args.unshift("--no-sandbox");
@@ -665,6 +694,64 @@ export async function startBridge(opts = {}) {
     } catch (e) { return { ok: false, error: e.message }; }
   }
 
+  /* ------------------------------------------------- processes for agents
+   * Every CLI agent and command leads its own process group, so stopping it
+   * stops what it started too. Windows has no groups: there, only the child. */
+  const RUNNING = new Set();
+  const WIN = process.platform === "win32";
+  let closing = false;
+  const signalGroup = (child, sig) => { try { return WIN ? child.kill(sig) : process.kill(-child.pid, sig); } catch { return false; } };
+  const groupAlive = (child) => WIN ? child.exitCode === null && child.signalCode === null : signalGroup(child, 0);
+  const killAll = () => { for (const child of RUNNING) signalGroup(child, "SIGKILL"); };
+  process.on("exit", killAll);                       // a quit that did not wait for close() leaves nothing behind
+  function spawnGroup(bin, args, options) {
+    if (closing) throw Object.assign(new Error("The bridge is closing."), { status: 503 });
+    let child;
+    try { child = spawn(bin, args, { ...options, detached: !WIN }); }
+    catch (e) {
+      if (e.code === "E2BIG") throw Object.assign(new Error("That is too long for this system to pass to " + path.basename(bin) + ". Shorten it, or put the long part in a file."), { status: 413 });
+      throw e;
+    }
+    if (!child.pid) return child;                    // its "error" event says why
+    RUNNING.add(child);
+    // A job a finished command left in the background is still ours to stop, until it ends by itself.
+    child.on("exit", () => {
+      if (!groupAlive(child)) return RUNNING.delete(child);
+      const t = setInterval(() => { if (!RUNNING.has(child) || !groupAlive(child)) { RUNNING.delete(child); clearInterval(t); } }, 2000);
+      t.unref();
+    });
+    return child;
+  }
+  /* Ask, then insist after 2 s. Resolves once the group is gone, within 3 s. */
+  async function stopGroup(child) {
+    if (!RUNNING.has(child)) return;
+    signalGroup(child, "SIGTERM");
+    for (let i = 0; i < 60 && groupAlive(child); i++) { if (i === 40) signalGroup(child, "SIGKILL"); await sleep(50); }
+    RUNNING.delete(child);
+  }
+  /* Collect a command's output until it ends, runs out of time, or its client goes away. */
+  function finish(child, seconds, signal, capOut, capErr) {
+    return new Promise((resolve) => {
+      let out = "", err = "", timedOut = false;
+      const end = (code, error) => { clearTimeout(t); signal?.removeEventListener("abort", stop); resolve({ code, out, err, timedOut, error }); };
+      // Answer once the group is gone, even if a process that left it still holds the pipes.
+      const stop = () => stopGroup(child).then(() => { child.stdout.destroy(); child.stderr.destroy(); end(null); });
+      const t = setTimeout(() => { timedOut = true; stop(); }, seconds * 1000);
+      signal?.addEventListener("abort", stop);
+      if (signal?.aborted) stop();
+      child.stdout.on("data", (d) => { if (out.length < capOut) out += d.toString(); });
+      child.stderr.on("data", (d) => { if (err.length < capErr) err += d.toString(); });
+      child.on("close", (code) => end(code));
+      child.on("error", (e) => end(null, String(e.message || e)));
+    });
+  }
+  /* Aborts when the client leaves before its answer is complete. */
+  function clientGone(res) {
+    const gone = new AbortController();
+    res.on("close", () => { if (!res.writableFinished) gone.abort(); });
+    return gone.signal;
+  }
+
   const SANDBOXES = new Map();
   function sandboxPath(id) {
     const safe = String(id || "").replace(/[^a-zA-Z0-9_-]/g, "");
@@ -709,11 +796,15 @@ export async function startBridge(opts = {}) {
       req.on("error", reject);
     });
   }
+  // Every route takes an object: a bare null or number is as wrong as broken JSON.
+  const parseBody = (text) => { const j = JSON.parse(text); if (!j || typeof j !== "object") throw new Error("not an object"); return j; };
   const tokenBuf = Buffer.from(TOKEN);
-  const authed = (req) => {
-    const got = Buffer.from(String(req.headers["x-swarm-token"] || ""));
+  // Compare byte lengths: a non-ASCII token has more bytes than characters, and timingSafeEqual throws on a mismatch.
+  const tokenOk = (value) => {
+    const got = Buffer.from(String(value || ""));
     return got.length === tokenBuf.length && crypto.timingSafeEqual(got, tokenBuf);
   };
+  const authed = (req) => tokenOk(req.headers["x-swarm-token"]);
   let boundPort = PORT;
   /* A page on some other site can make the browser resolve its own hostname to
      127.0.0.1. Refusing any Host that is not this listener closes that door. */
@@ -800,7 +891,7 @@ export async function startBridge(opts = {}) {
   async function browserLoad() { return opts.agentBrowserModule || import("./agent-browser.mjs"); }
   async function browserStart(p) {
     if (BROWSER && !BROWSER.b.cdp.closed) {
-      if (!p.restart && (!p.mode || p.mode === BROWSER.mode) && !p.cdpUrl) { BROWSER.b.allowLocal = !!p.allowLocal; return BROWSER; }
+      if (!p.restart && (!p.mode || p.mode === BROWSER.mode) && !p.cdpUrl) { await BROWSER.b.setLocal(!!p.allowLocal); return BROWSER; }
       await browserStop();
     }
     const AB = await browserLoad();
@@ -813,7 +904,7 @@ export async function startBridge(opts = {}) {
       wsUrl = launched.wsUrl; proc = launched.proc;
     }
     let b;
-    try { b = await AB.AgentBrowser.connect(wsUrl, { allowLocal: !!p.allowLocal }); }
+    try { b = await AB.AgentBrowser.connect(wsUrl, { allowLocal: !!p.allowLocal, own: !remote, lookup: opts.browserLookup }); }
     catch (e) { if (proc) try { proc.kill("SIGKILL"); } catch { /* gone */ } throw e; }
     BROWSER = { b, proc, mode, remote, started: new Date().toISOString(), waiters: new Set(), url: remote ? AB.redactUrl(wsUrl) : null };
     const me = BROWSER;
@@ -876,26 +967,15 @@ export async function startBridge(opts = {}) {
     const p = path.resolve(TERMINAL_ROOT, String(rel || ".").replace(/^\/+/, ""));
     const inside = (x) => { const r = path.relative(TERMINAL_ROOT, x); return r === "" || (!r.startsWith("..") && !path.isAbsolute(r)); };
     if (!inside(p)) throw new Error("Path leaves the workspace: " + rel);
-    let probe = p;
-    while (!fs.existsSync(probe) && probe !== TERMINAL_ROOT) probe = path.dirname(probe);
-    if (fs.existsSync(probe) && fs.existsSync(TERMINAL_ROOT)) {
-      const rr = path.relative(fs.realpathSync(TERMINAL_ROOT), fs.realpathSync(probe));
-      if (rr.startsWith("..") || path.isAbsolute(rr)) throw new Error("Path leaves the workspace through a link: " + rel);
-    }
+    if (!reallyInside(TERMINAL_ROOT, p)) throw new Error("Path leaves the workspace through a link: " + rel);
     return p;
   }
-  function runShell(command, cwd, timeoutSec) {
-    return new Promise((resolve) => {
-      const sh = fs.existsSync("/bin/bash") ? ["/bin/bash", ["-lc", command]] : ["/bin/sh", ["-c", command]];
-      const proc = spawn(sh[0], sh[1], { cwd, env: Object.assign({}, env, { TERM: "dumb" }), stdio: ["ignore", "pipe", "pipe"], detached: process.platform !== "win32" });
-      let out = "", err = "", killed = false;
-      const cap = 200000;
-      proc.stdout.on("data", (d) => { if (out.length < cap) out += d.toString(); });
-      proc.stderr.on("data", (d) => { if (err.length < cap) err += d.toString(); });
-      const t = setTimeout(() => { killed = true; try { process.kill(-proc.pid, "SIGKILL"); } catch { try { proc.kill("SIGKILL"); } catch { /* gone */ } } }, timeoutSec * 1000);
-      proc.on("close", (code) => { clearTimeout(t); resolve({ exitCode: killed ? 124 : code, stdout: out.slice(0, cap), stderr: err.slice(0, cap), timedOut: killed }); });
-      proc.on("error", (e) => { clearTimeout(t); resolve({ exitCode: 127, stdout: "", stderr: String(e.message || e), timedOut: false }); });
-    });
+  async function runShell(command, cwd, timeoutSec, signal) {
+    const sh = fs.existsSync("/bin/bash") ? ["/bin/bash", ["-lc", command]] : ["/bin/sh", ["-c", command]];
+    const child = spawnGroup(sh[0], sh[1], { cwd, env: Object.assign({}, env, { TERM: "dumb" }), stdio: ["ignore", "pipe", "pipe"] });
+    const r = await finish(child, timeoutSec, signal, 200000, 200000);
+    if (r.error) return { exitCode: 127, stdout: "", stderr: r.error, timedOut: false };
+    return { exitCode: r.timedOut ? 124 : r.code, stdout: r.out.slice(0, 200000), stderr: r.err.slice(0, 200000), timedOut: r.timedOut };
   }
   function mcpTools() {
     const tools = [
@@ -915,7 +995,7 @@ export async function startBridge(opts = {}) {
     return tools;
   }
   const mcpText = (obj, isError) => ({ content: [{ type: "text", text: typeof obj === "string" ? obj : JSON.stringify(obj, null, 2) }], ...(isError ? { isError: true } : {}) });
-  async function mcpCall(name, a = {}) {
+  async function mcpCall(name, a = {}, signal) {
     const known = mcpTools().some((t) => t.name === name);
     if (!known) {
       const why = /^swarm_(run_command|write_file|read_file|list_files)$/.test(name) ? "The shell and files are off. Turn on Allow Terminal (or start the bridge with --allow-terminal)."
@@ -934,7 +1014,7 @@ export async function startBridge(opts = {}) {
           if (!String(a.command || "").trim()) return mcpText("command is empty", true);
           fs.mkdirSync(TERMINAL_ROOT, { recursive: true });
           const cwd = wsPath(a.cwd || ".");
-          const r = await runShell(String(a.command), cwd, Math.min(600, Math.max(1, Number(a.timeout_sec) || 120)));
+          const r = await runShell(String(a.command), cwd, Math.min(600, Math.max(1, Number(a.timeout_sec) || 120)), signal);
           return { ...mcpText(r), ...(r.exitCode === 0 ? {} : { isError: true }) };
         }
         case "swarm_write_file": {
@@ -967,9 +1047,9 @@ export async function startBridge(opts = {}) {
     } catch (e) { return mcpText(String(e.message || e), true); }
     return mcpText("Unhandled tool", true);
   }
-  async function mcpHandle(msg) {
+  async function mcpHandle(msg, signal) {
     const ok = (result) => ({ jsonrpc: "2.0", id: msg.id, result });
-    const fail = (code, message) => ({ jsonrpc: "2.0", id: msg.id ?? null, error: { code, message } });
+    const fail = (code, message) => ({ jsonrpc: "2.0", id: msg?.id ?? null, error: { code, message } });
     if (!msg || msg.jsonrpc !== "2.0" || typeof msg.method !== "string") return fail(-32600, "Invalid request");
     if (msg.id === undefined) return null;          // a notification: nothing to answer
     switch (msg.method) {
@@ -984,7 +1064,7 @@ export async function startBridge(opts = {}) {
       }
       case "ping": return ok({});
       case "tools/list": return ok({ tools: mcpTools() });
-      case "tools/call": return ok(await mcpCall(String(msg.params?.name || ""), msg.params?.arguments || {}));
+      case "tools/call": return ok(await mcpCall(String(msg.params?.name || ""), msg.params?.arguments || {}, signal));
       case "resources/list": return ok({ resources: [] });
       case "prompts/list": return ok({ prompts: [] });
       default: return fail(-32601, "Method not found: " + msg.method);
@@ -1018,11 +1098,12 @@ export async function startBridge(opts = {}) {
   }
 
   /* ---------------------------------------------------------------- routes */
-  const server = http.createServer(async (req, res) => {
+  const route = async (req, res) => {
     if (!hostOk(req)) { res.writeHead(421, { "Content-Type": "text/plain" }); return res.end("Misdirected request."); }
     if (req.method === "OPTIONS") { cors(res); res.writeHead(204); return res.end(); }
 
-    const url = new URL(req.url, "http://127.0.0.1");
+    let url;
+    try { url = new URL(req.url, "http://127.0.0.1"); } catch { return send(res, 400, { ok: false, error: "Bad request path." }); }
 
     /* The app itself. Served from the same loopback origin so the page has a
        stable http:// home (IndexedDB persists, OpenRouter's OAuth redirect has
@@ -1058,7 +1139,7 @@ export async function startBridge(opts = {}) {
     if (url.pathname === "/v1/proxy" && req.method === "POST") {
       if (!authed(req)) return send(res, 401, { ok: false, error: "Bad or missing pairing token." });
       let payload;
-      try { payload = JSON.parse(await body(req)); } catch { return send(res, 400, { ok: false, error: "Body was not JSON." }); }
+      try { payload = parseBody(await body(req)); } catch { return send(res, 400, { ok: false, error: "Body was not JSON." }); }
       let target;
       try { target = new URL(payload.target); } catch { return send(res, 400, { ok: false, error: "Bad target URL." }); }
       if (target.protocol !== "https:" && target.protocol !== "http:") return send(res, 400, { ok: false, error: "Only http and https targets." });
@@ -1095,19 +1176,27 @@ export async function startBridge(opts = {}) {
       }
 
       const lib = target.protocol === "http:" ? http : https;
-      const up = lib.request(
-        { hostname: target.hostname, port: target.port || (target.protocol === "http:" ? 80 : 443), path: target.pathname + target.search, method: payload.method || "POST", headers },
-        (r) => {
-          cors(res);
-          const h = Object.assign({}, r.headers);
-          delete h["content-encoding"]; delete h["content-length"];
-          delete h["access-control-allow-origin"];
-          // Expose-Headers lets the page read upstream headers such as Mcp-Session-Id.
-          res.writeHead(r.statusCode || 502, Object.assign(h, { "Access-Control-Allow-Origin": "*", "Access-Control-Expose-Headers": "*" }));
-          r.pipe(res);            // streams straight through, SSE included
+      let up;
+      try {
+        up = lib.request({ hostname: target.hostname, port: target.port || (target.protocol === "http:" ? 80 : 443), path: target.pathname + target.search, method: payload.method || "POST", headers });
+      } catch (e) { return send(res, 400, { ok: false, error: unsendable(e) }); }
+      up.on("response", (r) => {
+        if (r.statusCode >= 300 && r.statusCode < 400 && r.headers.location) {
+          up.destroy();
+          return send(res, 502, { ok: false, error: redirectError(target, r.headers.location) });
         }
-      );
-      up.on("error", (e) => send(res, 502, { ok: false, error: "Upstream failed: " + e.message }));
+        cors(res);
+        const h = Object.assign({}, r.headers);
+        delete h["content-encoding"]; delete h["content-length"]; delete h.location;
+        delete h["access-control-allow-origin"];
+        // Expose-Headers lets the page read upstream headers such as Mcp-Session-Id.
+        try { res.writeHead(r.statusCode || 502, Object.assign(h, { "Access-Control-Allow-Origin": "*", "Access-Control-Expose-Headers": "*" })); }
+        catch { up.destroy(); return send(res, 502, { ok: false, error: "The provider's answer had headers that could not be passed on." }); }
+        // Streams straight through, SSE included. If either side dies, pipeline ends the other at once.
+        pipeline(r, res, () => {});
+      });
+      // Once the answer has begun, a clean end would pass a cut-off reply off as a whole one.
+      up.on("error", (e) => { if (res.headersSent) res.destroy(); else send(res, 502, { ok: false, error: "Upstream failed: " + e.message }); });
       // Stop the upstream call when the page aborts (the Stop button).
       res.on("close", () => { if (!res.writableFinished) up.destroy(); });
       if (payload.body) up.write(typeof payload.body === "string" ? payload.body : JSON.stringify(payload.body));
@@ -1121,7 +1210,7 @@ export async function startBridge(opts = {}) {
       if (!authed(req)) return send(res, 401, { ok: false, error: "Bad or missing pairing token." });
       if (!ALLOW_CLI) return send(res, 403, { ok: false, error: opts.native ? "CLI agents are off. Turn them on from the menu bar: SWARM OS → Allow CLI Agents." : "CLI spawning is off. Restart the bridge with --allow-cli to enable it." });
       let p;
-      try { p = JSON.parse(await body(req)); } catch { return send(res, 400, { ok: false, error: "Body was not JSON." }); }
+      try { p = parseBody(await body(req)); } catch { return send(res, 400, { ok: false, error: "Body was not JSON." }); }
       const def = CLI_AGENTS[p.cli];
       if (!def) return send(res, 400, { ok: false, error: "Unknown CLI: " + p.cli });
       const bin = whichSync(def.bin);
@@ -1130,24 +1219,28 @@ export async function startBridge(opts = {}) {
       const prompt = String(p.prompt || "").slice(0, 200000);
       if (!prompt) return send(res, 400, { ok: false, error: "Empty prompt." });
 
-      let args = (Array.isArray(p.argv) && p.argv.length ? p.argv : def.argv).map((a) => fill(a, "prompt", prompt));
+      let args = (Array.isArray(p.argv) && p.argv.length ? p.argv : def.argv).map((a) => promptArg(String(a), prompt));
       if (p.model && def.modelFlag) args = args.concat(def.modelFlag.map((a) => fill(a, "model", p.model)));
       if (p.useSkills && def.skillsFlag && exists(SKILLS_DIR)) args = args.concat(def.skillsFlag.map((a) => fill(a, "skills", SKILLS_DIR)));
 
       const cwd = p.cwd && exists(p.cwd) ? p.cwd : (opts.cwd || process.cwd());
+      // Started before the answer begins, so a start that fails can still be a proper error.
+      const child = spawnGroup(bin, args, { cwd, env, stdio: ["ignore", "pipe", "pipe"] });
       cors(res);
       res.writeHead(200, { "Content-Type": "application/x-ndjson", "Cache-Control": "no-cache" });
-      const line = (o) => { try { res.write(JSON.stringify(o) + "\n"); } catch { /* client gone */ } };
-      line({ type: "start", cli: p.cli, bin, args: args.map((a) => (a === prompt ? "<prompt>" : a)), cwd });
+      const line = (o) => { if (!res.writableEnded && !res.destroyed) res.write(JSON.stringify(o) + "\n"); };
+      line({ type: "start", cli: p.cli, bin, args: args.map((a) => (a === prompt || a === "\n" + prompt ? "<prompt>" : a)), cwd });
 
-      const child = spawn(bin, args, { cwd, env, stdio: ["ignore", "pipe", "pipe"] });
-      const killTimer = setTimeout(() => { try { child.kill("SIGTERM"); } catch { /* gone */ } }, Math.min(1800, Number(p.timeoutSec) || 600) * 1000);
+      const end = (code) => { clearTimeout(killTimer); line({ type: "end", code }); res.end(); };
+      // Answer once the group is gone, even if a process that left it still holds the pipes.
+      const stop = () => stopGroup(child).then(() => { child.stdout.destroy(); child.stderr.destroy(); end(null); });
+      const killTimer = setTimeout(stop, Math.min(1800, Number(p.timeoutSec) || 600) * 1000);
       child.stdout.on("data", (d) => line({ type: "stdout", text: d.toString() }));
       child.stderr.on("data", (d) => line({ type: "stderr", text: d.toString() }));
       child.on("error", (e) => { line({ type: "error", error: e.message }); });
-      child.on("close", (code) => { clearTimeout(killTimer); line({ type: "end", code }); res.end(); });
+      child.on("close", end);
       // The client going away (Stop, or a closed window) ends the agent too.
-      res.on("close", () => { clearTimeout(killTimer); if (child.exitCode === null) { try { child.kill("SIGTERM"); } catch { /* gone */ } } });
+      clientGone(res).addEventListener("abort", stop);
       return;
     }
 
@@ -1156,7 +1249,7 @@ export async function startBridge(opts = {}) {
     if (url.pathname === "/v1/skills" && req.method === "POST") {
       if (!authed(req)) return send(res, 401, { ok: false, error: "Bad or missing pairing token." });
       let p;
-      try { p = JSON.parse(await body(req)); } catch { return send(res, 400, { ok: false, error: "Body was not JSON." }); }
+      try { p = parseBody(await body(req)); } catch { return send(res, 400, { ok: false, error: "Body was not JSON." }); }
       const written = [];
       const rejected = [];
       for (const s of p.skills || []) {
@@ -1197,7 +1290,7 @@ export async function startBridge(opts = {}) {
     }
     if (url.pathname === "/v1/beacon" && req.method === "POST") {
       if (!authed(req)) return send(res, 401, { ok: false, error: "Bad or missing pairing token." });
-      let p; try { p = JSON.parse(await body(req)); } catch { return send(res, 400, { ok: false, error: "Body was not JSON." }); }
+      let p; try { p = parseBody(await body(req)); } catch { return send(res, 400, { ok: false, error: "Body was not JSON." }); }
       return send(res, 200, beaconWrite(p.events));
     }
 
@@ -1205,7 +1298,7 @@ export async function startBridge(opts = {}) {
     if (url.pathname === "/v1/sandbox" && req.method === "POST") {
       if (!authed(req)) return send(res, 401, { ok: false, error: "Bad or missing pairing token." });
       if (!ALLOW_SANDBOX) return send(res, 403, { ok: false, error: opts.native ? "Sandboxes are off. Turn them on from the menu bar: SWARM OS → Allow Sandboxes." : "Sandboxes are off. Restart the bridge with --allow-sandbox to enable them." });
-      let p; try { p = JSON.parse(await body(req)); } catch { return send(res, 400, { ok: false, error: "Body was not JSON." }); }
+      let p; try { p = parseBody(await body(req)); } catch { return send(res, 400, { ok: false, error: "Body was not JSON." }); }
 
       if (p.op === "create") {
         const id = "sbx_" + crypto.randomBytes(6).toString("hex");
@@ -1228,25 +1321,17 @@ export async function startBridge(opts = {}) {
         sb.runs++;
         const sh = process.platform === "win32" ? "cmd" : "sh";
         const shArgs = process.platform === "win32" ? ["/c", cmd] : ["-lc", cmd];
-        const child = spawn(sh, shArgs, { cwd: sb.dir, env: Object.assign({}, env, { SWARM_SANDBOX: sb.id }) });
-        let out = "", err = "", killed = false, done = false;
-        const t = setTimeout(() => { killed = true; try { child.kill("SIGKILL"); } catch { /* gone */ } }, Math.min(600, Number(p.timeoutSec) || 120) * 1000);
-        child.stdout.on("data", (d) => { if (out.length < 400000) out += d.toString(); });
-        child.stderr.on("data", (d) => { if (err.length < 200000) err += d.toString(); });
-        child.on("close", (code) => {
-          clearTimeout(t);
-          if (done) return; done = true;
-          send(res, 200, { ok: !killed && code === 0, id: sb.id, exit: code, timedOut: killed, stdout: out.slice(-120000), stderr: err.slice(-40000) });
-        });
-        child.on("error", (e) => { clearTimeout(t); if (done) return; done = true; send(res, 500, { ok: false, error: e.message }); });
-        return;
+        const child = spawnGroup(sh, shArgs, { cwd: sb.dir, env: Object.assign({}, env, { SWARM_SANDBOX: sb.id }) });
+        const r = await finish(child, Math.min(600, Number(p.timeoutSec) || 120), clientGone(res), 400000, 200000);
+        if (r.error) return send(res, 500, { ok: false, error: r.error });
+        return send(res, 200, { ok: !r.timedOut && r.code === 0, id: sb.id, exit: r.code, timedOut: r.timedOut, stdout: r.out.slice(-120000), stderr: r.err.slice(-40000) });
       }
       if (p.op === "read") {
         const sb = SANDBOXES.get(p.id);
         if (!sb) return send(res, 404, { ok: false, error: "No such sandbox." });
         const target = path.resolve(sb.dir, String(p.path || ""));
         const rel = path.relative(sb.dir, target);
-        if (rel.startsWith("..") || path.isAbsolute(rel)) return send(res, 403, { ok: false, error: "Outside the sandbox." });
+        if (rel.startsWith("..") || path.isAbsolute(rel) || !reallyInside(sb.dir, target)) return send(res, 403, { ok: false, error: "Outside the sandbox." });
         return send(res, 200, { ok: true, path: rel, content: readText(target).slice(0, 200000) });
       }
       if (p.op === "write") {
@@ -1254,7 +1339,7 @@ export async function startBridge(opts = {}) {
         if (!sb) return send(res, 404, { ok: false, error: "No such sandbox." });
         const target = path.resolve(sb.dir, String(p.path || ""));
         const rel = path.relative(sb.dir, target);
-        if (!rel || rel.startsWith("..") || path.isAbsolute(rel)) return send(res, 403, { ok: false, error: "Outside the sandbox." });
+        if (!rel || rel.startsWith("..") || path.isAbsolute(rel) || !reallyInside(sb.dir, target)) return send(res, 403, { ok: false, error: "Outside the sandbox." });
         fs.mkdirSync(path.dirname(target), { recursive: true });
         fs.writeFileSync(target, String(p.content || ""), "utf8");
         return send(res, 200, { ok: true, path: rel, bytes: String(p.content || "").length });
@@ -1275,7 +1360,7 @@ export async function startBridge(opts = {}) {
     if (url.pathname === "/v1/terminal" && req.method === "POST") {
       if (!authed(req)) return send(res, 401, { ok: false, error: "Bad or missing pairing token." });
       if (!ALLOW_TERMINAL) return send(res, 403, { ok: false, error: opts.native ? "The terminal is off. Turn it on from the menu bar: SWARM OS → Allow Terminal." : "The terminal is off. Restart the bridge with --allow-terminal to enable it." });
-      let p; try { p = JSON.parse(await body(req) || "{}"); } catch { return send(res, 400, { ok: false, error: "Body was not JSON." }); }
+      let p; try { p = parseBody(await body(req) || "{}"); } catch { return send(res, 400, { ok: false, error: "Body was not JSON." }); }
       if (p.op === "start") {
         try { const t = await terminalStart(); return send(res, 200, { ok: true, url: t.url, token: t.token, root: t.root, python: t.python, platform: process.platform, started: t.started }); }
         catch (e) { return send(res, 500, { ok: false, error: String(e.message || e) }); }
@@ -1288,7 +1373,7 @@ export async function startBridge(opts = {}) {
     if (url.pathname === "/v1/browser" && req.method === "POST") {
       if (!authed(req)) return send(res, 401, { ok: false, error: "Bad or missing pairing token." });
       if (!ALLOW_BROWSER) return send(res, 403, { ok: false, error: opts.native ? "The agent browser is off. Turn it on from the menu bar: SWARM OS → Allow Agent Browser." : "The agent browser is off. Restart the bridge with --allow-browser to enable it." });
-      let p; try { p = JSON.parse(await body(req) || "{}"); } catch { return send(res, 400, { ok: false, error: "Body was not JSON." }); }
+      let p; try { p = parseBody(await body(req) || "{}"); } catch { return send(res, 400, { ok: false, error: "Body was not JSON." }); }
       try {
         if (p.op === "start") { await browserStart(p); return send(res, 200, { ok: true, ...browserStatus() }); }
         if (p.op === "stop") return send(res, 200, { ok: true, stopped: await browserStop() });
@@ -1312,16 +1397,17 @@ export async function startBridge(opts = {}) {
     /* MCP for coding CLIs (Claude Code, Codex, Gemini CLI, Cursor…). */
     if (url.pathname === "/mcp") {
       const bearer = String(req.headers.authorization || "").replace(/^Bearer\s+/i, "");
-      const tokOk = authed(req) || (bearer.length === tokenBuf.length && crypto.timingSafeEqual(Buffer.from(bearer), tokenBuf));
+      const tokOk = authed(req) || tokenOk(bearer);
       if (!tokOk) { res.writeHead(401, { "Content-Type": "application/json", "WWW-Authenticate": 'Bearer realm="swarm-os"' }); return res.end(JSON.stringify({ jsonrpc: "2.0", id: null, error: { code: -32001, message: "Bad or missing pairing token (Authorization: Bearer <token>)." } })); }
       if (req.method === "GET") { res.writeHead(405, { Allow: "POST", "Content-Type": "text/plain" }); return res.end("This MCP server answers POST requests with JSON; it has no event stream."); }
       if (req.method === "DELETE") { res.writeHead(405, { Allow: "POST" }); return res.end(); }
       if (req.method !== "POST") { res.writeHead(405, { Allow: "POST" }); return res.end(); }
       const origin = req.headers.origin;
       if (origin && !/^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(origin)) { res.writeHead(403, { "Content-Type": "text/plain" }); return res.end("Cross-origin MCP requests are refused."); }
+      const signal = clientGone(res);
       let msg; try { msg = JSON.parse(await body(req) || "null"); } catch { return send(res, 400, { jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } }); }
       if (Array.isArray(msg)) return send(res, 400, { jsonrpc: "2.0", id: null, error: { code: -32600, message: "Batches are not supported" } });
-      const out = await mcpHandle(msg);
+      const out = await mcpHandle(msg, signal);
       if (!out) { res.writeHead(202); return res.end(); }
       res.writeHead(200, { "Content-Type": "application/json" });
       return res.end(JSON.stringify(out));
@@ -1331,10 +1417,17 @@ export async function startBridge(opts = {}) {
     if (url.pathname === "/v1/progress") {
       if (!authed(req)) return send(res, 401, { ok: false, error: "Bad or missing pairing token." });
       if (req.method === "GET") return send(res, 200, { ok: true, notes: progressRead(Number(url.searchParams.get("limit")) || 30, url.searchParams.get("filter") || "") });
-      if (req.method === "POST") { let p; try { p = JSON.parse(await body(req) || "{}"); } catch { return send(res, 400, { ok: false, error: "Body was not JSON." }); } return send(res, 200, { ok: true, saved: progressAppend({ ...p, source: p.source || "app" }) }); }
+      if (req.method === "POST") { let p; try { p = parseBody(await body(req) || "{}"); } catch { return send(res, 400, { ok: false, error: "Body was not JSON." }); } return send(res, 200, { ok: true, saved: progressAppend({ ...p, source: p.source || "app" }) }); }
     }
 
     send(res, 404, { ok: false, error: "No such route." });
+  };
+  // One bad request must never take the bridge down with everyone's work.
+  const server = http.createServer((req, res) => {
+    route(req, res).catch((e) => {
+      if (res.headersSent) return res.destroy();
+      send(res, e.status || 500, { ok: false, error: e.status ? e.message : "The bridge could not handle this request: " + String(e.message || e).slice(0, 300) });
+    });
   });
 
   await new Promise((resolve, reject) => {
@@ -1371,8 +1464,12 @@ export async function startBridge(opts = {}) {
   return {
     port: boundPort, token: TOKEN, url: "http://127.0.0.1:" + boundPort, server,
     close: async () => {
+      closing = true;
       terminalStop();
+      const stopped = Promise.all([...RUNNING].map(stopGroup));   // each gives up within 3 s, so this cannot hang
       await browserStop().catch(() => {});
+      await stopped;
+      process.off("exit", killAll);
       await new Promise((resolve) => { server.closeAllConnections?.(); server.close(() => resolve()); });
     }
   };
@@ -1403,6 +1500,14 @@ if (isMain) {
     skillsDir: flag("--skills-dir", undefined),
     allowHosts: collect("--allow-host"),
     serveApp: flag("--serve-app", undefined)
+  }).then((b) => {
+    // Agents run in their own process groups, so Ctrl+C or a closed window reaches only this process: pass it on.
+    let asked = false;
+    for (const sig of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(sig, () => {
+      if (asked) process.exit(1);                    // asked twice: go now
+      asked = true;
+      b.close().finally(() => process.exit(0));
+    });
   }).catch((e) => {
     console.error("  SWARM OS Bridge could not start: " + (e.code === "EADDRINUSE" ? "port already in use. Pass --port <n>." : e.message));
     process.exit(1);

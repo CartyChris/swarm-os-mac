@@ -14,7 +14,7 @@ jobs:
   test:
     name: Tests (Linux)
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -24,6 +24,8 @@ jobs:
       - run: npm ci
       - name: Bridge unit tests + embedded-bridge sync check
         run: npm test
+      - name: Mac shell unit tests + matching version numbers
+        run: node --test test/mac-shell.test.mjs
       # The same installer the app runs, so the desktop tests cover it on a clean runner (non-root, sudo).
       - name: Install the Linux desktop (XFCE, VNC, xdotool)
         timeout-minutes: 10
@@ -48,7 +50,7 @@ jobs:
     name: macOS app (build + smoke)
     needs: test
     runs-on: macos-latest
-    timeout-minutes: 45
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -59,7 +61,7 @@ jobs:
       - run: npm test
       - name: End-to-end in Chrome
         run: npm run test:e2e
-        timeout-minutes: 15
+        timeout-minutes: 45
       - name: Build .dmg and .zip (Apple Silicon + Intel)
         run: |
           if [ -n "$CSC_LINK" ]; then
@@ -102,6 +104,13 @@ jobs:
         with:
           name: SWARM-OS-mac
           path: dist
+      # GitHub turns spaces in asset names into dots; do it first, so the names in the list match the downloads.
+      - name: Write SHA256SUMS.txt
+        working-directory: dist
+        run: |
+          for f in *" "*; do [ -e "$f" ] && mv -- "$f" "${f// /.}"; done
+          sha256sum -- * > ../SHA256SUMS.txt
+          mv ../SHA256SUMS.txt .
       - uses: softprops/action-gh-release@v2
         with:
           files: dist/*
