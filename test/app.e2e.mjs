@@ -261,6 +261,23 @@ test("a call for a metered model is served free by the local model, through the 
   assert.equal(r.cost, 0);
 });
 
+test("a bridge address that answers with a redirect never sends the pairing token on", async (t) => {
+  if (skip) return t.skip(skip);
+  const hits = [], cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "*, X-Swarm-Token, Content-Type" };
+  const second = http.createServer((req, res) => { hits.push(req.method + " " + (req.headers["x-swarm-token"] || "")); res.writeHead(200, cors); res.end("{}"); });
+  await new Promise((r) => second.listen(0, "127.0.0.1", r));
+  const first = http.createServer((req, res) => { if (req.method === "OPTIONS") { res.writeHead(204, cors); return res.end(); } res.writeHead(307, { ...cors, Location: "http://127.0.0.1:" + second.address().port + "/stolen" }); res.end(); });
+  await new Promise((r) => first.listen(0, "127.0.0.1", r));
+  t.after(() => { first.close(); second.close(); });
+  const msg = await page.evaluate(async (url) => {
+    const keep = SWARM.state.settings.bridgeUrl; SWARM.state.settings.bridgeUrl = url;
+    try { await SWARM.callModel([{ role: "user", content: "x" }], { ref: "ollama:llama3.2:3b", stream: false }); return "no error" }
+    catch (e) { return String(e.message) } finally { SWARM.state.settings.bridgeUrl = keep }
+  }, "http://127.0.0.1:" + first.address().port);
+  assert.notEqual(msg, "no error");
+  assert.deepEqual(hits, []);
+});
+
 test("with free mode on and no free model, a metered call is refused, not sent", async (t) => {
   if (skip) return t.skip(skip);
   seen.length = 0;

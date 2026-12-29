@@ -67,6 +67,7 @@ import path from "node:path";
 import os from "node:os";
 import crypto from "node:crypto";
 import { spawn, spawnSync } from "node:child_process";
+import { pipeline } from "node:stream";
 import { fileURLToPath } from "node:url";
 
 export const VERSION = "1.1.0";
@@ -226,6 +227,18 @@ export function parseDotEnv(text) {
   }
   return out;
 }
+
+/* A redirect would carry the request, its key included, to a host nobody
+   allow-listed. Name that host and nothing else from the address. */
+export function redirectError(target, location) {
+  let host = "an address that could not be read";
+  try { host = new URL(location, target).host || host; } catch { /* keep the wording */ }
+  return "upstream_redirect: " + target.hostname + " tried to send this request on to " + host + ". The bridge does not follow redirects.";
+}
+/* Node's reason names the header but never its value, which may be a key. */
+export const unsendable = (e) => /header/i.test(e.message)
+  ? "The request could not be sent: " + e.message + ". Check the key for a line break, a curly quote or another special character."
+  : "The request could not be sent: " + (e.code || "it is not valid HTTP") + ".";
 
 function makeWhich(env) {
   return function whichSync(bin) {
@@ -709,11 +722,15 @@ export async function startBridge(opts = {}) {
       req.on("error", reject);
     });
   }
+  // Every route takes an object: a bare null or number is as wrong as broken JSON.
+  const parseBody = (text) => { const j = JSON.parse(text); if (!j || typeof j !== "object") throw new Error("not an object"); return j; };
   const tokenBuf = Buffer.from(TOKEN);
-  const authed = (req) => {
-    const got = Buffer.from(String(req.headers["x-swarm-token"] || ""));
+  // Compare byte lengths: a non-ASCII token has more bytes than characters, and timingSafeEqual throws on a mismatch.
+  const tokenOk = (value) => {
+    const got = Buffer.from(String(value || ""));
     return got.length === tokenBuf.length && crypto.timingSafeEqual(got, tokenBuf);
   };
+  const authed = (req) => tokenOk(req.headers["x-swarm-token"]);
   let boundPort = PORT;
   /* A page on some other site can make the browser resolve its own hostname to
      127.0.0.1. Refusing any Host that is not this listener closes that door. */
@@ -969,7 +986,7 @@ export async function startBridge(opts = {}) {
   }
   async function mcpHandle(msg) {
     const ok = (result) => ({ jsonrpc: "2.0", id: msg.id, result });
-    const fail = (code, message) => ({ jsonrpc: "2.0", id: msg.id ?? null, error: { code, message } });
+    const fail = (code, message) => ({ jsonrpc: "2.0", id: msg?.id ?? null, error: { code, message } });
     if (!msg || msg.jsonrpc !== "2.0" || typeof msg.method !== "string") return fail(-32600, "Invalid request");
     if (msg.id === undefined) return null;          // a notification: nothing to answer
     switch (msg.method) {
@@ -1018,11 +1035,12 @@ export async function startBridge(opts = {}) {
   }
 
   /* ---------------------------------------------------------------- routes */
-  const server = http.createServer(async (req, res) => {
+  const route = async (req, res) => {
     if (!hostOk(req)) { res.writeHead(421, { "Content-Type": "text/plain" }); return res.end("Misdirected request."); }
     if (req.method === "OPTIONS") { cors(res); res.writeHead(204); return res.end(); }
 
-    const url = new URL(req.url, "http://127.0.0.1");
+    let url;
+    try { url = new URL(req.url, "http://127.0.0.1"); } catch { return send(res, 400, { ok: false, error: "Bad request path." }); }
 
     /* The app itself. Served from the same loopback origin so the page has a
        stable http:// home (IndexedDB persists, OpenRouter's OAuth redirect has
@@ -1058,7 +1076,7 @@ export async function startBridge(opts = {}) {
     if (url.pathname === "/v1/proxy" && req.method === "POST") {
       if (!authed(req)) return send(res, 401, { ok: false, error: "Bad or missing pairing token." });
       let payload;
-      try { payload = JSON.parse(await body(req)); } catch { return send(res, 400, { ok: false, error: "Body was not JSON." }); }
+      try { payload = parseBody(await body(req)); } catch { return send(res, 400, { ok: false, error: "Body was not JSON." }); }
       let target;
       try { target = new URL(payload.target); } catch { return send(res, 400, { ok: false, error: "Bad target URL." }); }
       if (target.protocol !== "https:" && target.protocol !== "http:") return send(res, 400, { ok: false, error: "Only http and https targets." });
@@ -1095,19 +1113,27 @@ export async function startBridge(opts = {}) {
       }
 
       const lib = target.protocol === "http:" ? http : https;
-      const up = lib.request(
-        { hostname: target.hostname, port: target.port || (target.protocol === "http:" ? 80 : 443), path: target.pathname + target.search, method: payload.method || "POST", headers },
-        (r) => {
-          cors(res);
-          const h = Object.assign({}, r.headers);
-          delete h["content-encoding"]; delete h["content-length"];
-          delete h["access-control-allow-origin"];
-          // Expose-Headers lets the page read upstream headers such as Mcp-Session-Id.
-          res.writeHead(r.statusCode || 502, Object.assign(h, { "Access-Control-Allow-Origin": "*", "Access-Control-Expose-Headers": "*" }));
-          r.pipe(res);            // streams straight through, SSE included
+      let up;
+      try {
+        up = lib.request({ hostname: target.hostname, port: target.port || (target.protocol === "http:" ? 80 : 443), path: target.pathname + target.search, method: payload.method || "POST", headers });
+      } catch (e) { return send(res, 400, { ok: false, error: unsendable(e) }); }
+      up.on("response", (r) => {
+        if (r.statusCode >= 300 && r.statusCode < 400 && r.headers.location) {
+          up.destroy();
+          return send(res, 502, { ok: false, error: redirectError(target, r.headers.location) });
         }
-      );
-      up.on("error", (e) => send(res, 502, { ok: false, error: "Upstream failed: " + e.message }));
+        cors(res);
+        const h = Object.assign({}, r.headers);
+        delete h["content-encoding"]; delete h["content-length"]; delete h.location;
+        delete h["access-control-allow-origin"];
+        // Expose-Headers lets the page read upstream headers such as Mcp-Session-Id.
+        try { res.writeHead(r.statusCode || 502, Object.assign(h, { "Access-Control-Allow-Origin": "*", "Access-Control-Expose-Headers": "*" })); }
+        catch { up.destroy(); return send(res, 502, { ok: false, error: "The provider's answer had headers that could not be passed on." }); }
+        // Streams straight through, SSE included. If either side dies, pipeline ends the other at once.
+        pipeline(r, res, () => {});
+      });
+      // Once the answer has begun, a clean end would pass a cut-off reply off as a whole one.
+      up.on("error", (e) => { if (res.headersSent) res.destroy(); else send(res, 502, { ok: false, error: "Upstream failed: " + e.message }); });
       // Stop the upstream call when the page aborts (the Stop button).
       res.on("close", () => { if (!res.writableFinished) up.destroy(); });
       if (payload.body) up.write(typeof payload.body === "string" ? payload.body : JSON.stringify(payload.body));
@@ -1121,7 +1147,7 @@ export async function startBridge(opts = {}) {
       if (!authed(req)) return send(res, 401, { ok: false, error: "Bad or missing pairing token." });
       if (!ALLOW_CLI) return send(res, 403, { ok: false, error: opts.native ? "CLI agents are off. Turn them on from the menu bar: SWARM OS → Allow CLI Agents." : "CLI spawning is off. Restart the bridge with --allow-cli to enable it." });
       let p;
-      try { p = JSON.parse(await body(req)); } catch { return send(res, 400, { ok: false, error: "Body was not JSON." }); }
+      try { p = parseBody(await body(req)); } catch { return send(res, 400, { ok: false, error: "Body was not JSON." }); }
       const def = CLI_AGENTS[p.cli];
       if (!def) return send(res, 400, { ok: false, error: "Unknown CLI: " + p.cli });
       const bin = whichSync(def.bin);
@@ -1156,7 +1182,7 @@ export async function startBridge(opts = {}) {
     if (url.pathname === "/v1/skills" && req.method === "POST") {
       if (!authed(req)) return send(res, 401, { ok: false, error: "Bad or missing pairing token." });
       let p;
-      try { p = JSON.parse(await body(req)); } catch { return send(res, 400, { ok: false, error: "Body was not JSON." }); }
+      try { p = parseBody(await body(req)); } catch { return send(res, 400, { ok: false, error: "Body was not JSON." }); }
       const written = [];
       const rejected = [];
       for (const s of p.skills || []) {
@@ -1197,7 +1223,7 @@ export async function startBridge(opts = {}) {
     }
     if (url.pathname === "/v1/beacon" && req.method === "POST") {
       if (!authed(req)) return send(res, 401, { ok: false, error: "Bad or missing pairing token." });
-      let p; try { p = JSON.parse(await body(req)); } catch { return send(res, 400, { ok: false, error: "Body was not JSON." }); }
+      let p; try { p = parseBody(await body(req)); } catch { return send(res, 400, { ok: false, error: "Body was not JSON." }); }
       return send(res, 200, beaconWrite(p.events));
     }
 
@@ -1205,7 +1231,7 @@ export async function startBridge(opts = {}) {
     if (url.pathname === "/v1/sandbox" && req.method === "POST") {
       if (!authed(req)) return send(res, 401, { ok: false, error: "Bad or missing pairing token." });
       if (!ALLOW_SANDBOX) return send(res, 403, { ok: false, error: opts.native ? "Sandboxes are off. Turn them on from the menu bar: SWARM OS → Allow Sandboxes." : "Sandboxes are off. Restart the bridge with --allow-sandbox to enable them." });
-      let p; try { p = JSON.parse(await body(req)); } catch { return send(res, 400, { ok: false, error: "Body was not JSON." }); }
+      let p; try { p = parseBody(await body(req)); } catch { return send(res, 400, { ok: false, error: "Body was not JSON." }); }
 
       if (p.op === "create") {
         const id = "sbx_" + crypto.randomBytes(6).toString("hex");
@@ -1275,7 +1301,7 @@ export async function startBridge(opts = {}) {
     if (url.pathname === "/v1/terminal" && req.method === "POST") {
       if (!authed(req)) return send(res, 401, { ok: false, error: "Bad or missing pairing token." });
       if (!ALLOW_TERMINAL) return send(res, 403, { ok: false, error: opts.native ? "The terminal is off. Turn it on from the menu bar: SWARM OS → Allow Terminal." : "The terminal is off. Restart the bridge with --allow-terminal to enable it." });
-      let p; try { p = JSON.parse(await body(req) || "{}"); } catch { return send(res, 400, { ok: false, error: "Body was not JSON." }); }
+      let p; try { p = parseBody(await body(req) || "{}"); } catch { return send(res, 400, { ok: false, error: "Body was not JSON." }); }
       if (p.op === "start") {
         try { const t = await terminalStart(); return send(res, 200, { ok: true, url: t.url, token: t.token, root: t.root, python: t.python, platform: process.platform, started: t.started }); }
         catch (e) { return send(res, 500, { ok: false, error: String(e.message || e) }); }
@@ -1288,7 +1314,7 @@ export async function startBridge(opts = {}) {
     if (url.pathname === "/v1/browser" && req.method === "POST") {
       if (!authed(req)) return send(res, 401, { ok: false, error: "Bad or missing pairing token." });
       if (!ALLOW_BROWSER) return send(res, 403, { ok: false, error: opts.native ? "The agent browser is off. Turn it on from the menu bar: SWARM OS → Allow Agent Browser." : "The agent browser is off. Restart the bridge with --allow-browser to enable it." });
-      let p; try { p = JSON.parse(await body(req) || "{}"); } catch { return send(res, 400, { ok: false, error: "Body was not JSON." }); }
+      let p; try { p = parseBody(await body(req) || "{}"); } catch { return send(res, 400, { ok: false, error: "Body was not JSON." }); }
       try {
         if (p.op === "start") { await browserStart(p); return send(res, 200, { ok: true, ...browserStatus() }); }
         if (p.op === "stop") return send(res, 200, { ok: true, stopped: await browserStop() });
@@ -1312,7 +1338,7 @@ export async function startBridge(opts = {}) {
     /* MCP for coding CLIs (Claude Code, Codex, Gemini CLI, Cursor…). */
     if (url.pathname === "/mcp") {
       const bearer = String(req.headers.authorization || "").replace(/^Bearer\s+/i, "");
-      const tokOk = authed(req) || (bearer.length === tokenBuf.length && crypto.timingSafeEqual(Buffer.from(bearer), tokenBuf));
+      const tokOk = authed(req) || tokenOk(bearer);
       if (!tokOk) { res.writeHead(401, { "Content-Type": "application/json", "WWW-Authenticate": 'Bearer realm="swarm-os"' }); return res.end(JSON.stringify({ jsonrpc: "2.0", id: null, error: { code: -32001, message: "Bad or missing pairing token (Authorization: Bearer <token>)." } })); }
       if (req.method === "GET") { res.writeHead(405, { Allow: "POST", "Content-Type": "text/plain" }); return res.end("This MCP server answers POST requests with JSON; it has no event stream."); }
       if (req.method === "DELETE") { res.writeHead(405, { Allow: "POST" }); return res.end(); }
@@ -1331,10 +1357,17 @@ export async function startBridge(opts = {}) {
     if (url.pathname === "/v1/progress") {
       if (!authed(req)) return send(res, 401, { ok: false, error: "Bad or missing pairing token." });
       if (req.method === "GET") return send(res, 200, { ok: true, notes: progressRead(Number(url.searchParams.get("limit")) || 30, url.searchParams.get("filter") || "") });
-      if (req.method === "POST") { let p; try { p = JSON.parse(await body(req) || "{}"); } catch { return send(res, 400, { ok: false, error: "Body was not JSON." }); } return send(res, 200, { ok: true, saved: progressAppend({ ...p, source: p.source || "app" }) }); }
+      if (req.method === "POST") { let p; try { p = parseBody(await body(req) || "{}"); } catch { return send(res, 400, { ok: false, error: "Body was not JSON." }); } return send(res, 200, { ok: true, saved: progressAppend({ ...p, source: p.source || "app" }) }); }
     }
 
     send(res, 404, { ok: false, error: "No such route." });
+  };
+  // One bad request must never take the bridge down with everyone's work.
+  const server = http.createServer((req, res) => {
+    route(req, res).catch((e) => {
+      if (res.headersSent) return res.destroy();
+      send(res, e.status || 500, { ok: false, error: e.status ? e.message : "The bridge could not handle this request: " + String(e.message || e).slice(0, 300) });
+    });
   });
 
   await new Promise((resolve, reject) => {

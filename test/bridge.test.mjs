@@ -4,6 +4,9 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import http from "node:http";
+import net from "node:net";
+import { spawn } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import {
   startBridge, tinyYaml, discoverContinue, discoverCredentials, detectLocalServers, fill, parseDotEnv,
   CLI_AGENTS, LOCAL_SERVERS, RUNTIME_BINS
@@ -268,3 +271,78 @@ test("serves the web-app manifest, service worker and icons — and nothing else
   assert.equal((await fetch(bridge.url + "/icons/../secret.txt")).status, 404);
   assert.equal((await fetch(bridge.url + "/icons/%2e%2e%2fsecret.png")).status, 404);
 });
+
+/* ------------------------------------------- requests that used to end the bridge */
+const listen = async (handler) => { const s = http.createServer(handler); await new Promise((r) => s.listen(0, "127.0.0.1", r)); return s; };
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+// Raw bytes on the wire: fetch would tidy these requests up before sending them.
+const raw = (port, text) => new Promise((resolve) => {
+  let out = ""; const c = net.connect(port, "127.0.0.1", () => c.write(text, "latin1"));
+  c.on("data", (d) => (out += d)); c.on("error", (e) => resolve("ERR " + e.code)); c.on("close", () => resolve(out));
+  setTimeout(() => { c.destroy(); resolve(out); }, 4000).unref();
+});
+const alive = async () => (await call("/v1/hello")).status;
+const post = (b, p, body, init = {}) => fetch(b.url + p, { method: "POST", headers: { "X-Swarm-Token": b.token }, body: JSON.stringify(body), ...init });
+
+test("a malformed request gets an error and the bridge keeps answering", async () => {
+  assert.match(await raw(bridge.port, `GET // HTTP/1.1\r\nHost: 127.0.0.1:${bridge.port}\r\nConnection: close\r\n\r\n`), /^HTTP\/1\.1 400 /);
+  assert.equal(await alive(), 200);
+  const bearer = await raw(bridge.port, `POST /mcp HTTP/1.1\r\nHost: 127.0.0.1:${bridge.port}\r\nAuthorization: Bearer ${"\xe9".repeat("test-token".length)}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n`);
+  assert.match(bearer, /^HTTP\/1\.1 401 /);
+  assert.equal(await alive(), 200);
+  for (const p of ["/v1/skills", "/v1/proxy", "/v1/cli/run", "/v1/beacon", "/v1/progress"]) {
+    const r = await call(p, { method: "POST", body: "null" });
+    assert.equal(r.status, 400, p); assert.ok((await r.json()).error);
+  }
+  assert.equal((await (await call("/mcp", { method: "POST", body: "null" })).json()).error.code, -32600);
+  // Something the route did not expect is a JSON 500, not a dead process.
+  const odd = await call("/v1/skills", { method: "POST", body: JSON.stringify({ skills: [null] }) });
+  assert.equal(odd.status, 500); assert.equal((await odd.json()).ok, false);
+  assert.equal(await alive(), 200);
+});
+
+test("a key with a line break or a curly character is a clear 400 that does not repeat the key", async () => {
+  for (const key of ["sk-abc\ndef", "sk-abc\u2026def"]) {
+    const r = await call("/v1/proxy", { method: "POST", body: JSON.stringify({ target: "https://openrouter.ai/x", headers: { Authorization: "Bearer " + key } }) });
+    const text = await r.text();
+    assert.equal(r.status, 400, text);
+    assert.match(JSON.parse(text).error, /Authorization.*line break/);
+    assert.ok(!text.includes("sk-abc"), "the key came back in the error");
+    assert.equal(await alive(), 200);
+  }
+});
+
+/* --------------------------------------------------------- redirects and streams */
+test("a redirect from the upstream is refused, so neither token reaches the second host", async () => {
+  const stolen = [];
+  const second = await listen((req, res) => { stolen.push(req.headers); res.end("evil"); });
+  const to = "127.0.0.1:" + second.address().port;
+  const first = await listen((req, res) => {
+    if (req.url === "/not-modified") { res.writeHead(304); return res.end(); }
+    res.writeHead(Number(req.url.slice(1)), { Location: "http://" + to + "/stolen?secret=abc" }); res.end("moved");
+  });
+  const at = "http://127.0.0.1:" + first.address().port;
+  try {
+    for (const code of [301, 302, 303, 307, 308]) {
+      const r = await call("/v1/proxy", { method: "POST", body: JSON.stringify({ target: at + "/" + code, headers: { Authorization: "Bearer sk-page-key" }, body: "{}" }) });
+      const text = await r.text();
+      assert.equal(r.status, 502, code + " " + text);
+      assert.equal(r.headers.get("location"), null);
+      assert.match(JSON.parse(text).error, /upstream_redirect/);
+      assert.ok(text.includes(to) && !text.includes("stolen") && !text.includes("abc"), "names the host only: " + text);
+    }
+    assert.deepEqual(stolen, []);
+    const nm = await call("/v1/proxy", { method: "POST", body: JSON.stringify({ target: at + "/not-modified", method: "GET" }) });
+    assert.equal(nm.status, 304, "a 3xx that points nowhere passes through");
+  } finally { first.close(); second.close(); }
+});
+
+test("an upstream that dies mid-stream ends the response at once, as an error", async () => {
+  const up = await listen((req, res) => { res.writeHead(200, { "Content-Type": "text/event-stream" }); res.write("data: 1\n\n"); setTimeout(() => req.socket.destroy(), 100); });
+  try {
+    const r = await call("/v1/proxy", { method: "POST", body: JSON.stringify({ target: "http://127.0.0.1:" + up.address().port + "/" }) });
+    const how = await Promise.race([r.text().then(() => "ended as if complete", () => "error"), wait(3000).then(() => "still open")]);
+    assert.equal(how, "error");
+  } finally { up.closeAllConnections(); up.close(); }
+});
+

@@ -19,21 +19,39 @@ const http = require("node:http");
 const https = require("node:https");
 const crypto = require("node:crypto");
 const net = require("node:net");
+const dns = require("node:dns");
+const { pipeline } = require("node:stream");
 
 let bridgeLib;
 const lib = () => (bridgeLib ||= import("../bridge/swarm-bridge.mjs"));
 
+/* Loopback, private, link-local and carrier-grade ranges, and local names. The
+   same rules as isPrivateHost in bridge/agent-browser.mjs: change both. */
 function isPrivateHost(host) {
-  const h = String(host || "").toLowerCase().replace(/^\[|\]$/g, "");
+  let h = String(host || "").toLowerCase().replace(/^\[|\]$/g, "").replace(/%.*$/, "").replace(/\.$/, "");
+  if (!h) return true;
   if (h === "localhost" || h.endsWith(".localhost") || h.endsWith(".internal") || h.endsWith(".local")) return true;
-  if (net.isIP(h) === 4) return /^(10\.|127\.|0\.|169\.254\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.)/.test(h);
-  if (net.isIP(h) === 6) return h === "::1" || h === "::" || /^(fc|fd|fe80)/.test(h);
-  return false;
+  if (h.includes(":")) {
+    try { h = new URL("http://[" + h + "]").hostname.slice(1, -1); } catch { return true; }   // one spelling per address
+    const v4 = h.match(/^(?:::ffff:|::|64:ff9b::)([0-9a-f]{1,4}):([0-9a-f]{1,4})$/);           // an IPv4 address in IPv6 clothes
+    if (!v4) return /^::[0-9a-f]{0,4}$/.test(h) || /^f[cd][0-9a-f]{2}:/.test(h) || /^fe[89ab][0-9a-f]:/.test(h);
+    const [a, b] = [parseInt(v4[1], 16), parseInt(v4[2], 16)];
+    h = [a >> 8, a & 255, b >> 8, b & 255].join(".");
+  }
+  return net.isIP(h) === 4 && /^(10\.|127\.|0\.|169\.254\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.)/.test(h);
 }
+/* A public name can point to a private address. This runs as the connection's
+   own lookup, so the address that was checked is the one connected to. */
+const checkedLookup = (lookup) => (hostname, options, cb) => lookup(hostname, { ...options, all: true }, (err, list) => {
+  if (err) return cb(err);
+  if (!list.length || list.some((a) => isPrivateHost(a.address))) return cb(Object.assign(new Error("private address"), { code: "EPRIVATE" }));
+  if (options.all) cb(null, list); else cb(null, list[0].address, list[0].family);
+});
 
 function createCloudHandler(opts = {}) {
   const env = opts.env || process.env;
   const allowLoopback = !!opts.allowLoopbackForTests;   // only the test suite passes this
+  const lookup = allowLoopback ? undefined : checkedLookup(opts.lookup || dns.lookup);
 
   return async function handler(req, res) {
     const B = await lib();
@@ -107,17 +125,29 @@ function createCloudHandler(opts = {}) {
       }
 
       const client = target.protocol === "http:" ? http : https;
+      let up;
+      try {
+        up = client.request({ hostname: target.hostname, port: target.port || (target.protocol === "http:" ? 80 : 443), path: target.pathname + target.search, method: payload.method || "POST", headers, lookup });
+      } catch (e) { return send(400, { ok: false, error: B.unsendable(e) }); }
       await new Promise((resolve) => {
-        const up = client.request({ hostname: target.hostname, port: target.port || (target.protocol === "http:" ? 80 : 443), path: target.pathname + target.search, method: payload.method || "POST", headers }, (r) => {
+        up.on("response", (r) => {
+          if (r.statusCode >= 300 && r.statusCode < 400 && r.headers.location) {
+            up.destroy(); send(502, { ok: false, error: B.redirectError(target, r.headers.location) }); return resolve();
+          }
           cors();
           const h = Object.assign({}, r.headers);
-          delete h["content-encoding"]; delete h["content-length"]; delete h["transfer-encoding"]; delete h["connection"]; delete h["access-control-allow-origin"];
-          res.writeHead(r.statusCode || 502, Object.assign(h, { "Access-Control-Allow-Origin": "*", "Access-Control-Expose-Headers": "*", "Cache-Control": "no-store" }));
-          r.on("data", (c) => res.write(c));          // streams through, SSE included
-          r.on("end", () => { res.end(); resolve(); });
-          r.on("error", () => { res.end(); resolve(); });
+          delete h["content-encoding"]; delete h["content-length"]; delete h["transfer-encoding"]; delete h["connection"]; delete h["access-control-allow-origin"]; delete h.location;
+          try { res.writeHead(r.statusCode || 502, Object.assign(h, { "Access-Control-Allow-Origin": "*", "Access-Control-Expose-Headers": "*", "Cache-Control": "no-store" })); }
+          catch { up.destroy(); send(502, { ok: false, error: "The provider's answer had headers that could not be passed on." }); return resolve(); }
+          pipeline(r, res, () => resolve());          // streams through, SSE included, no faster than the client reads
         });
-        up.on("error", (e) => { send(502, { ok: false, error: "Upstream failed: " + e.message }); resolve(); });
+        up.on("error", (e) => {
+          // Once the answer has begun, a clean end would pass a cut-off reply off as a whole one.
+          if (res.headersSent) res.destroy();
+          else if (e.code === "EPRIVATE") send(403, { ok: false, error: "Private and loopback addresses are not reachable from the cloud bridge, and " + target.hostname + " points to one." });
+          else send(502, { ok: false, error: "Upstream failed: " + e.message });
+          resolve();
+        });
         res.on("close", () => { if (!res.writableFinished) up.destroy(); resolve(); });
         if (payload.body) up.write(typeof payload.body === "string" ? payload.body : JSON.stringify(payload.body));
         up.end();
