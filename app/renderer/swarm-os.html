@@ -764,6 +764,8 @@ html[data-theme=paper] .rt-chart,html[data-theme=light] .rt-chart,html[data-them
 .runs-bar.done{background:color-mix(in srgb,var(--green) 42%,var(--panel2))}
 .runs-bar.running{background:color-mix(in srgb,var(--blue) 50%,var(--panel2))}
 .runs-bar.failed{background:color-mix(in srgb,var(--red) 46%,var(--panel2))}
+.approval{margin-top:9px;min-width:0}.approval p{margin:0;overflow-wrap:anywhere}
+.approval pre{margin:6px 0;padding:8px 10px;max-height:30vh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.5 var(--mono,monospace);border:1px solid var(--line);border-radius:var(--r2);background:var(--panel2);color:var(--text)}
 .runs-bar.interrupted,.runs-bar.stopped{background:color-mix(in srgb,var(--amber) 46%,var(--panel2))}
 .runs-bar:hover{filter:brightness(1.12)}
 .runs-bar:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
@@ -6112,6 +6114,7 @@ function resolveApproval(id, approved) {
   const i = state.approvalQueue.findIndex(a => a.id === id);
   if (i < 0) return;
   const [item] = state.approvalQueue.splice(i, 1);
+  APPROVAL_OPEN.delete(id);
   logEvent("approval", (approved ? "Approved: " : "Declined: ") + item.tool + " for " + item.agent, { level: approved ? "info" : "warn", tool: item.tool, ok: approved, detail: { args: item.args, requested: item.at } });
   item.resolve({ approved });
   render();
@@ -6619,16 +6622,32 @@ async function pullSkillsFromBridge() {
 function renderApprovalBar() {
   const q = state.approvalQueue;
   if (!q.length) return "";
-  return `<div class="banner warn" style="align-items:center">
+  return `<div class="banner warn approvals">
     <span>${I.pause}</span>
     <div style="flex:1;min-width:0">
-      <b>${q.length} tool call${q.length === 1 ? "" : "s"} waiting for you.</b>
-      <p class="subtle" style="margin-top:3px;overflow-wrap:anywhere">${esc(q[0].agent || "An agent")} wants to run <span class="mono">${esc(q[0].tool)}</span> — ${esc(JSON.stringify(q[0].args).slice(0, 120))}</p>
+      <div class="spread"><b>${q.length} tool call${q.length === 1 ? "" : "s"} waiting for you.</b>${q.length > 1 ? `<button class="btn small" data-action="approve-all" data-ids="${esc(q.map(a => a.id).join(","))}">Allow all ${q.length}</button>` : ""}</div>
+      ${q.map(approvalDetails).join("")}
     </div>
-    <button class="btn small primary" data-approve="${q[0].id}">Allow</button>
-    <button class="btn small danger" data-deny="${q[0].id}">Deny</button>
-    ${q.length > 1 ? `<button class="btn small" data-action="approve-all">Allow all ${q.length}</button>` : ""}
   </div>`;
+}
+/* You approve what you can read: the whole call, not its first characters. Names are bold, so text in a
+   value cannot pass for another argument, and characters that hide or reorder text are written out. */
+const APPROVAL_LINES = 12, APPROVAL_OPEN = new Set();
+function approvalShown(s) { return String(s).replace(/\r\n/g, "\n").replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u00ad\u061c\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]|[\u{e0000}-\u{e007f}]/gu, c => "\\u" + c.codePointAt(0).toString(16).padStart(4, "0")) }
+function approvalLines(v, path = "") {
+  if (v && typeof v === "object" && Object.keys(v).length) return Object.entries(v).flatMap(([k, x]) => approvalLines(x, path ? path + "." + k : k));
+  const t = approvalShown(typeof v === "string" ? v : JSON.stringify(v) ?? ""), name = path ? `<b>${esc(approvalShown(path))}:</b>` : "";
+  const lines = t.split("\n").map(x => esc(x));
+  return !name ? lines : lines.length > 1 ? [name, ...lines] : [name + " " + lines[0]];
+}
+function approvalDetails(q) {
+  const lines = approvalLines(q.args || {}), n = lines.length, long = n > APPROVAL_LINES, shut = long && !APPROVAL_OPEN.has(q.id);
+  // A run that keeps writing redraws the page: keep the place you were reading at.
+  const pre = `[data-approval="${safeCss(q.id)}"] pre`, top = $(pre)?.scrollTop;
+  if (top) queueMicrotask(() => { const el = $(pre); if (el) el.scrollTop = top });
+  return `<div class="approval" data-approval="${esc(q.id)}"><p><b>${esc(approvalShown(q.agent || "An agent"))}</b> wants to run <span class="mono">${esc(approvalShown(q.tool))}</span></p>
+    <pre tabindex="0" aria-label="What it will run">${(shut ? lines.slice(0, APPROVAL_LINES) : lines).join("\n")}</pre>
+    <div class="row" style="gap:6px"><button class="btn small primary" data-approve="${esc(q.id)}">${shut ? `Allow (${n} lines)` : "Allow"}</button><button class="btn small danger" data-deny="${esc(q.id)}">Deny</button>${long ? `<button class="btn small ghost" data-action="approval-more" data-id="${esc(q.id)}" aria-expanded="${!shut}">${shut ? `Show all ${n} lines` : "Show fewer lines"}</button>` : ""}</div></div>`;
 }
 
 /* ============================================================================
@@ -9268,7 +9287,7 @@ function renderKanban(sw) {
   return `<div class="kanban board-kanban">${KANBAN_LANES.map((l) => { const n = lanes[l.id].length, t = totals[l.id] || 0; return `<section class="board-col" data-lane="${l.id}" aria-label="${esc(l.label)}" ondragover="event.preventDefault();this.classList.add('over')" ondragleave="this.classList.remove('over')" ondrop="this.classList.remove('over');SWARM.kanbanDrop(event,'${l.id}')">
       <div class="board-h"><span>${esc(l.label)}</span><span class="pill">${l.id === "waiting" ? waiting.length : n === t ? t : n + " of " + t}</span></div>
       <p class="subtle board-lanehint">${esc(l.hint)}</p>
-      ${l.id === "waiting" ? waiting.map((q) => `<div class="kb-card st-wait"><b class="board-ic">${I.pause} ${esc(q.tool)}</b><p class="subtle">${esc(q.agent)}</p><div class="row" style="gap:4px"><button class="btn tiny primary" data-approve="${esc(q.id)}">Approve</button><button class="btn tiny" data-deny="${esc(q.id)}">Deny</button></div></div>`).join("") || `<div class="kb-empty">${empty.waiting}</div>`
+      ${l.id === "waiting" ? waiting.map((q) => `<div class="kb-card st-wait">${approvalDetails(q)}</div>`).join("") || `<div class="kb-empty">${empty.waiting}</div>`
         : lanes[l.id].map((a) => boardCard(a)).join("") || `<div class="kb-empty">${t ? "Hidden by your filters." : empty[l.id]}</div>`}
     </section>` }).join("")}</div>`;
 }
@@ -15249,7 +15268,9 @@ async function doAction(action, el) {
     }
     case "push-skills": return pushSkillsToBridge();
     case "pull-skills": return pullSkillsFromBridge();
-    case "approve-all": { state.approvalQueue.slice().forEach(a => resolveApproval(a.id, true)); return }
+    // Only the calls that were on screen: one that arrived since has not been read.
+    case "approve-all": { (el?.dataset?.ids || "").split(",").forEach(id => resolveApproval(id, true)); return }
+    case "approval-more": { const id = el.dataset.id; APPROVAL_OPEN.has(id) ? APPROVAL_OPEN.delete(id) : APPROVAL_OPEN.add(id); return render() }
     case "export-trace": return download("swarm-trace.json", JSON.stringify({ spans: RUN.spans, metrics: RUN.metrics }, null, 2));
     case "clear-trace": { RUN.spans = []; RUN.spanStack = []; return render() }
     case "test-provider": return testProvider(el?.dataset?.provider || state.settings.defaultProvider);
@@ -17223,7 +17244,7 @@ function boardDrawer(sw, run, src) {
     const n = (src === "workflow" ? pipelineScene(run) : boardScene(sw)).nodes.find((x) => x.id === id); if (!n) return "";
     const st = n.kind === "stage" && run?.stages.find((x) => "st_" + x.id === id), text = n.artifact ? n.artifact.content : n.kind === "orchestrator" ? sw?.finalText : st ? (st.outputs || []).map((o) => o.text || o.output || o.content || "").filter(Boolean).join("\n\n") : "";
     return wrap(n.label, `${head(boardNodeIcon(n), n.label, n.status)}<p class="subtle">${esc(n.sub || n.kind)}</p>${n.kind === "orchestrator" ? `<section><h4>Goal</h4><div>${esc(sw?.objective || "")}</div></section>` : ""}
-      ${n.kind === "approval" ? `<div class="row"><button class="btn primary" data-approve="${esc(n.id)}">Approve</button><button class="btn" data-deny="${esc(n.id)}">Deny</button></div>` : `<section><h4>Output</h4><pre class="board-out nb-out">${esc(String(text || "Nothing written yet.").slice(0, 8000))}</pre></section>`}
+      ${n.kind === "approval" ? state.approvalQueue.filter((q) => q.id === n.id).map(approvalDetails).join("") : `<section><h4>Output</h4><pre class="board-out nb-out">${esc(String(text || "Nothing written yet.").slice(0, 8000))}</pre></section>`}
       ${n.artifact ? `<div class="row"><button class="btn small" data-goto="artifact:${esc(n.id)}">${I.externalLink} Open artifact</button></div>` : ""}`);
   }
   const label = ROLES[a.role]?.label || a.role, chain = boardChain(sw, a), finds = (sw.blackboard || []).filter((b) => (b.agent === a.role || b.agent === label) && (!b.model || b.model === a.model || b.model === a.ref)), kv = (k, v) => `<div><b title="${esc(v)}">${esc(v)}</b><span>${k}</span></div>`;
@@ -17722,7 +17743,7 @@ function deskArgs(a) { const t = a || {}; return [t.url, t.index != null ? "#" +
 function deskLogHtml() {
   const p = deskAP(), ask = state.approvalQueue.filter((a) => /^Autopilot/.test(a.agent || ""));
   return p.steps.map((s) => `<div class="desk-step"><span class="n">${s.n}</span><div><b>${esc(s.action)}</b> <span class="subtle">${esc(deskArgs(s.args))}</span>${s.state === "doing" ? ` <span class="pill info">working</span>` : ""}${s.reason ? `<p>${esc(s.reason)}</p>` : ""}${s.err ? `<p class="e">${esc(s.err)}</p>` : ""}</div>${s.thumb ? `<img src="${esc(s.thumb)}" alt="Screen after step ${s.n}">` : ""}</div>`).join("")
-    + ask.map((a) => `<div class="banner warn">${I.shieldAlert}<div>It wants to run <b>${esc(a.args?.action || a.tool)}</b> ${esc(deskArgs(a.args))}. <button class="btn tiny primary" data-approve="${esc(a.id)}">Approve</button> <button class="btn tiny" data-deny="${esc(a.id)}">Decline</button></div></div>`).join("")
+    + ask.map((a) => `<div class="banner warn">${I.shieldAlert}<div style="flex:1;min-width:0">${approvalDetails(a)}</div></div>`).join("")
     + (p.err ? `<div class="banner bad">${I.circleAlert}<div>${esc(p.err)}</div></div>` : "") + (p.answer ? `<div class="desk-answer">${esc(p.answer)}</div>` : "");
 }
 function deskCtlHtml() {
@@ -18592,6 +18613,7 @@ window.SWARM = {
   renderSimple, renderJev, I, ICONS
 };
 Object.assign(window.SWARM, {
+  automationTick, dispatchTool,
   ctxFit, ctxClip, ctxShrink, ctxToolText, ctxRecall, ctxWindow, ctxPrepare, ctxTrail, ctxWrapUp, ctxLearn, CTX_STORE, CTX_LEARNED, handoffBrief, handoffJoin, agentSpec, runAgentTool, stopRun, unblockTool, unblockOn, unblockName, orchestratorTools, agentToolset,
   enginePlan, engineStep, engineRunGraph, engineLimits, engineLimitHit, engineCandidates, engineRanking, engineNextRound, engineBestOf, engineRefine,
 
