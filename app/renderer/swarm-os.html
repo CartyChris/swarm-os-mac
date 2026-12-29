@@ -282,7 +282,7 @@ input[type=checkbox]{width:auto;accent-color:var(--accent);cursor:pointer}
 /* ---------- metrics ---------- */
 .metrics{display:grid;gap:9px;grid-template-columns:repeat(auto-fit,minmax(112px,1fr))}
 .metric{border:1px solid var(--line);border-radius:var(--r2);padding:12px;background:var(--panel);text-align:left;backdrop-filter:blur(var(--blur))}
-.metric b{display:block;font-size:20px;letter-spacing:-.035em;font-variant-numeric:tabular-nums;line-height:1.1}
+.metric b{display:block;overflow-wrap:anywhere;font-size:20px;letter-spacing:-.035em;font-variant-numeric:tabular-nums;line-height:1.1}
 .metric span{font-size:10px;color:var(--muted);text-transform:uppercase;letter-spacing:.1em}
 .progress{height:6px;border-radius:99px;background:var(--panel3);overflow:hidden;border:1px solid var(--line)}
 .progress>i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--accent),var(--blue));transition:width .4s ease;border-radius:99px}
@@ -290,6 +290,8 @@ input[type=checkbox]{width:auto;accent-color:var(--accent);cursor:pointer}
 /* ---------- chat ---------- */
 .chat-layout{display:grid;grid-template-columns:minmax(0,1fr) 336px;gap:var(--gap);align-items:start}
 @media(max-width:1180px){.chat-layout{grid-template-columns:minmax(0,1fr)}}
+/* One column: the chat keeps the window and the side cards follow below it, instead of sharing one height. */
+@media(min-width:941px) and (max-width:1180px){.view-fit>.chat-layout{flex:none;height:auto}.view-fit .chat-layout>.chat-shell{height:max(440px,calc(100dvh - var(--top-h) - 190px))}}
 .chat-shell{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);display:flex;flex-direction:column;
   min-height:60dvh;overflow:hidden;box-shadow:var(--shadow);backdrop-filter:blur(var(--blur))}
 .messages{flex:1;overflow:auto;padding:var(--pad);display:grid;grid-template-columns:minmax(0,1fr);gap:14px;align-content:start;max-height:64dvh;scroll-behavior:smooth}
@@ -518,6 +520,9 @@ body[data-layout=simple] .msg{max-width:100%}
 /* ---- Live artifact dock. Lives outside #app so re-renders never reload it. */
 :root{--dock-w:min(46vw,880px);--dock-fit:max(320px,min(var(--dock-w),calc(100vw - 380px)))}
 body.dock-open #app,body.dock-open #mobileNav{margin-right:var(--dock-fit)}
+/* An open dock takes about half the window, so the rules for narrow windows apply on wide ones too. */
+@media(max-width:2200px){body.dock-open .ticker{display:none}body.dock-open .chat-layout{grid-template-columns:minmax(0,1fr)}
+  body.dock-open .view-fit .chat-layout{flex:none;height:auto}body.dock-open .view-fit .chat-layout>.chat-shell{height:max(440px,calc(100dvh - var(--top-h) - 220px))}}
 body.dock-resizing,body.dock-resizing *{cursor:col-resize!important;user-select:none}
 body.dock-resizing .dock-frame{pointer-events:none}
 .dock{position:fixed;top:0;right:0;bottom:0;width:var(--dock-fit);z-index:60;display:flex;flex-direction:column;background:var(--panel2);border-left:1px solid var(--line2);box-shadow:-18px 0 60px rgba(0,0,0,.35);backdrop-filter:blur(var(--blur))}
@@ -1077,7 +1082,7 @@ html[data-glass] .btn.primary{box-shadow:0 4px 14px color-mix(in srgb,var(--acce
 .badge{color:var(--bg)}
 .shell-toast-text{flex:1}
 select:not([multiple]):not([size]){background-size:6px 6px,6px 6px!important;background-position:calc(100% - 18px) 50%,calc(100% - 12px) 50%!important}
-.subtabs{scroll-behavior:auto;overscroll-behavior-x:contain}
+.subtabs{scroll-behavior:auto;overscroll-behavior-x:contain;mask-image:linear-gradient(90deg,#000 calc(100% - 18px),transparent);-webkit-mask-image:linear-gradient(90deg,#000 calc(100% - 18px),transparent)}
 @media (max-width:940px){
   .top-right{flex:none}
   .subtabs{mask-image:linear-gradient(90deg,transparent 0,#000 10px,#000 calc(100% - 18px),transparent);-webkit-mask-image:linear-gradient(90deg,transparent 0,#000 10px,#000 calc(100% - 18px),transparent)}
@@ -12308,7 +12313,7 @@ async function runOrchestrator(userText, attachments = [], { resume } = {}) {
 
   await unblockFinish(swarm, "the run ended");
 
-  if (stoppedReason === "budget") finalText = (assistant.content || "") + "\n\n---\n\n**Budget ceiling reached** at " + fmtMoney(RUN.metrics.cost) + ". Raise the ceiling in Settings, or turn off *Stop on budget*, then continue.";
+  if (stoppedReason === "budget") finalText = (assistant.content ? assistant.content + "\n\n---\n\n" : "") + "**A spending limit stopped this run.** " + routeBudgetText(routeBudgetNow()) + " Limits are in Swarm, Router.";
   if (stoppedReason === "hops") finalText = (assistant.content || "") + "\n\n---\n\n**Hop limit reached** (" + s.maxHops + " orchestration rounds). The swarm did work but never produced a final answer — raise *Max hops* in Settings or narrow the request.";
   if (stoppedReason === "stopped") finalText = (assistant.content ? assistant.content + "\n\n---\n\n**Stopped.** The answer above is not finished." : "**Stopped** before there was an answer.") + (swarm.agents.length ? " What the agents did so far is on the Swarm map." : "");
 
@@ -12331,13 +12336,14 @@ async function runOrchestrator(userText, attachments = [], { resume } = {}) {
   liveFinish("msg:" + assistant.id);
 
   /* ---- The guarantee: this run gets a Definition of Done, no matter what. */
-  if (s.requireDoD) {
+  // Past a spending limit there is nothing finished to check, and checking would spend more.
+  if (s.requireDoD && (swarm.dod || stoppedReason !== "budget")) {
     if (!swarm.dod) {
       swarm.dod = await deriveDoD(swarm.objective, assistant.content);
       await logEvent("dod", "Definition of Done derived by harness", { level: "warn", reason: "orchestrator did not declare one" });
     }
     const alreadyVerified = swarm.dodReport && !["none", "failed"].includes(swarm.dodReport.verifier);
-    if (s.autoVerifyDoD && !alreadyVerified && stoppedReason !== "stopped") {
+    if (s.autoVerifyDoD && !alreadyVerified && stoppedReason !== "stopped" && stoppedReason !== "budget") {
       swarm.dodReport = await verifyDoD(swarm.dod, assistant.content);
     }
     assistant.dod = swarm.dod;
@@ -15508,7 +15514,7 @@ function renderOrchestrator() {
         <div class="mini-card">
           <h4>Recent artifacts</h4>
           <div class="grid" style="gap:6px">
-            ${state.artifacts.slice(0, 5).map(a => `<div class="rowitem" style="padding:7px 9px"><span class="ico">${I.file}</span><div class="info"><b class="nowrap">${esc(a.name)}</b><p>${esc(a.language)} · ${bytes(a.content.length)}</p></div><button class="btn tiny" data-open-artifact="${esc(a.id)}">open</button></div>`).join("") || `<p class="subtle">Code blocks become real files automatically.</p>`}
+            ${state.artifacts.slice(0, 5).map(a => `<div class="rowitem" style="padding:7px 9px"><span class="ico">${I.file}</span><div class="info"><b class="nowrap">${esc(a.name)}</b><p>${a.version > 1 ? "v" + esc(a.version) + " · " : ""}${esc(a.language)} · ${bytes(a.content.length)}</p></div><button class="btn tiny" data-open-artifact="${esc(a.id)}">open</button></div>`).join("") || `<p class="subtle">Code blocks become real files automatically.</p>`}
           </div>
         </div>
 
@@ -16425,7 +16431,7 @@ function drawLangChart() {
 function drawSwarmChart() {
   const c = $("#swarmChart"); if (!c) return;
   const sw = currentSwarm(); const { ctx, w, h } = fitCanvas(c);
-  if (!sw || !sw.agents.length) { ctx.fillStyle = cssVar("--muted"); ctx.font = "12px system-ui"; ctx.fillText("No agents dispatched.", 14, h / 2); return }
+  if (!sw || !sw.agents.length) { ctx.fillStyle = cssVar("--muted"); ctx.font = "12px system-ui"; ctx.textAlign = "center"; ctx.fillText("This run used no agents.", w / 2, h / 2); ctx.textAlign = "left"; return }
   const cx = w / 2, cy = h / 2;
   const roles = Array.from(new Set(sw.agents.map(a => a.role)));
   const pts = [];
@@ -16481,7 +16487,7 @@ function openCmdk(search = false, text = "") {
   ui.commands = shellCommands();
   shellPaletteFrame();
   $("#cmdk").classList.add("show");
-  i.value = text; i.focus();
+  i.value = text; i.focus(); i.select();   // typing starts a new search
   searchSync();
   renderCmdk(text);
 }
@@ -16811,7 +16817,7 @@ function searchToText(root, words) {
   const el = hit ? hit.startContainer.parentElement.closest("pre,.rowitem,.agent-card,.panel,.nb-node") || root : root;
   if (!el.hasAttribute("tabindex")) el.tabIndex = -1;
   el.focus({ preventScroll: true });
-  if (!hit) return el.scrollIntoView({ block: root.id === "stage" ? "start" : "center", behavior: "instant" });
+  if (!hit) return root.id === "stage" ? window.scrollTo({ top: 0, behavior: "instant" }) : el.scrollIntoView({ block: "center", behavior: "instant" });   // the stage starts under the sticky bar
   const sel = getSelection(); sel.removeAllRanges(); sel.addRange(hit);
   for (let x = hit.startContainer.parentElement; x; x = x.parentElement) if (x.scrollHeight > x.clientHeight + 4 && (x === document.scrollingElement || /auto|scroll/.test(getComputedStyle(x).overflowY))) {
     const a = hit.getBoundingClientRect(), top = x === document.scrollingElement ? 0 : x.getBoundingClientRect().top;
@@ -16839,7 +16845,7 @@ function newSession(opts = {}) {
   const s = { id: uid("sess"), title: opts.temporary ? "Temporary chat" : "New session", created: ts(), updated: ts(), messages: [], temporary: !!opts.temporary };
   state.sessions.unshift(s); state.currentSessionId = s.id; state.currentSwarmId = null;
   state.draft = ""; state.livePreview = "";
-  if (window.innerWidth < 900) state.chatsOpen = false;
+  state.chatsOpen = false;
   saveSession(s); go("orchestrator"); toast(opts.temporary ? "Temporary chat — nothing here is saved." : "New session.");
 }
 async function send() {
@@ -16903,7 +16909,7 @@ function bind() {
     }
     if (d.copyCode != null) { const pre = document.querySelector(`[data-code="${d.copyCode}"]`); return copyText(pre?.textContent || "") }
     if (d.openArtifact) { state.selectedArtifact = d.openArtifact; state.artifactPreview = false; return go("artifacts") }
-    if (d.openSession) { if (window.innerWidth < 900) state.chatsOpen = false; state.currentSessionId = d.openSession; const sw = state.swarms.find(x => x.sessionId === d.openSession); state.currentSwarmId = sw?.id || null; return go("orchestrator") }
+    if (d.openSession) { state.chatsOpen = false; state.currentSessionId = d.openSession; const sw = state.swarms.find(x => x.sessionId === d.openSession); state.currentSwarmId = sw?.id || null; return go("orchestrator") }
     if (d.openSwarm) { state.currentSwarmId = d.openSwarm; return go("swarm") }
     if (d.replaySwarm) {
       const sw = state.swarms.find(x => x.id === d.replaySwarm);
