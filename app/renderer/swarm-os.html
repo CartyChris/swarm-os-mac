@@ -94,7 +94,7 @@ a{color:var(--blue)}
 html[data-side=collapsed]{--side-w:62px}
 .shell{min-height:100dvh;display:grid;grid-template-columns:var(--side-w) minmax(0,1fr);transition:grid-template-columns .18s ease}
 .main{min-width:0;display:flex;flex-direction:column}
-.stage{padding:var(--pad);max-width:var(--maxw);margin:0 auto;width:100%;display:grid;gap:var(--gap);align-content:start;min-width:0}
+.stage{padding:var(--pad);max-width:var(--maxw);margin:0 auto;width:100%;display:grid;grid-template-columns:minmax(0,1fr);gap:var(--gap);align-content:start;min-width:0}
 .side{position:sticky;top:0;height:100dvh;display:flex;flex-direction:column;gap:8px;padding:10px 9px;border-right:1px solid var(--line);
   background:color-mix(in srgb,var(--bg) 86%,transparent);backdrop-filter:blur(var(--blur));overflow:hidden auto;z-index:40;scrollbar-width:none}
 .logo{width:44px;height:44px;border-radius:14px;background:linear-gradient(135deg,var(--accent),var(--blue));
@@ -162,7 +162,7 @@ html[data-side=collapsed] .badge{position:absolute;top:2px;right:3px;margin:0;mi
 .grid.view-fit{height:calc(100dvh - var(--top-h) - var(--pad) * 2);display:flex;flex-direction:column}
 .view-fit>.chat-layout,.view-fit>.chat-shell{flex:1;min-height:0}
 .view-fit .chat-layout{height:100%}
-.view-fit .chat-shell{height:100%;min-height:0}
+.view-fit .chat-shell{height:100%;min-height:0;min-width:0}
 .view-fit .messages{max-height:none;min-height:0}
 .view-fit .side-panel{position:static;max-height:100%;overflow:auto;padding-right:2px}
 .flash{animation:flash 1.6s ease 2}
@@ -290,8 +290,8 @@ input[type=checkbox]{width:auto;accent-color:var(--accent);cursor:pointer}
 @media(max-width:1180px){.chat-layout{grid-template-columns:minmax(0,1fr)}}
 .chat-shell{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);display:flex;flex-direction:column;
   min-height:60dvh;overflow:hidden;box-shadow:var(--shadow);backdrop-filter:blur(var(--blur))}
-.messages{flex:1;overflow:auto;padding:var(--pad);display:grid;gap:14px;align-content:start;max-height:64dvh;scroll-behavior:smooth}
-.msg{display:grid;gap:5px;max-width:min(94%,980px)}
+.messages{flex:1;overflow:auto;padding:var(--pad);display:grid;grid-template-columns:minmax(0,1fr);gap:14px;align-content:start;max-height:64dvh;scroll-behavior:smooth}
+.msg{display:grid;grid-template-columns:minmax(0,1fr);gap:5px;min-width:0;max-width:min(94%,980px)}
 .msg.user{justify-self:end;text-align:right}
 .msg-meta{display:flex;gap:9px;font-size:10.5px;color:var(--muted);text-transform:uppercase;letter-spacing:.07em;align-items:center;flex-wrap:wrap}
 .msg.user .msg-meta{justify-content:flex-end}
@@ -303,8 +303,8 @@ input[type=checkbox]{width:auto;accent-color:var(--accent);cursor:pointer}
 .bubble>*:first-child{margin-top:0}
 .bubble ul{margin:6px 0;padding-left:20px}
 .bubble li{margin:2px 0}
-.bubble table{border-collapse:collapse;width:100%;margin:8px 0;font-size:12.5px}
-.bubble th,.bubble td{border:1px solid var(--line);padding:6px 9px;text-align:left}
+.bubble table{display:block;border-collapse:collapse;width:max-content;max-width:100%;overflow-x:auto;margin:8px 0;font-size:12.5px}
+.bubble th,.bubble td{border:1px solid var(--line);padding:6px 9px;text-align:left;overflow-wrap:normal;min-width:7ch;max-width:46ch}
 .bubble th{background:var(--panel3);font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted)}
 .codebox{border:1px solid var(--line);border-radius:var(--r3);overflow:hidden;margin:10px 0;background:var(--panel2)}
 .codebox .msg-meta{padding:6px 10px;border-bottom:1px solid var(--line);justify-content:space-between;margin:0}
@@ -447,12 +447,16 @@ canvas.spark{width:100%;height:140px;display:block;border:1px solid var(--line);
    One column, one box. The advanced console is one keystroke away, so nothing
    here needs to compete for room with it. */
 body[data-layout=simple] .mobile-nav{display:none!important}
-.simple{min-height:100dvh;display:grid;grid-template-rows:auto minmax(0,1fr) auto;max-width:900px;margin:0 auto;width:100%;min-width:0;overflow-x:hidden}
-.simple-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 18px;
+.simple{--simple-w:clamp(900px,60vw,1120px);--simple-pad:18px;--simple-gutter:max(var(--simple-pad),calc((100% - var(--simple-w)) / 2 + var(--simple-pad)));
+  container:simple / inline-size;min-height:100dvh;display:flex;flex-direction:column;width:100%;min-width:0;overflow-x:hidden}
+.simple>*{flex:none}
+/* The bars and the scroll area span the whole window; --simple-gutter centres what is inside them. */
+.simple-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px var(--simple-gutter);min-width:0;
   border-bottom:1px solid var(--line);background:color-mix(in srgb,var(--bg) 84%,transparent);
   backdrop-filter:blur(var(--blur));position:sticky;top:0;z-index:20}
-.simple-model{max-width:230px;font-size:12px;padding:6px 9px}
-.simple-main{overflow-y:auto;overflow-x:hidden;padding:26px 18px 10px;display:grid;gap:18px;align-content:start;min-width:0}
+.simple-model{min-width:0;max-width:230px;font-size:12px;padding:6px 9px}
+.simple>.simple-main{flex:1;min-height:0}
+.simple-main{overflow-y:auto;overflow-x:hidden;padding:26px var(--simple-gutter) 10px;display:grid;grid-template-columns:minmax(0,1fr);gap:18px;align-content:start;min-width:0}
 .simple-main>*{min-width:0;max-width:100%}
 .simple-hero{text-align:center;padding:8vh 0 4vh;display:grid;gap:14px;justify-items:center;min-width:0;max-width:100%}
 .simple-hero h1{font-size:clamp(23px,4.4vw,34px);margin:0;letter-spacing:-.04em;line-height:1.15}
@@ -464,7 +468,8 @@ body[data-layout=simple] .mobile-nav{display:none!important}
 .simple-card{min-width:0}
 .simple-card b{font-size:13px;overflow-wrap:anywhere}
 .simple-card span{font-size:11.5px;color:var(--muted);line-height:1.45;overflow-wrap:anywhere}
-.simple-composer{padding:10px 18px 18px;background:linear-gradient(180deg,transparent,var(--bg) 26%);position:sticky;bottom:0}
+.simple-wrap{padding:0 var(--simple-gutter);min-width:0}
+.simple-composer{min-width:0;padding:10px var(--simple-gutter) 18px;background:linear-gradient(180deg,transparent,var(--bg) 26%);position:sticky;bottom:0}
 .simple-input{display:flex;align-items:flex-end;gap:9px;border:1px solid var(--line2);border-radius:26px;
   padding:9px 9px 9px 18px;background:var(--panel2);box-shadow:var(--shadow);transition:border-color .15s}
 .simple-input:focus-within{border-color:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 16%,transparent),var(--shadow)}
@@ -480,8 +485,9 @@ body[data-layout=simple] .mobile-nav{display:none!important}
 .icon-btn.send:hover{transform:scale(1.06)}
 .icon-btn.stop{background:color-mix(in srgb,var(--danger) 22%,transparent);color:var(--text);border-color:color-mix(in srgb,var(--danger) 55%,transparent)}
 .simple-foot{margin:8px 4px 0;font-size:11px;color:var(--faint);text-align:center}
-.working-strip{display:flex;align-items:center;gap:10px;margin:0 18px;padding:9px 13px;border:1px solid var(--line);
+.working-strip{display:flex;align-items:center;gap:10px;min-width:0;margin:0 18px;padding:9px 13px;border:1px solid var(--line);
   border-radius:99px;background:var(--panel);font-size:12px;backdrop-filter:blur(var(--blur))}
+.simple .working-strip{margin:0 var(--simple-gutter)}
 .strip-chips{display:flex;gap:4px}
 .strip-chip{width:21px;height:21px;border-radius:50%;display:grid;place-items:center;font-size:10px;
   border:1px solid var(--line);background:var(--panel3)}
@@ -490,18 +496,23 @@ body[data-layout=simple] .mobile-nav{display:none!important}
 .strip-chip.failed{border-color:color-mix(in srgb,var(--danger) 55%,transparent)}
 body[data-layout=simple] .msg{max-width:100%}
 @media(max-width:700px){
-  .simple-bar{padding:10px 12px}.simple-main{padding:18px 12px 8px}
-  .simple-composer{padding:8px 12px 14px}.simple-model{max-width:140px}
+  .simple{--simple-pad:12px}.simple-bar{padding-block:10px}.simple-main{padding-block:18px 8px}
+  .simple-composer{padding-block:8px 14px}
   .working-strip{margin:0 12px}
 }
+/* The window can be wide while the chat is narrow (an open artifact dock), so these follow the chat's own width. */
+@container simple (max-width:640px){.simple-model{max-width:140px}.simple-input{flex-wrap:wrap}.simple-input textarea{flex:1 1 100%}.simple-actions{width:100%;justify-content:flex-end}}
+@container simple (max-width:460px){.simple-bar .simple-name{display:none}.simple-model{max-width:110px}}
+/* A classic scrollbar takes its width off one side; reserve it on both so messages and composer line up. */
+@media(min-width:701px){.simple-main{scrollbar-gutter:stable both-edges;padding-inline:calc(var(--simple-gutter) - var(--bar-w,0px))}}
 @media print{.side,.topbar,.composer,.mobile-nav,.toast,.simple-bar,.simple-composer{display:none!important}.shell{grid-template-columns:1fr}}
 
 /* ---- Live artifact dock. Lives outside #app so re-renders never reload it. */
-:root{--dock-w:min(46vw,880px)}
-body.dock-open #app,body.dock-open #mobileNav{margin-right:var(--dock-w)}
+:root{--dock-w:min(46vw,880px);--dock-fit:max(320px,min(var(--dock-w),calc(100vw - 380px)))}
+body.dock-open #app,body.dock-open #mobileNav{margin-right:var(--dock-fit)}
 body.dock-resizing,body.dock-resizing *{cursor:col-resize!important;user-select:none}
 body.dock-resizing .dock-frame{pointer-events:none}
-.dock{position:fixed;top:0;right:0;bottom:0;width:var(--dock-w);z-index:60;display:flex;flex-direction:column;background:var(--panel2);border-left:1px solid var(--line2);box-shadow:-18px 0 60px rgba(0,0,0,.35);backdrop-filter:blur(var(--blur))}
+.dock{position:fixed;top:0;right:0;bottom:0;width:var(--dock-fit);z-index:60;display:flex;flex-direction:column;background:var(--panel2);border-left:1px solid var(--line2);box-shadow:-18px 0 60px rgba(0,0,0,.35);backdrop-filter:blur(var(--blur))}
 .dock[hidden]{display:none}
 .dock.full{left:0;width:auto;z-index:90}
 .dock-grip{position:absolute;left:-4px;top:0;bottom:0;width:8px;cursor:col-resize;z-index:2}
@@ -1028,7 +1039,7 @@ html[data-glass] .board-col{box-shadow:0 1px 2px rgba(0,0,0,.08)}
 .chat-att button:hover{color:var(--text);background:var(--panel2)}
 .chat-att.queued{border-style:dashed;max-width:100%}
 .chat-bar{display:flex;gap:6px;align-items:center;justify-content:flex-end;padding:8px 12px;border-bottom:1px solid var(--line);font-size:12px;color:var(--muted)}
-.simple .chat-bar{position:sticky;top:0;z-index:5;border:0;padding:0}
+.simple .chat-bar{border:0;padding:8px var(--simple-gutter) 0}
 .chat-bar input{flex:1;min-width:0;max-width:340px;padding:6px 10px;font-size:13px}
 .chat-jumpwrap{position:relative;height:0}
 .chat-jump{position:absolute;right:0;bottom:16px;z-index:6;background:var(--panel2);box-shadow:var(--shadow)}
@@ -1037,15 +1048,14 @@ html[data-glass] .board-col{box-shadow:0 1px 2px rgba(0,0,0,.08)}
 .chat-ctx{margin-top:8px;font-size:11.5px;color:var(--muted)}.chat-ctx summary{cursor:pointer}
 .chat-ctx pre{max-height:220px;overflow:auto;white-space:pre-wrap;font:11px/1.5 var(--mono)}
 .chat-drop{outline:2px dashed var(--accent);outline-offset:-4px}
-.chat-start{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(230px,100%),1fr));gap:10px;width:100%;margin-top:12px;text-align:left}
-.chat-start button{display:grid;gap:4px;text-align:left;padding:12px 14px;border:1px solid var(--line);border-radius:var(--r2);background:var(--panel3);color:var(--text);cursor:pointer;min-width:0}
+.chat-start{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(270px,100%),1fr));gap:10px;width:100%;margin-top:12px;text-align:left}
+.chat-start button{display:grid;align-content:start;gap:4px;text-align:left;padding:12px 14px;border:1px solid var(--line);border-radius:var(--r2);background:var(--panel3);color:var(--text);cursor:pointer;min-width:0}
 .chat-start button:hover{border-color:var(--accent)}
 .chat-start b{display:flex;gap:8px;align-items:center;font-size:13px}.chat-start span{font-size:12px;line-height:1.45;color:var(--muted)}
 .chat-conn{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px;align-items:center;justify-content:inherit;font-size:12px;color:var(--muted)}
 .slash-pop .chat-kind{min-width:58px;font-size:11px;color:var(--muted)}
 ::highlight(chat-find){background-color:color-mix(in srgb,var(--amber) 38%,transparent)}
 ::highlight(chat-find-on){background-color:var(--amber);color:#111}
-@media(max-width:640px){.simple-input{flex-wrap:wrap}.simple-input textarea{flex:1 1 100%}.simple-actions{width:100%;justify-content:flex-end}}
 
 .insight-cards{display:grid;gap:var(--gap);grid-template-columns:repeat(auto-fit,minmax(min(100%,330px),1fr))}
 .insight-card{min-width:0}.insight-card h3{margin:0 0 2px}.insight-big{font-size:21px;font-weight:650;letter-spacing:-.02em}
@@ -6613,7 +6623,7 @@ function renderApprovalBar() {
     <span>${I.pause}</span>
     <div style="flex:1;min-width:0">
       <b>${q.length} tool call${q.length === 1 ? "" : "s"} waiting for you.</b>
-      <p class="subtle" style="margin-top:3px">${esc(q[0].agent || "An agent")} wants to run <span class="mono">${esc(q[0].tool)}</span> — ${esc(JSON.stringify(q[0].args).slice(0, 120))}</p>
+      <p class="subtle" style="margin-top:3px;overflow-wrap:anywhere">${esc(q[0].agent || "An agent")} wants to run <span class="mono">${esc(q[0].tool)}</span> — ${esc(JSON.stringify(q[0].args).slice(0, 120))}</p>
     </div>
     <button class="btn small primary" data-approve="${q[0].id}">Allow</button>
     <button class="btn small danger" data-deny="${q[0].id}">Deny</button>
@@ -10490,7 +10500,7 @@ function renderSimple() {
       <div class="row" style="gap:9px;align-items:center;min-width:0">
         <button class="icon-btn" data-action="chats-toggle" title="Chats" aria-label="Chats">${I.menu}</button>
         <div class="logo" style="width:30px;height:30px;border-radius:9px;font-size:11px">SW</div>
-        <b style="font-size:13.5px;letter-spacing:-.02em" class="nowrap">${APP}</b>
+        <b style="font-size:13.5px;letter-spacing:-.02em" class="nowrap simple-name">${APP}</b>
         ${ready.length ? "" : `<span class="pill warn">no provider</span>`}
         ${currentSession().temporary ? `<span class="pill warn" title="This chat is not saved">temporary</span>` : ""}
         ${state.settings.freeMode ? `<button class="pill ok" data-action="layout-advanced-free" title="Free mode: every call is held to a local or $0 model">FREE</button>` : ""}
@@ -10502,8 +10512,8 @@ function renderSimple() {
       </div>
     </header>
 
+    ${chatBar()}
     <main class="simple-main" id="messages">
-      ${chatBar()}
       ${empty ? `
         <div class="simple-hero">
           <h1>What should the swarm do?</h1>
@@ -10514,7 +10524,7 @@ function renderSimple() {
     </main>
 
     ${busy || (sw && sw.agents.length) ? renderWorkingStrip(sw, busy) : ""}
-    ${state.approvalQueue.length ? `<div style="padding:0 16px">${renderApprovalBar()}</div>` : ""}
+    ${state.approvalQueue.length ? `<div class="simple-wrap">${renderApprovalBar()}</div>` : ""}
 
     <footer class="simple-composer">
       ${chatJump()}${chatTray()}
@@ -11969,7 +11979,7 @@ function dockMount() {
   grip.addEventListener("pointerdown", e => {
     e.preventDefault(); grip.setPointerCapture(e.pointerId);
     document.body.classList.add("dock-resizing");
-    const move = ev => { const w = clamp(window.innerWidth - ev.clientX, 320, window.innerWidth - 360); document.documentElement.style.setProperty("--dock-w", w + "px") };
+    const move = ev => { const w = clamp(window.innerWidth - ev.clientX, 320, window.innerWidth - 380); document.documentElement.style.setProperty("--dock-w", w + "px") };
     const up = () => { grip.removeEventListener("pointermove", move); document.body.classList.remove("dock-resizing"); LS.set("swarmos.dockW", getComputedStyle(document.documentElement).getPropertyValue("--dock-w").trim()) };
     grip.addEventListener("pointermove", move); grip.addEventListener("pointerup", up, { once: true });
   });
@@ -16196,6 +16206,8 @@ async function boot() {
   // from file:// (service workers need http or https).
   if ("serviceWorker" in navigator && /^https?:$/.test(location.protocol) && !NATIVE) navigator.serviceWorker.register("sw.js").catch(() => {});
   window.addEventListener("resize", () => dockSchedule(true));
+  // How wide this browser's scrollbars are (0 where they float over the page): the simple window lines up by it.
+  { const p = document.createElement("div"); p.style.cssText = "position:absolute;visibility:hidden;width:60px;height:60px;overflow-y:auto;scrollbar-gutter:stable both-edges"; document.body.appendChild(p); document.documentElement.style.setProperty("--bar-w", p.clientLeft + "px"); p.remove() }
   render();
 
   // Refresh the catalogue in the background; stale entries are the usual reason

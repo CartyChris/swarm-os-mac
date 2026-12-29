@@ -965,6 +965,99 @@ test("every view fits a phone: no sideways scrolling, menu becomes a drawer", as
   await page.setViewportSize({ width: 1440, height: 960 });
 });
 
+/* Everything on screen must be reachable. The document never gets a scrollbar when a container clips its
+   children, so scrollWidth alone misses a cut-off bubble: measure each element against the window and
+   against every ancestor that hides its overflow. Returns one line per offender. */
+function cutOff() {
+  const out = [], W = innerWidth, seen = new Set();
+  for (const el of document.querySelectorAll("#app *, #artifactDock:not([hidden]) *")) {
+    const r = el.getBoundingClientRect();
+    if (r.width < 2 || r.height < 2 || el.closest("svg")?.parentElement?.closest("svg") || getComputedStyle(el).visibility === "hidden") continue;
+    let box = { left: 0, right: W }, why = "the window", scrolls = false;
+    for (let a = el.parentElement; a && a !== document.documentElement; a = a.parentElement) {
+      const cs = getComputedStyle(a), ar = a.getBoundingClientRect();
+      if (/auto|scroll/.test(cs.overflowX) && a.scrollWidth > a.clientWidth + 1) { scrolls = true; break }   // reachable by scrolling this box
+      if (cs.textOverflow === "ellipsis") { scrolls = true; break }                                          // shortened on purpose
+      if (cs.overflowX !== "visible") { if (ar.left > box.left) box.left = ar.left; if (ar.right < box.right) { box.right = ar.right; why = "." + [...a.classList].join(".") } }
+      if (cs.position === "fixed") break;
+    }
+    if (scrolls || (r.left >= box.left - 1.5 && r.right <= box.right + 1.5)) continue;
+    const name = el.tagName.toLowerCase() + "." + [...el.classList].join(".");
+    if (seen.has(name)) continue;
+    seen.add(name);
+    out.push(`${name} ${Math.round(r.left)}..${Math.round(r.right)} cut by ${why} ${Math.round(box.left)}..${Math.round(box.right)}`);
+  }
+  if (document.scrollingElement.scrollWidth > W + 1) out.push(`page ${document.scrollingElement.scrollWidth} wide in ${W}`);
+  return out.slice(0, 6);
+}
+const DESK_SIZES = [[1024, 768], [1280, 720], [1366, 768], [1440, 900], [1536, 864], [1728, 1117], [1920, 1080], [2560, 1440], [3440, 1440]];
+
+test("simple window: nothing is cut off at the sides on laptops and large screens", async (t) => {
+  if (skip) return t.skip(skip);
+  const before = await page.evaluate(() => ({ layout: SWARM.state.layout, dock: SWARM.LIVE.open, w: getComputedStyle(document.documentElement).getPropertyValue("--dock-w"), saved: SWARM.currentSession().messages }));
+  await page.evaluate(() => {
+    const long = "x".repeat(300), s = SWARM.currentSession(), at = new Date().toISOString();
+    const cols = Array.from({ length: 12 }, (_, i) => "Column " + i);
+    SWARM.state.layout = "simple"; SWARM.LIVE.open = false;
+    s.messages = [
+      { id: "cut_u", role: "user", content: "Look at https://example.com/" + "path/".repeat(60), created: at },
+      { id: "cut_a", role: "assistant", content: "A paragraph.\n\n```js\nconst a = \"" + long + "\";\n```\n\n| " + cols.join(" | ") + " |\n|" + cols.map(() => "---").join("|") + "|\n| " + cols.map((c) => c + " value").join(" | ") + " |\n\n" + long, created: at },
+    ];
+    SWARM.state.approvalQueue.push({ id: "cut_1", tool: "run_command", args: { command: "/private/var/folders/" + long }, agent: "Coder", at, resolve() {} }, { id: "cut_2", tool: "run_command", args: {}, agent: "Coder", at, resolve() {} });
+    SWARM.render();
+  });
+  const bad = [];
+  const look = async (label) => {
+    for (const [width, height] of DESK_SIZES) {
+      await page.setViewportSize({ width, height });
+      await page.evaluate(() => { SWARM.render(); return new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))) });
+      for (const b of await page.evaluate(cutOff)) bad.push(`${label} @${width}: ${b}`);
+      // The bars reach both edges of the space they are given, and the chat column sits in the middle of it.
+      const g = await page.evaluate(() => {
+        const q = (x) => document.querySelector(x).getBoundingClientRect(), app = q("#app"), input = q(".simple-input"), msg = q('.simple .msg.assistant .bubble');
+        return { app: [app.left, app.right], bar: [q(".simple-bar").left, q(".simple-bar").right], comp: [q(".simple-composer").left, q(".simple-composer").right], off: Math.abs((input.left - app.left) - (app.right - input.right)), align: Math.abs(input.left - msg.left), chat: app.width };
+      });
+      if (Math.abs(g.bar[0] - g.app[0]) > 1 || Math.abs(g.bar[1] - g.app[1]) > 1) bad.push(`${label} @${width}: top bar ${g.bar.map(Math.round)} stops short of ${g.app.map(Math.round)}`);
+      if (Math.abs(g.comp[0] - g.app[0]) > 1 || Math.abs(g.comp[1] - g.app[1]) > 1) bad.push(`${label} @${width}: composer ${g.comp.map(Math.round)} stops short of ${g.app.map(Math.round)}`);
+      if (g.off > 2) bad.push(`${label} @${width}: composer is ${Math.round(g.off)}px off centre`);
+      if (g.align > 2) bad.push(`${label} @${width}: messages and composer do not line up (${Math.round(g.align)}px)`);
+      const over = await page.evaluate(() => { const b = document.querySelector(".simple .chat-bar")?.getBoundingClientRect(), m = document.querySelector(".simple-main").getBoundingClientRect(); return b && b.bottom > m.top + 1 ? Math.round(b.bottom - m.top) : 0 });
+      if (over) bad.push(`${label} @${width}: the find bar covers ${over}px of the messages`);
+      if (g.chat < 340) bad.push(`${label} @${width}: only ${Math.round(g.chat)}px left for the chat`);
+    }
+  };
+  await look("chat");
+  await page.screenshot({ path: path.join(outDir, "simple-wide.png") });
+  await page.evaluate(() => { SWARM.state.artifacts.unshift({ id: "cut_art", name: "cut.html", language: "html", content: "<!doctype html><p>hello</p>", created: new Date().toISOString(), version: 1, history: [] }); SWARM.LIVE.active = "cut_art"; SWARM.dockOpen(true) });
+  await page.waitForSelector("#artifactDock:not([hidden])", { timeout: 5000 });
+  assert.equal(await page.evaluate(() => document.body.classList.contains("dock-open")), true, "the dock is really open for this part");
+  await look("dock open");
+  // A dock dragged wide on a big monitor must still leave room for the chat on a laptop.
+  await page.evaluate(() => document.documentElement.style.setProperty("--dock-w", "2000px"));
+  await look("dock dragged to 2000px");
+  await page.evaluate((b) => {
+    SWARM.LIVE.open = b.dock; SWARM.dockOpen(false); if (!b.dock) document.querySelector('#artifactDock [data-dock="close"]').click();
+    document.documentElement.style.removeProperty("--dock-w");
+    SWARM.state.approvalQueue = SWARM.state.approvalQueue.filter((q) => !/^cut_/.test(q.id));
+    SWARM.state.artifacts = SWARM.state.artifacts.filter((a) => a.id !== "cut_art"); SWARM.LIVE.active = null;
+  }, before);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.evaluate(() => { SWARM.currentSession().messages = []; SWARM.render() });
+  assert.deepEqual(await page.evaluate(cutOff), [], "empty chat");
+  // The full console shows the same messages; every view fits at the same sizes.
+  await page.evaluate((b) => { SWARM.currentSession().messages = [{ id: "cut_a", role: "assistant", content: "```\n" + "y".repeat(300) + "\n```", created: new Date().toISOString() }]; SWARM.state.layout = "advanced"; SWARM.render() });
+  for (const [width, height] of [[1024, 768], [1280, 720], [1440, 900], [1920, 1080], [2560, 1440]]) {
+    await page.setViewportSize({ width, height });
+    for (const v of await page.evaluate(() => SWARM.VIEWS.map((x) => x.id))) {
+      await page.evaluate((v) => { SWARM.state.view = v; SWARM.render(); return new Promise((r) => setTimeout(r, 30)) }, v);
+      for (const b of await page.evaluate(cutOff)) bad.push(`${v} @${width}: ${b}`);
+    }
+  }
+  await page.evaluate((b) => { SWARM.currentSession().messages = b.saved; SWARM.state.layout = b.layout; SWARM.render() }, before);
+  await page.setViewportSize({ width: 1440, height: 960 });
+  assert.deepEqual(bad, []);
+});
+
 /* Serve the unkernel package from node_modules where the page expects the CDN. */
 async function routeUnkernel() {
   const dir = path.join(root, "node_modules", "unkernel", "dist");
