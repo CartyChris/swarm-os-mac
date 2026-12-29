@@ -3,7 +3,7 @@
 Endpoints: /health; /pty (WebSocket, Vercel PTY protocol); /vnc (WebSocket tunnel to the desktop's loopback VNC); /s, /s/<id>/out|in|resize, DELETE /s/<id> (SSE fallback);
 /fs/list, /fs/read, /fs/write (confined to --root). Every endpoint but /health needs the token (constant-time compare).
 """
-import argparse, base64, fcntl, hashlib, hmac, json, os, pty, select, signal, socket, struct, sys, termios, threading, time, uuid
+import argparse, base64, collections, fcntl, hashlib, hmac, json, os, pty, select, signal, socket, struct, sys, termios, threading, time, uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
 
@@ -113,9 +113,10 @@ def ws_recv(buf):
     return b0 & 0x0F, bytes(data), buf[i + n:]
 
 SESSIONS = {}
+UNREAD_MAX = 4 * 1024 * 1024                     # what a session keeps for a reader that is away
 class Session:
     def __init__(self, start, root):
-        self.pty = Pty(start, root); self.out = []; self.cv = threading.Condition(); self.closed = False; self.touched = time.time()
+        self.pty = Pty(start, root); self.out = collections.deque(); self.unread, self.dropped = 0, False; self.cv = threading.Condition(); self.closed = False; self.touched = time.time()
         threading.Thread(target=self.pump, daemon=True).start()
     def pump(self):
         try:
@@ -123,11 +124,21 @@ class Session:
                 data = self.pty.read(0.5)
                 if data is None or (data == b'' and self.pty.poll_exit() is not None): break
                 if data:
-                    with self.cv: self.out.append(data); self.cv.notify_all()
+                    with self.cv:
+                        self.touched = time.time()       # a busy program is not an idle session
+                        self.out.append(data); self.unread += len(data)
+                        while self.unread > UNREAD_MAX: self.unread -= len(self.out.popleft()); self.dropped = True
+                        self.cv.notify_all()
         finally:
             self.pty.poll_exit()
             with self.cv: self.closed = True; self.cv.notify_all()
             self.pty.close()
+    def take(self):
+        """Everything unread, with one note if the oldest of it had to go. Call with cv held."""
+        data = b''.join(self.out)
+        if self.dropped: data = b'\r\n[earlier output was dropped: nobody was reading it]\r\n' + data
+        self.out.clear(); self.unread, self.dropped = 0, False
+        return data
     def end(self):
         """Ask from another thread: the pump notices and closes the terminal."""
         self.pty.hangup()
@@ -245,10 +256,10 @@ class Handler(BaseHTTPRequestHandler):
             while True:
                 with s.cv:
                     if not s.out and not s.closed: s.cv.wait(15)
-                    chunks, s.out = s.out, []
-                    closed = s.closed and not chunks
-                if chunks:
-                    self.wfile.write(b'data: ' + base64.b64encode(b''.join(chunks)) + b'\n\n')
+                    data = s.take()
+                    closed = s.closed and not data
+                if data:
+                    self.wfile.write(b'data: ' + base64.b64encode(data) + b'\n\n')
                 elif not closed:
                     self.wfile.write(b': ping\n\n')
                 if closed:
