@@ -11,6 +11,7 @@ import http from "node:http";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
 import { chromium } from "playwright-core";
+import { pace, under } from "./pace.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const app = path.join(root, "app", "renderer");
@@ -27,7 +28,7 @@ before(async () => {
   if (!CHROME) { skip = "no Chromium found (set CHROME_PATH)"; return; }
   await new Promise((r) => server.listen(0, "127.0.0.1", r));
   base = "http://127.0.0.1:" + server.address().port;
-  browser = await chromium.launch({ executablePath: CHROME, args: ["--no-sandbox"] });
+  browser = await chromium.launch({ executablePath: CHROME, args: ["--no-sandbox", "--site-per-process", "--enable-features=IsolateSandboxedIframes"] });   // previews in a process of their own, as current Chrome has them
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, serviceWorkers: "block", acceptDownloads: true });
   await ctx.route((u) => u.hostname !== "127.0.0.1", (r) => r.abort());
   page = await ctx.newPage();
@@ -42,6 +43,7 @@ before(async () => {
       return { id: "art_" + sessionId + name, name, language: name.split(".").pop(), content: all[n - 1], version: n, created: at(n), sessionId, source: "chat", history: all.slice(0, -1).map((content, i) => ({ version: i + 1, content, at: at(i + 1) })), ...extra };
     };
     window.show = (arts, view = "artifacts") => {
+      SWARM.compareClose();   // a test that failed halfway leaves it open, over everything the next one clicks
       const at = new Date().toISOString();
       S.sessions = [{ id: "chat1", title: "First: chat/one", created: at, updated: at, temporary: true, messages: [] }, { id: "chat2", title: "Second", created: at, updated: at, temporary: true, messages: [] }];
       Object.assign(S, { currentSessionId: "chat1", artifacts: arts, selectedArtifact: arts[0]?.id, artifactPreview: false, artifactQuery: "", zipOlder: false, layout: "advanced", view }); SWARM.LIVE.items.clear(); SWARM.LIVE.active = null; SWARM.render();
@@ -63,6 +65,7 @@ test("compare: two versions side by side, with folded stretches, marked words an
   assert.equal(await text('#compare [data-role="sum"]'), "3 lines added, 2 removed");
   assert.equal(await text('#compare [data-role="count"]'), "3 changes");
   assert.equal(await page.locator('#compare [data-role="tabs"]').isVisible(), false, "a text file has no preview to compare");
+  await page.waitForFunction(() => [...document.querySelectorAll(".cmp-hunk .cmp-row")].every((r) => r.innerText.trim()), null, { timeout: 5000 });   // parts are drawn with the next frame; until then innerText is empty
   assert.deepEqual(await page.$$eval(".cmp-hunk .cmp-row", (l) => l.map((r) => r.innerText.replace(/\s+/g, " ").trim())), ["10 -line 10 10 +line ten", "40 -line 40 40 +<img src=x onerror=alert(1)>", "61 +line 61"]);
   assert.deepEqual(await page.$$eval(".cmp-hunk mark", (l) => l.map((r) => r.textContent)), ["10", "ten"]);
   assert.equal(await page.locator("#compare img").count(), 0);
@@ -87,7 +90,12 @@ test("compare: one column on a phone, nothing cut off, and Escape returns to the
     assert.deepEqual(await cut(), [], "cut off at " + w);
     await page.click('[data-cmp="previews"]'); assert.deepEqual(await cut(), [], "previews cut off at " + w);
     if (w === 390) assert.deepEqual(await page.evaluate(() => SWARM.CMP.el.getAttribute("role") + SWARM.CMP.el.getAttribute("aria-modal")), "dialogtrue");
-    for (let i = 0; i < 12; i++) { await page.keyboard.press("Tab"); assert.ok(await page.evaluate(() => document.querySelector("#compare").contains(document.activeElement)), "the focus left the comparison"); if (await page.evaluate(() => document.activeElement.tagName === "IFRAME")) break; }
+    for (let i = 0; i < 12; i++) { await page.keyboard.press("Tab"); assert.ok(await page.evaluate(() => document.querySelector("#compare").contains(document.activeElement)), "the focus left the comparison"); }
+    // Both previews can be reached once they are drawn.
+    for (const i of [1, 2]) await inside(`#compare figure:nth-child(${i}) iframe`, () => document.readyState === "complete" && document.querySelector("p"));
+    const stop = () => page.evaluate(() => { const a = document.activeElement; return a.tagName === "IFRAME" ? a.title : a.dataset.cmp || a.tagName; }); await page.focus('[data-cmp="close"]');
+    const path = []; for (let i = 0; i < 4; i++) { await page.keyboard.press("Tab"); path.push(await stop()); }
+    assert.deepEqual(path, ["FIGCAPTION", "Preview of v1", "FIGCAPTION", "Preview of v2"]);
     await page.focus('[data-cmp="close"]'); await page.keyboard.press("Escape");
     assert.equal(await page.locator("#compare").isVisible(), false); assert.equal(await page.locator("#compare iframe").count(), 0, "the previews stop");
     assert.equal(await page.evaluate(() => document.activeElement.dataset.action), "compare-artifact");
@@ -120,8 +128,8 @@ test("compare: from the dock, both previews are sandboxed, and Restore keeps the
 
 test("compare: a rewritten file of 5,000 lines opens quickly", async (t) => {
   if (skip) return t.skip(skip);
-  const ms = await page.evaluate(() => { const f = (k) => Array.from({ length: 5000 }, (_, i) => `const v${i} = compute(${i % 7 ? i : i + k}, "text");`).join("\n"); show([art("big.js", [f(0), f(1)])]); const a = performance.now(); document.querySelector('[data-action="compare-artifact"]').click(); document.body.offsetHeight; const b = performance.now(); SWARM.compareClose(); return b - a; });
-  console.log("# 5,000 lines with 715 changes, on screen: " + ms.toFixed(0) + " ms"); assert.ok(ms < 1000, "took " + ms);
+  const k = await pace(page), ms = await page.evaluate(() => { const f = (k) => Array.from({ length: 5000 }, (_, i) => `const v${i} = compute(${i % 7 ? i : i + k}, "text");`).join("\n"); show([art("big.js", [f(0), f(1)])]); const a = performance.now(); document.querySelector('[data-action="compare-artifact"]').click(); document.body.offsetHeight; const b = performance.now(); SWARM.compareClose(); return b - a; });
+  console.log("# 5,000 lines with 715 changes, on screen: " + ms.toFixed(0) + " ms"); under(ms, 1000, k, "opening it");
 });
 
 const unzip = (file) => { const r = spawnSync("python3", ["-I", "-c", "import zipfile,sys,json\nz=zipfile.ZipFile(sys.argv[1])\nassert z.testzip() is None\nprint(json.dumps({i:z.read(i).decode() for i in z.namelist()}))", file], { encoding: "utf8" }); assert.equal(r.status, 0, r.stderr); return JSON.parse(r.stdout); };
@@ -172,8 +180,8 @@ test("project: a file being written does not restart the page that uses it until
   if (skip) return t.skip(skip);
   const r = await page.evaluate(async () => {
     show([art("index.html", ["<body><script src=app.js><\/script>"]), art("app.js", ["document.title=1"])], "orchestrator"); SWARM.LIVE.active = "index.html"; SWARM.LIVE.follow = false; SWARM.dockOpen(true);
-    const src = () => document.querySelector(".dock-frame").srcdoc, wait = () => new Promise((r) => setTimeout(r, 60)), a = src(), write = (code, end) => SWARM.liveFromText("w", "```js title=\"app.js\"\n" + code + (end ? "\n```" : ""), { sessionId: "chat1" });
-    write("document.title=\nfo"); await wait(); const b = src(); write("document.title=\nfoo"); await wait(); const c = src(); write("document.title=\n2", true); await wait();
+    const src = () => document.querySelector(".dock-frame").srcdoc, wait = async (on = () => false, ms = 100) => { for (const t = Date.now(); !on() && Date.now() - t < ms;) await new Promise((r) => requestAnimationFrame(r)); }, a = src(), write = (code, end) => SWARM.liveFromText("w", "```js title=\"app.js\"\n" + code + (end ? "\n```" : ""), { sessionId: "chat1" });
+    write("document.title=\nfo"); await wait(); const b = src(); write("document.title=\nfoo"); await wait(); const c = src(); write("document.title=\n2", true); await wait(() => src() !== c, 5000);
     return [a === b, b === c, c !== src()];
   });
   assert.deepEqual(r, [true, true, true]);

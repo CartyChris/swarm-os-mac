@@ -13215,7 +13215,7 @@ function cmpPaint() {
   body.scrollTop = 0;
   if (CMP.tab === "previews") {
     const files = artifactFiles(a);
-    body.innerHTML = `<div class="cmp-previews">${[l, r].map(v => `<figure><figcaption>v${esc(v.version)}${v.now ? " (current)" : ""}<span class="subtle"></span></figcaption><iframe sandbox="${SANDBOX}" title="Preview of v${esc(v.version)}"></iframe></figure>`).join("")}</div>`;
+    body.innerHTML = `<div class="cmp-previews">${[l, r].map(v => `<figure><figcaption tabindex="0">v${esc(v.version)}${v.now ? " (current)" : ""}<span class="subtle"></span></figcaption><iframe sandbox="${SANDBOX}" title="Preview of v${esc(v.version)}"></iframe></figure>`).join("")}</div>`;
     [l, r].forEach((v, i) => { const doc = artifactDoc(kind, v.content, a.name, files), f = body.querySelectorAll("figure")[i]; f.querySelector("iframe").srcdoc = doc.html; f.querySelector(".subtle").textContent = usesText(doc.used) });
     return;
   }
@@ -15199,6 +15199,8 @@ function focusBack(f) {
 }
 /* The chats drawer, the phone menu, a comparison and an artifact that fills the screen are dialogs: the focus goes in, stays in, and returns to what opened them. */
 const DLG = { kind: "", el: null, opener: null };
+/* The last stop on the page while a dialog is open: Tab out of a preview at its end lands here, and focusin sends it back in. */
+const DLG_END = Object.assign(document.createElement("span"), { tabIndex: 0 });
 function dialogSync() {
   const dock = LIVE.dom?.root, full = !!dock && !dock.hidden && dock.classList.contains("full");
   const sheet = $(".app-sheet>.shell-sheet-box"), cmp = !sheet && CMP.el && !CMP.el.hidden ? CMP.el : null;
@@ -15208,6 +15210,7 @@ function dialogSync() {
   if (el) { el.setAttribute("role", "dialog"); el.setAttribute("aria-modal", "true"); el.tabIndex = -1 }
   if (kind && !was) DLG.opener = focusMark(document.activeElement);
   DLG.kind = kind; DLG.el = el;
+  if (kind !== was) kind ? document.body.append(DLG_END) : DLG_END.remove();
   const on = document.activeElement;
   if (el) { if (!el.contains(on) && !dialogOver(on)) el.focus({ preventScroll: true }) }
   else if (was) {
@@ -15222,7 +15225,9 @@ document.addEventListener("keydown", e => {
   if (e.key !== "Tab" || !DLG.el || dialogOver(e.target)) return;
   const f = $$('a[href],button:not(:disabled),input:not(:disabled),select:not(:disabled),textarea:not(:disabled),summary,iframe,[tabindex="0"]', DLG.el).filter(x => x.getClientRects().length), i = f.indexOf(document.activeElement);
   if (!f.length) return e.preventDefault();
-  if (e.shiftKey ? i <= 0 : i === f.length - 1 || !DLG.el.contains(document.activeElement)) { e.preventDefault(); f[e.shiftKey ? f.length - 1 : 0].focus() }
+  if (e.shiftKey ? i <= 0 : i === f.length - 1 || !DLG.el.contains(document.activeElement)) { e.preventDefault(); f[e.shiftKey ? f.length - 1 : 0].focus(); return }
+  // A preview may run in its own process. Tab passes straight through one with nothing to focus and out of the page, so go in by hand.
+  const to = f[i + (e.shiftKey ? -1 : 1)]; if (to.tagName === "IFRAME") { e.preventDefault(); to.focus() }
 }, true);
 document.addEventListener("keydown", e => {
   if (e.key !== "Escape" || e.defaultPrevented || !DLG.kind || dialogOver(e.target)) return;
