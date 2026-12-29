@@ -164,6 +164,7 @@ html[data-side=collapsed] .badge{position:absolute;top:2px;right:3px;margin:0;mi
 .grid.view-fit{height:calc(100dvh - var(--top-h) - var(--pad) * 2);display:flex;flex-direction:column}
 .view-fit>.chat-layout,.view-fit>.chat-shell{flex:1;min-height:0}
 .view-fit .chat-layout{height:100%}
+@media(min-width:1181px){.view-fit .chat-layout{grid-template-rows:minmax(0,1fr)}}      /* a definite row: a long chat is not measured in full on every render */
 .view-fit .chat-shell{height:100%;min-height:0;min-width:0}
 .view-fit .messages{max-height:none;min-height:0}
 .view-fit .side-panel{position:static;max-height:100%;overflow:auto;padding-right:2px}
@@ -15125,15 +15126,16 @@ function viewLive(id) { return viewBusy(id) || Date.now() - (PULSE.at[id] || 0) 
 function groupLive(g) { return g.views.some(viewLive) }
 function paintLive() {
   let any = false;
+  const marks = $$("[data-gnav],[data-subtab]");      // one look through the page, however long the chat is
   for (const g of GROUPS) {
     const on = groupLive(g); any = any || on;
-    $$(`[data-gnav="${g.id}"]`).forEach(el => {
+    marks.filter(el => el.dataset.gnav === g.id).forEach(el => {
       el.classList.toggle("live", on);
       const b = el.querySelector(".badge"), n = PULSE.unseen[g.id] || 0;
       if (b) { b.textContent = n > 99 ? "99+" : String(n); b.hidden = !n }
     });
   }
-  $$("[data-subtab]").forEach(el => { const on = viewLive(el.dataset.subtab); any = any || on; el.classList.toggle("live", on) });
+  marks.filter(el => el.dataset.subtab).forEach(el => { const on = viewLive(el.dataset.subtab); any = any || on; el.classList.toggle("live", on) });
   const tk = $("#ticker"), last = state.events[0];
   if (tk && last && tk.dataset.id !== last.id) { tk.dataset.id = last.id; tk.innerHTML = tickerHtml(last) }
   if (!any && PULSE.timer && !RUN.active) { clearInterval(PULSE.timer); PULSE.timer = 0 }
@@ -15209,13 +15211,14 @@ document.addEventListener("keydown", e => {
 /* Every field gets a spoken name from the label you can see next to it, and a button that is only an icon gets its tooltip. */
 function nameControls(root) {
   const text = x => String(x || "").split(" · ")[0].replace(/\s+/g, " ").trim(), field = "input,select,textarea";
+  const seen = new Map(), hasField = p => { if (!seen.has(p)) seen.set(p, !!p.querySelector(field)); return seen.get(p) };   // a long chat is searched once, not once per field
   for (const el of $$("input:not([type=hidden]):not([hidden]),select,textarea", root)) {
     if (el.hasAttribute("aria-label") || el.hasAttribute("aria-labelledby") || text(el.labels?.[0]?.textContent)) continue;
     let name = el.id === "chatInput" ? "Message" : "";
     for (let n = el, up = 0; !name && n && n !== root && up < 4; n = n.parentElement, up++)
       for (let p = n.previousElementSibling; p; p = p.previousElementSibling) {
         if (p.tagName === "LABEL") { if (!p.control) name = text(p.textContent); break }
-        if (p.matches(field) || p.querySelector(field)) break;
+        if (p.matches(field) || hasField(p)) break;
       }
     name = name || el.title || el.placeholder || text(el.closest(".panel,.mini-card,.rowitem,section")?.querySelector("h3,h4,b")?.textContent) || String(Object.values(el.dataset)[0] || el.id || "Field").replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase();
     el.setAttribute("aria-label", name.slice(0, 140));
@@ -15310,13 +15313,13 @@ function afterRender(stickBottom = true) {
   if (cs && state._chatSearchCaret != null) { cs.focus(); cs.setSelectionRange(state._chatSearchCaret, state._chatSearchCaret); state._chatSearchCaret = null }
   if (state._renameFocus && $("#renameInput")) { $("#renameInput").focus(); $("#renameInput").select(); state._renameFocus = false }
   if (state._editFocus && state.editingMsgId) { const t = $(`[data-edit-msg="${state.editingMsgId}"]`); if (t) { t.focus(); t.setSelectionRange(t.value.length, t.value.length) } state._editFocus = false }
+  const ta = $("#chatInput");      // before the scroll: its height decides where the bottom is, and the page is laid out once less
+  if (ta) { ta.style.height = "auto"; ta.style.height = Math.min(280, Math.max(82, ta.scrollHeight)) + "px" }
   const m = $("#messages");
   if (m && stickBottom) m.scrollTop = currentSession()?.messages?.length ? m.scrollHeight : 0;   // an empty chat starts at its heading
   if (state.view === "monitor") setTimeout(() => { drawGraph(); drawEventChart() }, 30);
   if (state.view === "workspace") setTimeout(drawLangChart, 30);
   if (state.view === "swarm") setTimeout(drawSwarmChart, 30);
-  const ta = $("#chatInput");
-  if (ta) { ta.style.height = "auto"; ta.style.height = Math.min(280, Math.max(82, ta.scrollHeight)) + "px" }
 }
 
 /* ------------------------------------------------------------------- rail */
