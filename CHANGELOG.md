@@ -37,7 +37,7 @@ Nothing yet.
 - A model without a known price shows "cost unknown" instead of $0 and counts toward a limit at a high price: the dearest known one of that provider, or $5 in and $25 out per million tokens. A run on such a model can stop at its limit sooner than before.
 - Each call sets aside what it could cost until it ends, so a call that no longer fits beside the running ones is refused or moved to a free model.
 - An import never changes your keys, addresses, approvals, spending limits or other safety settings, and its automations and MCP servers arrive switched off.
-- Exports leave out keys, tokens, vault entries, addresses with secrets in them and temporary chats. After importing one on a new device, enter your keys again.
+- Exports leave out keys, tokens, vault entries, temporary chats and any secret inside an address. After importing one on a new device, enter your keys again.
 - The database moves to version 3 the first time 1.2 opens. Nothing is lost, but an older build cannot read it afterwards and starts empty. Close other SWARM OS tabs when asked.
 - Automations have their own budget and their own Stop. A chat's Stop no longer ends them.
 - Calls that only read run up to six at a time, and agents asked for in one turn start together, up to the usual limits.
@@ -70,7 +70,7 @@ Nothing yet.
 
 - Imported files are rebuilt field by field, and every stored field is escaped on screen, so a file cannot run code or read keys.
 - Pages, search results, files, command output and answers of untrusted MCP servers reach the model marked as outside text, which cannot close its own marker.
-- Both bridges refuse a provider's redirect, and the page sends its pairing token only to the bridge, so neither a key nor the token can follow a redirect to another host.
+- Both bridges refuse a provider's redirect, and the page sends its pairing token only to the bridge, so neither the token nor a key sent through a bridge can follow a redirect to another host. A call the page makes to a provider directly still follows that provider's redirects.
 - The agent browser refuses private addresses behind public names, in other spellings, in frames, in tabs a page opens and for a page's own requests. WebSockets are covered in a current Chrome. A remote browser is covered less; the Browser view says how.
 - The cloud bridge checks the address it really connects to, so a public name cannot lead it to a private one.
 - Stop, a timeout and quitting end a CLI agent or command together with everything it started (macOS and Linux).
