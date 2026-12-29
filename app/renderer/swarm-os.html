@@ -506,7 +506,7 @@ body[data-layout=simple] .msg{max-width:100%}
 }
 /* The window can be wide while the chat is narrow (an open artifact dock), so these follow the chat's own width. */
 @container simple (max-width:640px){.simple-model{max-width:140px}.simple-input{flex-wrap:wrap}.simple-input textarea{flex:1 1 100%}.simple-actions{width:100%;justify-content:flex-end}}
-@container simple (max-width:460px){.simple-bar .simple-name{display:none}.simple-model{max-width:110px}}
+@container simple (max-width:460px){.simple-bar .simple-name,.simple-bar .simple-none{display:none}.simple-model{max-width:110px}}
 /* A classic scrollbar takes its width off one side; reserve it on both so messages and composer line up. */
 @media(min-width:701px){.simple-main{scrollbar-gutter:stable both-edges;padding-inline:calc(var(--simple-gutter) - var(--bar-w,0px))}}
 @media print{.side,.topbar,.composer,.mobile-nav,.toast,.simple-bar,.simple-composer{display:none!important}.shell{grid-template-columns:1fr}}
@@ -1062,6 +1062,26 @@ html[data-glass] .board-col{box-shadow:0 1px 2px rgba(0,0,0,.08)}
 .chat-start button:hover{border-color:var(--accent)}
 .chat-start b{display:flex;gap:8px;align-items:center;font-size:13px}.chat-start span{font-size:12px;line-height:1.45;color:var(--muted)}
 .chat-conn{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px;align-items:center;justify-content:inherit;font-size:12px;color:var(--muted)}
+.setup{display:grid;gap:10px;width:100%;max-width:680px;margin:0 auto;text-align:left;min-width:0}
+.simple .setup{padding:4vh 0 3vh}
+.setup h2{margin:0;font-size:clamp(20px,3.4vw,26px);letter-spacing:-.03em;line-height:1.2}.setup p{margin:0;font-size:13px;line-height:1.5;color:var(--muted);overflow-wrap:anywhere}
+.setup-opt{border:1px solid var(--line);border-radius:var(--r2);background:var(--panel3);min-width:0}.setup-opt.on{border-color:var(--accent)}
+.setup-pick{display:grid;grid-template-columns:22px minmax(0,1fr) 18px;gap:12px;align-items:center;width:100%;padding:13px 15px;text-align:left;border-radius:inherit}
+.setup-pick:hover{background:var(--panel2)}.setup-pick b{display:block;font-size:14px;color:var(--text)}.setup-pick small{display:block;margin-top:2px;font-size:12.5px;line-height:1.45;color:var(--muted)}
+.setup-pick svg{color:var(--muted)}.setup-opt.on .setup-pick>:last-child{transform:rotate(90deg)}
+.setup-body{display:grid;gap:10px;padding:2px 15px 15px;min-width:0}.setup-body .row{flex-wrap:wrap}.setup-body label{margin:0}.setup-body .banner{margin:0}
+.setup-model{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr) auto;gap:10px;align-items:center;font-size:13px}.setup-model b{overflow-wrap:anywhere}
+.setup-cmd{display:flex;gap:8px;align-items:center;padding:6px 6px 6px 12px;border:1px solid var(--line);border-radius:var(--r3);background:var(--panel2)}.setup-cmd code{flex:1;min-width:0;font:12px/1.5 var(--mono);overflow-wrap:anywhere}
+.setup-foot{display:flex;gap:12px;align-items:center;flex-wrap:wrap}.setup-skip{padding:8px 2px;font-size:12.5px;color:var(--soft);text-decoration:underline;text-underline-offset:3px}
+.setup-day{max-width:220px}
+.app-line{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:6px 12px;font-size:12.5px;color:var(--muted)}.simple .app-line{padding:8px var(--simple-gutter) 0}
+.app-line .icon-btn{width:28px;height:28px}
+.app-sheet .shell-sheet-box{width:min(620px,100%)}.app-sheet .shell-sheet-body{columns:auto}.app-sheet .setup{max-width:none;padding:0}
+.news-item{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 14px;align-items:center;padding:12px 0;border-bottom:1px solid var(--line)}.news-item:last-child{border:0}
+.news-item b{font-size:13.5px}.news-item p{grid-column:1;margin:0;font-size:12.5px;line-height:1.5;color:var(--muted)}.news-item .btn{grid-column:2;grid-row:1/3}
+.about-rows>div>dt{color:var(--muted)}.shell-sheet .about-rows>div>dd{flex:1;justify-content:flex-end;text-align:right;overflow-wrap:anywhere;min-width:0}
+.about-text{margin:14px 0 0;font-size:12.5px;line-height:1.55;color:var(--muted)}.about-diag{margin-top:12px;font-size:12.5px}.about-diag summary{cursor:pointer}.about-diag pre{max-height:200px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font:11px/1.55 var(--mono)}
+@media(max-width:560px){.setup-model{grid-template-columns:minmax(0,1fr) auto}.setup-model select{grid-column:1/-1;grid-row:2}.setup .btn{min-height:40px}}
 .slash-pop .chat-kind{min-width:58px;font-size:11px;color:var(--muted)}
 ::highlight(chat-find){background-color:color-mix(in srgb,var(--amber) 38%,transparent)}
 ::highlight(chat-find-on){background-color:var(--amber);color:#111}
@@ -4429,7 +4449,7 @@ const DEFAULT_SETTINGS = {
      server (Ollama, LM Studio, llama.cpp …), an OpenRouter ":free" model, or a
      model OpenRouter prices at $0. Anything else is swapped for the best free
      model available, or refused if there is none. Jev is paid, so it is off. */
-  freeMode: false, freeAutoSetup: true,
+  freeMode: false, freeAutoSetup: true, setupDone: false,   // setupDone: the setup card has done its job on this device
 
   /* Artifacts. Apps, games, pages, diagrams and documents open in the dock and
      render live while they are written; chat shows a card in their place. */
@@ -4538,7 +4558,7 @@ const PROVIDERS = {
   openrouter: {
     label: "OpenRouter", short: "OR", wire: "openai", cors: "direct",
     base: "https://openrouter.ai/api/v1", chat: "/chat/completions", models: "/models",
-    auth: "bearer", keyHint: "sk-or-v1-…", oauth: "pkce", reportsCost: true, streamUsage: true, nativeWeb: true,
+    auth: "bearer", keyHint: "sk-or-v1-…", oauth: "pkce", keyCheck: "/key", reportsCost: true, streamUsage: true, nativeWeb: true,
     keyUrl: "https://openrouter.ai/keys",
     note: "One key for 400+ models across every lab, and the only provider here with a real browser sign-in."
   },
@@ -5200,8 +5220,8 @@ async function routedFetch(pid, url, init) {
 }
 
 /* =============================================================== ADAPTERS */
-function authHeaders(pid) {
-  const p = providerCfg(pid), key = providerKey(pid), h = { "Content-Type": "application/json" };
+function authHeaders(pid, key = providerKey(pid)) {
+  const p = providerCfg(pid), h = { "Content-Type": "application/json" };
   if (p.auth === "bearer" && key) h.Authorization = "Bearer " + key;
   if (p.auth === "x-api-key" && key) h["x-api-key"] = key;
   Object.assign(h, p.extraHeaders || {});
@@ -7772,6 +7792,7 @@ function renderProviders() {
     ${hero("Providers &amp; Keys",
       "Every model here can come from anywhere: OpenRouter, a GLM Coding Plan, a Kimi plan, a direct lab key, or a CLI already installed on this machine. Each slot below picks a provider <i>and</i> a model.",
       `<button class="btn primary" data-action="or-oauth">Sign in with OpenRouter</button>
+       <button class="btn" data-action="setup-open">Run setup again</button>
        <button class="btn" data-action="load-models">Refresh catalogues</button>
        <button class="btn" data-nav="bridge">Bridge &amp; CLIs</button>
        <button class="btn" data-nav="arena">Compare models</button>`)}
@@ -11169,7 +11190,7 @@ function renderSimple() {
         <button class="icon-btn" data-action="chats-toggle" title="Chats" aria-label="Chats">${I.menu}</button>
         <div class="logo" style="width:30px;height:30px;border-radius:9px;font-size:11px">SW</div>
         <b style="font-size:13.5px;letter-spacing:-.02em" class="nowrap simple-name">${APP}</b>
-        ${ready.length ? "" : `<span class="pill warn">no provider</span>`}
+        ${setupNeeded() ? `<span class="pill warn simple-none">no provider</span>` : ""}
         ${currentSession().temporary ? `<span class="pill warn" title="This chat is not saved">temporary</span>` : ""}
         ${state.settings.freeMode ? `<button class="pill ok" data-action="layout-advanced-free" title="Free mode: every call is held to a local or $0 model">FREE</button>` : ""}
       </div>
@@ -11182,7 +11203,7 @@ function renderSimple() {
 
     ${chatBar()}
     <main class="simple-main" id="messages">
-      ${empty ? `
+      ${empty ? setupInline() || `
         <div class="simple-hero">
           <h1>What should the swarm do?</h1>
           <p>Ask for something real. One model runs the conversation and calls others as tools when the job needs them — and it always tells you what <i>done</i> means before it starts.</p>
@@ -11211,7 +11232,7 @@ function renderSimple() {
       </div>
       <p class="simple-foot">
         <span id="chatMeter"></span>
-        ${busy ? `<span data-run-line>${runLine()}</span>` : `${ready.length} provider${ready.length === 1 ? "" : "s"} · ${(state.skills || []).filter(x => x.enabled).length} skill${(state.skills || []).filter(x => x.enabled).length === 1 ? "" : "s"} active`}
+        ${busy ? `<span data-run-line>${runLine()}</span>` : `${setupNeeded() ? "No model set up" : ready.length + (ready.length === 1 ? " provider" : " providers")} · ${(state.skills || []).filter(x => x.enabled).length} skill${(state.skills || []).filter(x => x.enabled).length === 1 ? "" : "s"} active`}
         ${jevReady() ? ` · <span title="Jev is routing, judging and gating this run">Jev on</span>` : ""}
       </p>
     </footer>
@@ -13640,7 +13661,7 @@ async function diagnostics() {
   add("Bridge", state.bridge.connected ? "connected · v" + state.bridge.version + (state.bridge.native ? " (built in)" : "") : "not connected", state.bridge.connected || !NATIVE);
   add("Providers ready", configuredProviders().join(", ") || "none", configuredProviders().length > 0);
   add("Free mode", state.settings.freeMode ? "on" : "off");
-  add("MCP servers", mcpServers().length ? mcpServers().map(s => (s.name || s.url) + ": " + (MCP.status.get(s.id)?.state || "not connected")).join(" · ") : "none");
+  add("MCP servers", mcpServers().length ? mcpServers().map(s => mcpHost(s.url) + ": " + (MCP.status.get(s.id)?.state || "not connected")).join(" · ") : "none");
   // Deployment readiness (Forge 5 "Vercel audit"): where keys live, and the headers this origin sends.
   const keysHere = Object.keys(state.keys || {}).filter(k => state.keys[k]).length;
   add("Keys stored in this browser", keysHere ? keysHere + " provider(s)" + (state.settings.persistKeys ? " (remembered on this device)" : " (this session only)") : "none");
@@ -13657,6 +13678,14 @@ async function diagnostics() {
   if (navigator.deviceMemory) add("Device memory", navigator.deviceMemory + " GB");
   add("Speech", ("speechSynthesis" in window ? "read-aloud available" : "read-aloud unavailable") + " · " + ((window.SpeechRecognition || window.webkitSpeechRecognition) ? "dictation available" : "dictation unavailable"));
   add("User agent", navigator.userAgent);
+  return out;
+}
+/* A server's path or name can carry a secret, so only its host is told. */
+function mcpHost(url) { try { return new URL(url).host } catch { return "server" } }
+/* What "Copy" puts on the clipboard, often pasted into a public issue. The rows hold no secrets; this makes sure of it. */
+function diagnosticsText(rows) {
+  let out = rows.map(d => d.k + ": " + d.v).join("\n");
+  for (const k of knownSecrets()) if (typeof k === "string" && k.length >= 6) out = out.replaceAll(k, "[removed]");
   return out;
 }
 function renderToolsView() {
@@ -14234,7 +14263,7 @@ function runMarkdown(swarm) {
    what may run without asking, what it may cost, and where data and keys go. */
 const SETTINGS_KEPT = new Set(("bridgeUrl bridgeToken bridgeAuto forceBridge remoteTermUrl remoteTermToken cdpUrl customBase s1Endpoint unkernelUrl novncUrl linuxWisp mpStun vault cliCwd termShell preferredCompute useVercelPty " +
   "approveTools approveList computeApproval autoCompute computeTools autoResume sandboxKeep browserMode browserAllowLocal webAllowDomains webBlockDomains dataCollection includeWorkspace persistKeys exportSkillsToCli " +
-  "jevGating jevRules selfUnblock unblockDepth unblockHelpers budgetUsd stopOnBudget routeDayBudget routeBudgetAction freeMode freeAutoSetup memoryPaidOk dreamEnabled webllmEnabled " +
+  "jevGating jevRules selfUnblock unblockDepth unblockHelpers budgetUsd stopOnBudget routeDayBudget routeBudgetAction freeMode freeAutoSetup setupDone memoryPaidOk dreamEnabled webllmEnabled " +
   "beaconRead beaconWrite beaconAuto mpShare mpShareCli mpShareBoard mpAutoAllow mpPerHour mpRoom mpUseInFree").split(" "));
 const SETTINGS_SECRET = /key$|keys$|token$|secret|password|passphrase|vault|credential|authorization/i;
 /* Addresses and passwords of this device. Even a safety copy does not hold the secrets, so restoring one keeps these. */
@@ -14264,12 +14293,15 @@ function workspaceBundle(includeKey = false, local = false) {
   d.counts = Object.fromEntries(DATA_STORES.map(k => [k, d[k].length]));
   return d;
 }
+function knownSecrets() {
+  const s = state.settings;
+  return [...Object.values(state.keys), ...Object.values(state.searchKeys), s.bridgeToken, s.remoteTermToken, ...(s.mcpServers || []).map(x => x.token), ...(s.vault || []).map(x => x.value)];
+}
 function exportWorkspace(includeKey = false, local = false) {
   let out = JSON.stringify(workspaceBundle(includeKey, local), null, local ? 0 : 2);
   if (includeKey) return out;
   // A key pasted into a chat or an automation must not leave with the file either.
-  const s = state.settings, known = [...Object.values(state.keys), ...Object.values(state.searchKeys), s.bridgeToken, s.remoteTermToken, ...(s.mcpServers || []).map(x => x.token), ...(s.vault || []).map(x => x.value)];
-  for (const k of known) if (typeof k === "string" && k.length >= 16) out = out.replaceAll(JSON.stringify(k).slice(1, -1), "[removed]");
+  for (const k of knownSecrets()) if (typeof k === "string" && k.length >= 16) out = out.replaceAll(JSON.stringify(k).slice(1, -1), "[removed]");
   return out;
 }
 
@@ -14733,8 +14765,9 @@ function focusBack(f) {
 const DLG = { kind: "", el: null, opener: null };
 function dialogSync() {
   const dock = LIVE.dom?.root, full = !!dock && !dock.hidden && dock.classList.contains("full");
-  const el = full ? dock : state.chatsOpen ? $(".chats-drawer") : state.sideDrawer && state.layout !== "simple" && matchMedia("(max-width: 940px)").matches ? $(".side") : null;
-  const kind = !el ? "" : full ? "dock" : state.chatsOpen ? "chats" : "menu", was = DLG.kind, left = DLG.el;
+  const sheet = $(".app-sheet>.shell-sheet-box");
+  const el = sheet || (full ? dock : state.chatsOpen ? $(".chats-drawer") : state.sideDrawer && state.layout !== "simple" && matchMedia("(max-width: 940px)").matches ? $(".side") : null);
+  const kind = !el ? "" : sheet ? "sheet" : full ? "dock" : state.chatsOpen ? "chats" : "menu", was = DLG.kind, left = DLG.el;
   if (dock && !full && dock.hasAttribute("aria-modal")) ["role", "aria-modal", "tabindex"].forEach(n => dock.removeAttribute(n));
   if (el) { el.setAttribute("role", "dialog"); el.setAttribute("aria-modal", "true"); el.tabIndex = -1 }
   if (kind && !was) DLG.opener = focusMark(document.activeElement);
@@ -14743,7 +14776,7 @@ function dialogSync() {
   if (el) { if (!el.contains(on) && !dialogOver(on)) el.focus({ preventScroll: true }) }
   else if (was) {
     const o = DLG.opener; DLG.opener = null;
-    if ((on === document.body || left?.contains(on) || on.closest(".side")) && !focusBack(o)) $({ chats: '[data-action="chats-toggle"]', menu: '[data-action="side-open"]', dock: "#dockPill" }[was])?.focus({ preventScroll: true });
+    if ((on === document.body || left?.contains(on) || on.closest(".side")) && !focusBack(o)) $({ chats: '[data-action="chats-toggle"]', menu: '[data-action="side-open"]', dock: "#dockPill", sheet: '[data-action="side-open"],#chatInput' }[was])?.focus({ preventScroll: true });
   }
 }
 /* Things that may sit on top of a dialog and take the focus from it. */
@@ -14758,7 +14791,8 @@ document.addEventListener("keydown", e => {
 document.addEventListener("keydown", e => {
   if (e.key !== "Escape" || e.defaultPrevented || !DLG.kind || dialogOver(e.target)) return;
   e.preventDefault(); e.stopImmediatePropagation();          // closes the dialog, and does not also stop the run
-  if (DLG.kind === "dock") { if (LIVE.full && window.innerWidth >= 900) { LIVE.full = false; dockSchedule(true) } else dockClose() }
+  if (DLG.kind === "sheet") { sheetClose(); render() }
+  else if (DLG.kind === "dock") { if (LIVE.full && window.innerWidth >= 900) { LIVE.full = false; dockSchedule(true) } else dockClose() }
   else { state.chatsOpen = DLG.kind === "chats" ? false : state.chatsOpen; if (DLG.kind === "menu") state.sideDrawer = false; state.exportingId = null; render() }
 });
 /* Every field gets a spoken name from the label you can see next to it, and a button that is only an icon gets its tooltip. */
@@ -14819,7 +14853,7 @@ function render() {
 
   if (state.layout === "simple") {
     document.body.dataset.layout = "simple";
-    appHtml(renderSimple() + renderChatsDrawer());
+    appHtml(renderSimple() + renderChatsDrawer() + sheetHtml());
     $("#mobileNav").innerHTML = ""; state._navHtml = "";
   } else {
     document.body.dataset.layout = "advanced";
@@ -14829,7 +14863,7 @@ function render() {
     PULSE.unseen[g.id] = 0;
     d.dataset.side = sideMode();
     appHtml(`<div class="shell">${renderRail()}<div class="main">${renderTopbar(g)}<div class="stage" id="stage">${renderView()}</div></div></div>`
-      + (state.sideDrawer ? `<div class="side-scrim" data-action="side-toggle"></div>` : "") + renderChatsDrawer());
+      + (state.sideDrawer ? `<div class="side-scrim" data-action="side-toggle"></div>` : "") + renderChatsDrawer() + sheetHtml());
     // Rewrite the bottom bar only when it changes: replacing a button between
     // finger-down and finger-up turns the tap into a click on the bar itself.
     const navHtml = GROUPS.slice(0, 4).map(x =>
@@ -14848,7 +14882,7 @@ function render() {
       try { if (keep.s != null) n.setSelectionRange(keep.s, keep.e) } catch {}
     }
   }
-  nameControls($("#app"));
+  setupFill(); nameControls($("#app"));
   afterRender(wasAtBottom);
   dialogSync(); sayRun();
   paintLive();
@@ -14878,16 +14912,16 @@ function afterRender(stickBottom = true) {
 function runStatus() {
   const busy = RUN.active, ready = configuredProviders();
   return {
-    kind: busy ? "busy" : ready.length ? "ok" : "warn",
+    kind: busy ? "busy" : ready.length && !setupNeeded() ? "ok" : "warn",
     text: busy ? `Working · hop ${RUN.hop} · ${RUN.metrics.agents} agent${RUN.metrics.agents === 1 ? "" : "s"} · ${costText(RUN.metrics)}`
-      : ready.length ? `Ready · ${ready.length} provider${ready.length === 1 ? "" : "s"}${state.bridge.connected ? " · bridge" : ""}${state.settings.freeMode ? " · free" : ""}` : "No provider yet"
+      : ready.length && !setupNeeded() ? `Ready · ${ready.length} provider${ready.length === 1 ? "" : "s"}${state.bridge.connected ? " · bridge" : ""}${state.settings.freeMode ? " · free" : ""}` : "No provider yet"
   };
 }
 function renderRail() {
   const g = groupOf(state.view), st = runStatus(), mode = sideMode();
   return `<aside class="side" aria-label="Sections">
     <div class="side-top">
-      <div class="logo" title="${APP} ${APP_VERSION}">SW</div>
+      <button class="logo" data-action="about" title="About ${APP} ${APP_VERSION}" aria-label="About ${APP}">SW</button>
       <span class="side-name">${APP}</span>
       <button class="icon-btn side-toggle" data-action="side-toggle" title="${mode === "collapsed" ? "Expand" : "Minimise"} the menu (${MOD}B)" aria-label="Toggle menu">${mode === "collapsed" ? I.panelLeftOpen : I.panelLeftClose}</button>
     </div>
@@ -14900,6 +14934,7 @@ function renderRail() {
       <button class="side-link" data-action="shell-keys" title="Keyboard shortcuts (?)"><span class="gi">${I.keyboard}</span><span class="side-label">Shortcuts</span></button>
       <button class="side-link" data-action="theme-next" title="Next theme (${esc(state.skin.base)})"><span class="gi">${I.contrast}</span><span class="side-label">Theme: ${esc(state.skin.base)}</span></button>
       <button class="side-link" data-action="layout-simple" title="Just the chat"><span class="gi">${I.panelTop}</span><span class="side-label">Simple window</span></button>
+      <button class="side-link" data-action="news" title="What's new"><span class="gi">${I.sparkles}</span><span class="side-label">What's new</span></button>
     </div>
   </aside>`;
 }
@@ -14982,8 +15017,6 @@ function renderOrchestrator() {
        <button class="btn" data-nav="dod">Definition of Done</button>
        <button class="btn" data-action="new-session">New session</button>
        ${sw ? `<button class="btn" data-action="export-run">Export this run</button>` : ""}`)}
-
-    ${!configuredProviders().length ? `<div class="banner warn"><span>${I.triangleAlert}</span><div><b>No provider configured.</b> The app runs offline in local-draft mode, but no model will actually answer. Add an OpenRouter key, sign in with one click, or paste a z.ai GLM Coding Plan key. <button class="btn tiny" data-nav="providers">Set up a provider</button></div></div>` : ""}
     ${state.approvalQueue.length ? renderApprovalBar() : ""}
 
     <div class="chat-layout">
@@ -15067,6 +15100,7 @@ function renderOrchestrator() {
 }
 
 function emptyChat() {
+  const setup = setupInline(); if (setup) return setup;
   return `<div class="msg assistant"><div class="msg-meta"><span>Orchestrator</span></div><div class="bubble">
     <b>What should the swarm do?</b>
     <p class="subtle">Pick a starter to fill the box, then edit and send it. Type @ to name a role, a model, a file or an artifact, and / for saved prompts.</p>
@@ -15929,6 +15963,9 @@ function cmdkCommands() {
   c.push({ label: "New session", key: "session", run: newSession });
   c.push({ label: "Refresh the OpenRouter catalogue", key: "models", run: () => loadModels() });
   c.push({ label: "Check providers and API keys", key: "models", run: () => go("providers") });
+  c.push({ label: "Run setup again", key: "models", run: setupOpen });
+  c.push({ label: "What's new", key: "help", run: newsOpen });
+  c.push({ label: "About " + APP, key: "help", run: aboutOpen });
   c.push({ label: "Run the self-test", key: "debug", run: selfTest });
   c.push({ label: "Export this run as Markdown", key: "export", run: exportRunMd });
   c.push({ label: "Export the whole workspace", key: "export", run: () => download("swarm-os-workspace.json", exportWorkspace(false)) });
@@ -15986,7 +16023,7 @@ function gotoRef(ref) {
   if (kind === "audit") { state.auditFilter = { ...(state.auditFilter || {}), ref: ref.slice(6) }; return go("activity") }
   if (kind === "view") return go(a);
 }
-function go(view) { state.sideDrawer = false; state.view = view; state.selectedRun = null; render(); window.scrollTo({ top: 0, behavior: state.skin.motion === "none" ? "auto" : "smooth" }) }
+function go(view) { state.sideDrawer = false; sheetClose(); state.view = view; state.selectedRun = null; render(); window.scrollTo({ top: 0, behavior: state.skin.motion === "none" ? "auto" : "smooth" }) }
 function newSession(opts = {}) {
   const s = { id: uid("sess"), title: opts.temporary ? "Temporary chat" : "New session", created: ts(), updated: ts(), messages: [], temporary: !!opts.temporary };
   state.sessions.unshift(s); state.currentSessionId = s.id; state.currentSwarmId = null;
@@ -16139,6 +16176,7 @@ function bind() {
     if (el.id === "auditQ") { state.auditFilter = { ...(state.auditFilter || {}), q: el.value }; return scheduleRender(200) }
     if (el.id === "fileSearch") { state.fileFilter = el.value; return scheduleRender(220) }
     if (el.id === "modelSearch") { state.modelQuery = el.value; return scheduleRender(220) }
+    if (el.id === "setupKey") { SETUP.key = el.value; if (SETUP.result || SETUP.run) { SETUP.run++; SETUP.busy = false; SETUP.result = null; scheduleRender(0) } return }
     if (d.key) { state.keys[d.key] = el.value.trim(); saveKeys(); return }
     if (d.searchKey) { state.searchKeys[d.searchKey] = el.value.trim(); saveKeys(); return }
     if (el.id === "skillBrief") { state.skillBrief = el.value; return }
@@ -16184,6 +16222,7 @@ function bind() {
       if (d.set === "blueprint") toast(BLUEPRINTS[el.value]?.desc || "");
       if (d.set === "notifyWhenAway") { if (el.checked) await notifyAllow(); scheduleRender(0) }
       await saveSettings();
+      if (d.set === "persistKeys") await saveKeys();     // ticked: keep them now; unticked: forget the stored copy now
       if (["preset", "transport", "orchestratorModel"].includes(d.set)) render();
       return;
     }
@@ -16350,6 +16389,24 @@ async function doAction(action, el) {
 
     case "load-models": return loadModels();
     case "or-oauth": return startOpenRouterOAuth();
+    case "setup-oauth": LS.set("swarmos.setup", "1"); return startOpenRouterOAuth();
+    case "setup-open": return setupOpen();
+    case "setup-how": setupForget(); SETUP.how = SETUP.how === el.dataset.how ? "" : el.dataset.how; return render();
+    case "setup-provider": setupForget(); SETUP.pid = el.value; return render();
+    case "setup-pick": SETUP.pick[el.dataset.pid] = el.value; return;
+    case "setup-rescan": return setupRescan();
+    case "setup-local": return setupLocalUse(el.dataset.pid);
+    case "setup-copy": return copyText(SETUP_OLLAMA[Number(el.dataset.i)]);
+    case "setup-anyway": return setupSaveAnyway();
+    case "setup-bridge": sheetClose(); return shellGo("bridge");
+    case "setup-providers": sheetClose(); return shellGo("providers");
+    case "setup-skip": case "setup-start": return setupEnd(action === "setup-start");
+    case "sheet-close": sheetClose(); return render();
+    case "news": return newsOpen();
+    case "news-dismiss": newsSeen(); return render();
+    case "news-go": return shellGo(el.dataset.view);
+    case "about": return aboutOpen();
+    case "about-copy": return SHEETS.diag && copyText(diagnosticsText(SHEETS.diag));
     case "side-toggle": return toggleSide();
     case "board-mode": { state.boardMode = el?.dataset.m; return render() }
     case "board-src": { state.boardSource = el?.dataset.s; state.nbSel = null; return render() }
@@ -16584,7 +16641,7 @@ async function doAction(action, el) {
     case "req-preview": try { state.reqPreview = requestPreview() } catch (e) { toast("Could not build a preview: " + e.message) } return render();
     case "req-copy": return copyText(state.reqPreview?.curl || "");
     case "diag-run": state.diag = await diagnostics(); return render();
-    case "diag-copy": return copyText((state.diag || []).map(d => d.k + ": " + d.v).join("\n"));
+    case "diag-copy": return copyText(diagnosticsText(state.diag || []));
     case "web-preset": { const pr = SOURCE_PRESETS[el.dataset.preset]; if (!pr) return; state.settings.webAllowDomains = pr.allow; await saveSettings(); toast("Sources: " + pr.label); return render() }
     case "skin-css": return copyText(":root{\n" + ["bg", "bg2", "panel", "text", "muted", "accent", "accent2", "blue", "violet", "green"].map(k => "  --" + k + ": " + state.skin[k] + ";").join("\n") + "\n  --radius: " + state.skin.radius + "px;\n  --blur: " + state.skin.blur + "px;\n}");
     case "preset-add": {
@@ -17628,8 +17685,10 @@ async function boot() {
   if (qs.get("code")) {
     const ok = await completeOpenRouterOAuth(qs.get("code"));
     history.replaceState({}, "", location.pathname);
-    if (ok) state.view = "providers";
+    if (ok && LS.get("swarmos.setup")) { SETUP.step = "last"; SETUP.note = "Signed in to OpenRouter."; state.sheet = "setup" }
+    else if (ok) state.view = "providers";
   }
+  LS.remove("swarmos.setup");
 
   // Inside the macOS app the bridge is built in: take its URL and this
   // launch's token instead of asking anyone to paste one.
@@ -17664,6 +17723,8 @@ async function boot() {
     }
   }
 
+  if (!state.settings.setupDone && setupWorks()) { state.settings.setupDone = true; await saveSettings() }
+  newsBoot(!savedSettings && !state.sessions.length);
   state.ready = true;
   bind();
   dockMount();
@@ -19787,9 +19848,9 @@ function chatTray() {
     CHATX.queue.filter(q => q.sid === state.currentSessionId).map(q => `<span class="chat-att queued">${I.clock}<span>${q.held ? "Held, you stopped the run" : "Queued"}: ${esc(q.text.slice(0, 90) || q.attachments.length + " file(s)")}</span>${q.held ? `<button data-action="chat-qsend" data-q="${q.id}" style="width:auto;padding:0 8px">Send now</button>` : ""}<button data-action="chat-qdel" data-q="${q.id}" aria-label="Move this queued message back to the box">${I.pencil}</button></span>`).join("")}</div>`;
 }
 function chatBar() {
-  if (!currentSession().messages.length) return "";
+  if (!currentSession().messages.length) return newsLine();
   const f = CHATX.find;
-  return `<div class="chat-bar">${f.open ? `<input id="chatFind" placeholder="Find in this chat" aria-label="Find in this chat" value="${esc(f.q)}" autocomplete="off"><span id="chatFindN" class="nowrap" role="status"></span><button class="icon-btn" data-action="chat-find-prev" aria-label="Previous match">${I.chevronUp}</button><button class="icon-btn" data-action="chat-find-next" aria-label="Next match">${I.chevronDown}</button><button class="icon-btn" data-action="chat-find" aria-label="Close find">${I.x}</button>`
+  return `${newsLine()}${setupLine()}<div class="chat-bar">${f.open ? `<input id="chatFind" placeholder="Find in this chat" aria-label="Find in this chat" value="${esc(f.q)}" autocomplete="off"><span id="chatFindN" class="nowrap" role="status"></span><button class="icon-btn" data-action="chat-find-prev" aria-label="Previous match">${I.chevronUp}</button><button class="icon-btn" data-action="chat-find-next" aria-label="Next match">${I.chevronDown}</button><button class="icon-btn" data-action="chat-find" aria-label="Close find">${I.x}</button>`
     : `<button class="btn tiny" data-action="chat-find">${I.search} Find</button><button class="btn tiny" data-action="chat-copy-all">${I.copy} Copy chat</button>`}</div>`;
 }
 function chatJump() { return `<div class="chat-jumpwrap"><button id="chatJump" class="btn small chat-jump" data-action="chat-jump" hidden>${I.arrowDown} <span>Jump to latest</span></button></div>${chatHook()}` }
@@ -19814,7 +19875,7 @@ function chatAfter() {
 function chatJumpPaint() {
   const b = $("#chatJump"); if (!b) return;
   const n = currentSession().messages.length; if (CHATX.top == null) CHATX.seen = n;
-  b.hidden = CHATX.top == null; b.querySelector("span").textContent = n > CHATX.seen ? (n - CHATX.seen) + " new below" : RUN.active ? "Reply is being written below" : "Jump to latest";
+  b.hidden = CHATX.top == null || !n; b.querySelector("span").textContent = n > CHATX.seen ? (n - CHATX.seen) + " new below" : RUN.active ? "Reply is being written below" : "Jump to latest";
 }
 function chatMeter() {
   const el = $("#chatMeter"), ta = $("#chatInput"); if (!el || !ta) return;
@@ -19854,12 +19915,220 @@ const CHAT_STARTERS = [
   ["chartColumn", "Compare models", "Ask three different models how they would price a small B2B tool, then show me where they disagree and why."]
 ];
 function chatConnected() {
-  const r = configuredProviders(), adv = state.layout === "advanced", clis = (state.bridge.clis || []).filter(c => c.installed).length;
-  return `<div class="chat-conn">${r.length ? `<span>Connected now:</span>${r.slice(0, 6).map(p => `<span class="pill ok">${esc(providerCfg(p).label)}</span>`).join("")}${r.length > 6 ? `<span>and ${r.length - 6} more</span>` : ""}`
-    : `<span>No provider is set up yet, so nothing will run.</span><button class="btn tiny" data-action="or-oauth">Sign in with OpenRouter</button><button class="btn tiny" ${adv ? `data-nav="providers"` : `data-action="layout-advanced-providers"`}>Add a key</button>`}
+  const r = configuredProviders(), clis = (state.bridge.clis || []).filter(c => c.installed).length;
+  return `<div class="chat-conn">${r.length && !setupNeeded() ? `<span>Connected now:</span>${r.slice(0, 6).map(p => `<span class="pill ok">${esc(providerCfg(p).label)}</span>`).join("")}${r.length > 6 ? `<span>and ${r.length - 6} more</span>` : ""}`
+    : SETUP_NONE}
     <span class="pill">${state.bridge.connected ? `Bridge on${clis ? `, ${clis} CLI${clis === 1 ? "" : "s"}` : ""}` : "Bridge off"}</span><span class="pill">${state.files.length} workspace file${state.files.length === 1 ? "" : "s"}</span></div>`;
 }
 function chatStart() { return `<div class="chat-start">${CHAT_STARTERS.map(([i, t, p]) => `<button data-example="${esc(p)}"><b>${I[i]}${esc(t)}</b><span>${esc(p)}</span></button>`).join("")}</div>${chatConnected()}` }
+/* ------------------------------------------------------- first-time setup
+   Shown until a model that really answers is chosen. The no-key services count
+   as "ready" from the start, but nothing uses them until free mode is on or one
+   is picked, so they do not count as set up here. */
+const SETUP = { how: "", step: "", pid: "openrouter", key: "", pick: {}, busy: false, run: 0, result: null, note: "", looked: false };
+const SETUP_OLLAMA = ["brew install ollama && ollama serve", "ollama pull qwen2.5-coder:7b"];
+const SETUP_NONE = `<span>No provider is set up yet, so nothing will run.</span><button class="btn tiny" data-action="setup-open">Set up a model</button>`;
+function setupWorks() {
+  const s = state.settings;
+  if (configuredProviders().some(pid => { const p = providerCfg(pid); return !p.keyless && !["preset", "jev"].includes(p.wire) })) return true;
+  return s.freeMode ? freeCandidates().length > 0 : setupSlotOk(s.orchestratorModel);
+}
+function setupSlotOk(ref) { const r = parseRef(ref), base = r.provider === "preset" ? presetById(r.model)?.base : ref; return !!base && providerReady(parseRef(base).provider) }
+function setupNeeded() { return !setupWorks() }
+function setupInline() {
+  if (state.sheet === "setup") return "";
+  return SETUP.step === "last" || !state.settings.setupDone && (SETUP.how || setupNeeded()) ? setupCard() : "";
+}
+function setupLine() {
+  if (SETUP.step === "last" && state.sheet !== "setup") SETUP.step = "";       // the chat has begun, so the last step is over
+  return setupNeeded() ? `<div class="app-line">${SETUP_NONE}</div>` : "";
+}
+function setupCard() {
+  if (SETUP.step === "last") return setupLast();
+  const opt = (how, icon, title, text, body) => `<div class="setup-opt ${SETUP.how === how ? "on" : ""}"><button class="setup-pick" data-action="${body ? "setup-how" : "setup-oauth"}" data-how="${how}" ${body ? `aria-expanded="${SETUP.how === how}"` : ""}>${I[icon]}<span><b>${title}</b><small>${text}</small></span>${body ? I.chevronRight : I.externalLink}</button>${body && SETUP.how === how ? `<div class="setup-body">${body()}</div>` : ""}</div>`;
+  return `<div class="setup" data-setup>
+    <h2>Pick how Swarm OS should think.</h2><p>It needs a model to answer you. You can change this at any time in Settings, Providers.</p>
+    ${opt("local", "cpu", "A model on this computer", "Free, private and without limits. Needs a model app such as Ollama or LM Studio.", setupLocal)}
+    ${opt("oauth", "logIn", "Sign in with OpenRouter", "One account for hundreds of models. Some are free, and free mode can stay on so you are never charged. Needs a free account.")}
+    ${opt("key", "keyRound", "Paste a key", "You pay the provider for what you use; some have a free tier. Needs an API key from their site.", setupKeyForm)}
+    <div class="setup-foot"><button class="setup-skip" data-action="setup-skip">Skip for now</button><p>Until a model is set up, you only get an offline draft, not a real answer.</p></div></div>`;
+}
+/* The bridge looks for model servers on the computer it runs on. A cloud bridge runs elsewhere. */
+function setupLocal() {
+  const b = state.bridge, here = b.connected && !b.cloud;
+  const found = (here ? b.localServers || [] : []).map(l => ({ l, ids: (l.models || []).filter(id => !/embed/i.test(id)) }));
+  const again = `<button class="btn small" data-action="setup-rescan" ${SETUP.busy ? "disabled" : ""}>${SETUP.busy ? "Looking…" : "Check again"}</button>`;
+  if (!here) return `<p>${HOSTED ? "This page runs on the web, so it cannot see models on your computer. That needs the Mac app, or the bridge running on this computer." : "To see models on this computer, the app needs its bridge, and the bridge is not connected."}</p><div class="row"><button class="btn small primary" data-action="setup-bridge">Bridge &amp; CLIs</button>${again}</div>`;
+  const cmd = i => `<div class="setup-cmd"><code>${esc(SETUP_OLLAMA[i])}</code><button class="btn tiny" data-action="setup-copy" data-i="${i}" aria-label="Copy the ${i ? "second" : "first"} command">${I.copy} Copy</button></div>`;
+  const list = found.filter(x => x.ids.length);
+  if (list.length) return list.map(({ l, ids }) => `<div class="setup-model"><b>${esc(l.name || providerCfg(l.provider).label)}</b>
+      <select data-action-change="setup-pick" data-pid="${esc(l.provider)}" aria-label="Model from ${esc(l.name || l.provider)}">${ids.slice(0, 200).map(id => `<option value="${esc(id)}" ${SETUP.pick[l.provider] === id ? "selected" : ""}>${esc(id)}</option>`).join("")}</select>
+      <button class="btn small primary" data-action="setup-local" data-pid="${esc(l.provider)}">Use this</button></div>`).join("") + `<div class="row">${again}</div>`;
+  return `<p role="status">${found.length ? esc(found.map(x => x.l.name).join(", ")) + " is running but has no chat model yet. Download one:" : (SETUP.looked ? "Still no model server found." : "No model server found on this computer.") + " The quickest start is Ollama. Run this in a terminal and leave it open:"}</p>
+    ${found.length ? "" : cmd(0) + "<p>Then, in a second terminal window, download a model:</p>"}${cmd(1)}<div class="row">${again}</div>`;
+}
+function setupProviders() { return PROVIDER_IDS.filter(pid => { const p = providerCfg(pid); return p.auth !== "none" && p.models && !p.sharesKeyWith && pid !== "custom" && (!needsBridge(pid) || state.bridge.connected) }) }
+function setupKeyForm() {
+  const all = setupProviders(), pid = all.includes(SETUP.pid) ? SETUP.pid : (SETUP.pid = all[0]), p = providerCfg(pid), r = SETUP.result;
+  return `<form class="setup-body" style="padding:0" data-setup-form autocomplete="off">
+    <div><label for="setupProvider">Provider</label><select id="setupProvider" data-action-change="setup-provider">${all.map(x => `<option value="${x}" ${x === pid ? "selected" : ""}>${esc(providerCfg(x).label)}</option>`).join("")}</select></div>
+    <div><label for="setupKey">Key</label><input id="setupKey" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="${esc(p.keyHint || "API key")}"></div>
+    ${r ? `<div class="banner ${r.kind === "refused" || r.kind === "bad" ? "bad" : "warn"}" role="alert"><span>${I.triangleAlert}</span><div>${esc(r.text)}</div></div>` : ""}
+    <div class="row"><button class="btn small primary" type="submit" ${SETUP.busy ? "disabled" : ""}>${SETUP.busy ? "Checking…" : "Check and save"}</button>
+      ${r && r.kind !== "bad" ? `<button class="btn small" type="button" data-action="setup-anyway">Save anyway</button>` : ""}
+      ${p.keyUrl ? `<a class="btn small" href="${esc(p.keyUrl)}" target="_blank" rel="noopener noreferrer">Get a key</a>` : ""}</div>
+    <p>The check only asks ${esc(p.label)} ${p.keyCheck ? "about the key and" : ""} for its list of models. It costs nothing. Other providers are in <button class="setup-skip" type="button" style="padding:0" data-action="setup-providers">Providers</button>.</p></form>`;
+}
+function setupLast() {
+  const s = state.settings, keys = Object.values(state.keys).some(Boolean);
+  return `<div class="setup" data-setup><h2>Almost done.</h2>
+    ${SETUP.note ? `<div class="banner ok" role="status"><span>${I.circleCheck}</span><div>${esc(SETUP.note)}</div></div>` : ""}
+    <label class="check"><input type="checkbox" data-action-change="free-toggle" ${s.freeMode ? "checked" : ""}><span><b>Free mode</b><br>Only use models that cost nothing. They can be slower and run out for the day. Turn it off to use paid models too.</span></label>
+    <div class="setup-day"><label for="setupDay">Most to spend in a day ($)</label><input id="setupDay" type="number" min="0" step="0.25" inputmode="decimal" value="${esc(s.routeDayBudget || 0)}" data-set-num="routeDayBudget"></div><p>${s.routeBudgetAction === "free" ? "After that, only free models are used that day." : "Work stops when a day reaches this amount."} 0 means no daily limit.</p>
+    <label class="check"><input type="checkbox" data-set="notifyWhenAway" ${notifyReady() ? "checked" : ""}><span>Tell me when a run ends or needs me while I am away</span></label>
+    ${keys ? `<label class="check"><input type="checkbox" data-set="persistKeys" ${s.persistKeys ? "checked" : ""}><span>Remember my keys in this browser. Otherwise they are forgotten when you close or reload the page.</span></label>` : ""}
+    <div class="setup-foot"><button class="btn primary" data-action="setup-start">Start</button></div></div>`;
+}
+/* The typed key lives here and in the field, never in the markup, a log or a setting, and is dropped as soon as it is saved or the choice changes. */
+function setupForget() { SETUP.run++; SETUP.key = ""; SETUP.result = null; SETUP.busy = false }
+function setupFill() { const i = $("#setupKey"); if (i && i.value !== SETUP.key) i.value = SETUP.key }
+function setupOpen() { setupForget(); Object.assign(SETUP, { how: "", step: "", note: "", looked: false }); sheetOpen("setup") }
+async function setupEnd(start) {
+  setupForget(); Object.assign(SETUP, { how: "", step: "", note: "" }); state.sheet = "";
+  state.settings.setupDone = true; render();
+  if (start) $("#chatInput")?.focus();
+  await saveSettings();
+}
+async function setupRescan() {
+  if (SETUP.busy) return;
+  const run = ++SETUP.run; SETUP.busy = true; render();
+  await bridgeHello(false);
+  if (run !== SETUP.run) return render();
+  SETUP.busy = false; SETUP.looked = true; render();
+}
+async function setupLocalUse(pid) {
+  const l = localServer(pid), ids = (l?.models || []).filter(id => !/embed/i.test(id)), id = ids.includes(SETUP.pick[pid]) ? SETUP.pick[pid] : ids[0];
+  if (!id) return toast("That model server has stopped. Start it, then check again.");
+  FREE_SLOTS.forEach(k => { state.settings[k] = makeRef(pid, id) });
+  await setupDoneWith(id + " runs on this computer and is ready.");
+}
+async function setupDoneWith(note) {
+  setupForget(); Object.assign(SETUP, { step: "last", note });
+  state.settings.setupDone = true; await saveSettings(); render();
+  const box = $("[data-setup]")?.closest(".messages,.simple-main,.shell-sheet-body"); if (box) box.scrollTop = 0;
+}
+/* Is this key good? Asks the provider's own model list, or its key page where it has one, and nothing that is billed. The key
+   goes to that provider's own address only, never follows a redirect, and no answer text is shown, since it may repeat the key.
+   kind: ok, bad (not sent), refused, limited, unproven, unreachable. */
+async function setupCheckKey(pid, key) {
+  const p = providerCfg(pid), name = p.label, no = (kind, text) => ({ kind, text, ids: [] });
+  if (!key) return no("bad", "Paste a key first.");
+  if (!/^[\x21-\x7e]{8,}$/.test(key)) return no("bad", "That does not look like a whole key: it is very short, or has spaces or unusual characters in it. Copy it again.");
+  const owner = /^sk-or-/.test(key) ? "openrouter" : /^sk-ant-/.test(key) ? "anthropic" : "";
+  if (owner && owner !== pid) return no("bad", "That looks like a key for " + providerCfg(owner).label + ", so it was not sent to " + name + ". Pick " + providerCfg(owner).label + " above.");
+  const get = async (path, k) => {
+    const list = path === p.models, url = (list && p.modelsBase || providerBase(pid)) + path;
+    const init = { method: "GET", headers: authHeaders(pid, k), redirect: "error", credentials: "omit", cache: "no-store", signal: AbortSignal.timeout(15000) };
+    if (needsBridge(pid) && !(list && p.modelsCors === "direct")) return bridgeFetch(url, init);
+    try { return await fetch(url, init) }
+    catch (e) { if (p.cors !== "auto" || !state.bridge.connected || e.name === "TimeoutError") throw e; return bridgeFetch(url, init) }
+  };
+  const read = async res => { const t = await res.text().catch(() => ""); try { return JSON.parse(t) } catch { return null } };
+  const models = j => (Array.isArray(j) ? j : Array.isArray(j?.data) ? j.data : Array.isArray(j?.models) ? j.models : []).map(m => String(m?.id || m?.name || "")).filter(Boolean);
+  const count = n => n === 1 ? "1 model" : fmtInt(n) + " models";
+  try {
+    const res = await get(p.keyCheck || p.models, key), j = await read(res);
+    if (!res.ok) {
+      if (j?.ok === false && typeof j.error === "string") return no("unreachable", "The bridge could not pass the question on to " + name + ". Check Bridge & CLIs, then try again.");
+      const wrong = res.status === 401 || res.status === 400 && /api.?key|credential|unauthor/i.test(JSON.stringify(j) || "");
+      if (wrong) return no("refused", name + " refused this key. Copy the whole key again, or make a new one on their site.");
+      if (res.status === 403) return no("limited", name + " did not allow this check. The key may be limited, or blocked where you are. You can save it and try a message.");
+      if (res.status === 402) return no("limited", name + " says that this account needs credit. You can save the key now and add credit on their site.");
+      if (res.status === 429) return no("limited", name + " is busy or this key has reached a limit, so the check did not finish. Try again in a minute.");
+      return no("unreachable", name + " answered with an error (" + res.status + "), so the key could not be checked. Try again later.");
+    }
+    if (p.keyCheck) {
+      if (!j?.data) return no("unproven", name + " gave an answer the app does not understand, so the key is not proven.");
+      const ids = await get(p.models, key).then(r => r.ok ? read(r) : null).then(models).catch(() => []);
+      return { kind: "ok", text: "The key works." + (ids.length ? " " + count(ids.length) + " available." : ""), ids };
+    }
+    const ids = models(j);
+    if (!ids.length) return no("unproven", name + " answered, but listed no models, so the key is not proven. You can save it and try a message.");
+    // Some providers show their list to anyone. Then it says nothing about the key, and we must not claim that it does.
+    if (await get(p.models, "").then(r => r.ok, () => false)) return { kind: "unproven", text: name + " answered with " + count(ids.length) + ", but it shows that list to anyone, so this does not prove the key. You can save it and try a message.", ids };
+    return { kind: "ok", text: "The key works. " + count(ids.length) + " available.", ids };
+  } catch (e) {
+    return no("unreachable", e?.name === "TimeoutError" ? name + " did not answer in 15 seconds. Try again in a moment." : "Could not reach " + name + ". Check your internet connection, or a content blocker or VPN that may be in the way, and try again.");
+  }
+}
+async function setupCheck() {
+  if (SETUP.busy) return;
+  const run = ++SETUP.run, pid = SETUP.pid, key = SETUP.key.trim();
+  SETUP.busy = true; SETUP.result = null; render();
+  const r = await setupCheckKey(pid, key);
+  if (run !== SETUP.run) return;                       // closed, or another key or provider since
+  SETUP.busy = false;
+  if (r.kind === "ok") return setupSave(pid, key, r);
+  SETUP.result = r; render(); $("#setupKey")?.focus(); $("[data-setup] .banner")?.scrollIntoView({ block: "nearest" });
+}
+function setupSaveAnyway() {
+  const r = SETUP.result, key = SETUP.key.trim();
+  if (r && r.kind !== "bad" && key) return setupSave(SETUP.pid, key, r);
+}
+async function setupSave(pid, key, r) {
+  const s = state.settings, p = providerCfg(pid);
+  state.keys[pid] = key; setupForget();
+  await saveKeys();                                    // stored on the device only when "Remember" is on
+  // Slots that already have a working model keep it. The others get one from here, or nothing would answer.
+  const known = [...(p.fallbackModels || []), ...CURATED_MODELS.map(m => m.id), ...CURATED_MODELS.map(m => m.id.split("/").pop())];
+  const id = known.find(x => r.ids.includes(x)) || r.ids.find(x => !/embed|whisper|tts|speech|audio|image|dall|moderation|rerank|realtime|transcri|sora|video|ocr/i.test(x)) || p.fallbackModels?.[0];
+  if (id) for (const k of FREE_SLOTS) if (!setupSlotOk(s[k])) s[k] = makeRef(pid, id);
+  loadModels(true, pid);
+  await logEvent("api", p.label + " key saved in setup", { level: "info" });
+  await setupDoneWith(r.kind === "ok" ? p.label + ": " + r.text : p.label + " is saved, but the key is not proven yet. Send a message to find out.");
+}
+document.addEventListener("submit", e => { if (e.target.matches?.("[data-setup-form]")) { e.preventDefault(); setupCheck() } });
+
+/* ------------------------------------------------- sheets: setup, news, about */
+const SHEETS = { diag: null };
+const RELEASES_URL = "https://github.com/CartyChris/swarm-os-mac/releases";
+function sheetOpen(kind) { state.chatsOpen = false; state.sideDrawer = false; state.sheet = kind; render() }
+function sheetClose() { if (state.sheet === "setup") { setupForget(); SETUP.how = ""; SETUP.step = "" } state.sheet = "" }
+function sheetHtml() {
+  const [title, body, foot] = state.sheet === "setup" ? ["Setup", setupCard(), ""] : state.sheet === "news" ? ["What's new", newsBody(), ""] : state.sheet === "about" ? ["About " + APP, aboutBody(), `<button class="btn small" data-action="about-copy" ${SHEETS.diag ? "" : "disabled"}>${I.copy} Copy diagnostics</button>`] : [];
+  return title ? `<div class="shell-sheet app-sheet"><div class="shell-sheet-box" aria-labelledby="sheetTitle"><header><h2 id="sheetTitle">${esc(title)}</h2><button class="icon-btn" data-action="sheet-close" aria-label="Close">${I.x}</button></header><div class="shell-sheet-body">${body}</div>${foot ? `<footer>${foot}</footer>` : ""}</div></div>` : "";
+}
+document.addEventListener("click", e => { if (e.target.classList?.contains("app-sheet")) { sheetClose(); render() } });
+
+/* Newest first. Change APP_VERSION or BUILD with it: that is what brings the line back. */
+const WHATS_NEW = [
+  { title: "Runs survive a reload", text: "If the page closes during a run, the run stays in your history and you can pick it up where it stopped.", view: "runs" },
+  { title: "Honest costs", text: "Unknown prices are shown as unknown, cached tokens are counted, and you can enter a price yourself.", view: "router" },
+  { title: "Safety copies", text: "A daily copy of your chats, runs and settings is kept on this device, and an import shows what it will add first.", view: "backup" },
+  { title: "Automations on their own", text: "Each automation has its own budget and its own Stop, and runs once per schedule even with two tabs open.", view: "automations" },
+  { title: "Notices while you are away", text: "You can be told when a run ends or needs an answer from you.", view: "providers" },
+  { title: "Quicker long chats", text: "Long conversations stay quick, tables and nested lists look right, and a selection stays while a reply is written.", view: "orchestrator" }
+];
+const NEWS = { show: false, mark: APP_VERSION + " " + BUILD };
+function newsBoot(first) { const seen = LS.get("swarmos.seen"); if (seen === NEWS.mark) return; if (first && !seen) newsSeen(); else NEWS.show = true }
+function newsSeen() { NEWS.show = false; LS.set("swarmos.seen", NEWS.mark) }
+function newsLine() { return NEWS.show ? `<div class="app-line"><span>Updated.</span><button class="setup-skip" style="padding:0" data-action="news">See what's new</button><button class="icon-btn" data-action="news-dismiss" aria-label="Dismiss the update note">${I.x}</button></div>` : "" }
+function newsOpen() { newsSeen(); sheetOpen("news") }
+function newsBody() { return WHATS_NEW.map(n => `<div class="news-item"><b>${esc(n.title)}</b><p>${esc(n.text)}</p><button class="btn small" data-action="news-go" data-view="${esc(n.view)}" aria-label="Show me: ${esc(n.title)}">Show me</button></div>`).join("") }
+
+function aboutOpen() {
+  SHEETS.diag = null; sheetOpen("about");
+  diagnostics().then(d => { SHEETS.diag = d; if (state.sheet === "about") render() });
+}
+function aboutBody() {
+  const b = state.bridge, d = SHEETS.diag, of = k => d?.find(x => x.k === k)?.v, build = $('meta[name="swarm-build"]')?.content;
+  const rows = [["Version", APP_VERSION], ["Build", BUILD + (build ? " · " + build : "")], ["Running as", NATIVE ? "Mac app" : HOSTED ? "Web app" : "Local web page"],
+    ["Bridge", b.connected ? (b.native ? "Built in, connected" : b.cloud ? "Cloud, connected" : "Connected") + " · v" + b.version : "Not connected"], ["Storage used", d ? of("Storage used") || "This browser does not say" : "Checking…"]];
+  return `<dl class="about-rows">${rows.map(([k, v]) => `<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join("")}</dl>
+    <p class="about-text"><a href="${RELEASES_URL}" target="_blank" rel="noopener noreferrer">All releases on GitHub</a></p>
+    <p class="about-text">Built in: xterm.js (MIT) and Lucide icons (ISC, parts MIT). Loaded only when you use them: noVNC (MPL-2.0), WebLLM (Apache-2.0) and unkernel (MIT, with a GPL-2.0 Linux kernel). The review workflow follows Google's elephant-goldfish-model (Apache-2.0). The full list is in THIRD_PARTY_NOTICES.md in the repository.</p>
+    ${d ? `<details class="about-diag"><summary>What the diagnostics say</summary><pre>${esc(diagnosticsText(d))}</pre></details>` : ""}`;
+}
 /* ---- the @ picker ---- */
 function chatAtClose() { if (CHATX.at.el) CHATX.at.el.hidden = true }
 function chatAtUpdate() {
@@ -20128,6 +20397,8 @@ Object.assign(window.SWARM, {
   shellContrast, shellReadable, shellOnAccent, shellApplySkin: applySkin, shellThemeSkin: themeSkin,
 
   MSGS, md,
+
+  WHATS_NEW, setupNeeded, setupOpen, newsOpen, aboutOpen, diagnosticsText,
 
   CHATX, chatContext, chatMentions, chatCandidates, chatSplit, chatFollowUps, chatFindRun, chatEnqueue, chatTick,
 
