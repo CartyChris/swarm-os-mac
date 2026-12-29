@@ -221,12 +221,11 @@ T("updating: jobs an earlier version gave to a public service are named once, an
     await old(); await o.S((l) => { SWARM.state.layout = l; SWARM.state.view = "chat"; SWARM.render(); }, layout);
     assert.match(await line.innerText(), /your messages go to it: Pollinations \(no key\), LLM7/);
     if (layout === "simple") {
-      await line.locator('[data-action="public-keep"]').click(); assert.equal(await line.count(), 0);
+      await line.locator('[data-action="public-keep"]').click(); await line.waitFor({ state: "detached" });     // it goes once the answer is saved
       assert.equal(await o.S(() => SWARM.providerChosen("pollinations")), true);
       await o.page.reload(); await o.ready(); assert.equal(await line.count(), 0, "asked once");
     }
   }
-  await line.locator('[data-action="public-stop"]').click(); await o.page.waitForTimeout(150);
-  assert.equal(await line.count(), 0);
+  await line.locator('[data-action="public-stop"]').click(); await line.waitFor({ state: "detached" });
   assert.deepEqual(await o.S(() => [SWARM.state.settings.orchestratorModel, ...["pollinations", "llm7"].map(SWARM.providerChosen)]), ["ollama:llama3.2", false, false], "the free model on this computer takes over");
 });
