@@ -6,4 +6,8 @@
 const { contextBridge, ipcRenderer } = require("electron");
 
 const native = ipcRenderer.sendSync("swarm:native");
-if (native) contextBridge.exposeInMainWorld("swarmNative", Object.freeze(native));
+if (native) contextBridge.exposeInMainWorld("swarmNative", Object.freeze({
+  ...native,
+  notify: ({ kind, title, body } = {}) => ipcRenderer.send("swarm:notify", { kind: String(kind), title: String(title), body: String(body || "") }),
+  setBusy: ({ active, waiting } = {}) => ipcRenderer.send("swarm:busy", { active: !!active, waiting: Number(waiting) || 0 })
+}));

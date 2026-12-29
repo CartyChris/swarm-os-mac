@@ -37,5 +37,8 @@ child.on("close", (code) => {
   if (!line) { console.error("smoke: no report line (exit " + code + ")"); process.exit(1); }
   const r = JSON.parse(line.slice("SWARM_SMOKE ".length));
   if (!r.ok || code !== 0) { console.error("smoke: FAILED", r); process.exit(1); }
+  // It quit with a run marked active: no dialog may appear, and the bridge must be down before the app is.
+  const q = JSON.parse(out.split("\n").find((l) => l.startsWith("SWARM_SMOKE_QUIT "))?.slice("SWARM_SMOKE_QUIT ".length) || "{}");
+  if (!q.ok) { console.error("smoke: the app did not quit cleanly", q); process.exit(1); }
   console.log(`smoke: OK — ${r.platform}/${r.arch}, Electron ${r.electron}, bridge paired natively, selfTest ${r.pass} passed / ${r.fail} failed`);
 });

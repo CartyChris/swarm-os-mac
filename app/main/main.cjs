@@ -10,12 +10,13 @@
  *     survives restarts and OpenRouter's OAuth redirect has somewhere to land
  *   - CLI agents and sandboxes are switched on and off from the menu bar
  */
-const { app, BrowserWindow, Menu, dialog, ipcMain, shell, nativeTheme } = require("electron");
+const { app, BrowserWindow, Menu, Notification, dialog, ipcMain, shell, nativeTheme } = require("electron");
 const path = require("node:path");
 const fs = require("node:fs");
 const crypto = require("node:crypto");
 const { spawnSync } = require("node:child_process");
 const { pathToFileURL } = require("node:url");
+const lib = require("./lib.cjs");
 
 const REPO_URL = "https://github.com/CartyChris/swarm-os-mac";
 const DEFAULT_PORT = 17787;
@@ -76,6 +77,18 @@ function loginShellEnv() {
   return withExtra(base);
 }
 
+/* ------------------------------------------------------------------- log
+ * A plain file for "what happened?": starts, bridge, crashes. Fixed text only.
+ */
+let log = { file: "", write() {} };
+function openLog() {
+  log = lib.createLog({ dir: SMOKE ? path.join(app.getPath("userData"), "logs") : app.getPath("logs"), secrets: [token] });
+  log.write("start " + app.getVersion() + " Electron " + process.versions.electron + " " + process.platform + "/" + process.arch);
+  // The monitor only watches: Electron's own error window still appears.
+  process.on("uncaughtExceptionMonitor", (e) => log.write("main process error: " + lib.errorLine(e)));
+  process.on("unhandledRejection", (e) => { log.write("main process rejection: " + lib.errorLine(e)); console.error("Unhandled rejection:", e); });
+}
+
 /* ---------------------------------------------------------------- bridge */
 let bridge = null, bridgeMod = null, shellEnv = null;
 const token = crypto.randomBytes(24).toString("base64url");     // new every launch
@@ -90,13 +103,15 @@ function resourcePath(...p) {
 async function startBridge(port) {
   if (!bridgeMod) bridgeMod = await import(pathToFileURL(resourcePath("bridge", "swarm-bridge.mjs")).href);
   if (!shellEnv) shellEnv = loginShellEnv();
-  return bridgeMod.startBridge({
+  const b = await bridgeMod.startBridge({
     port, token, env: shellEnv, native: true, quiet: !SMOKE && app.isPackaged,
     allowCli: settings.allowCli, allowSandbox: settings.allowSandbox,
     allowTerminal: !!settings.allowTerminal, allowBrowser: !!settings.allowBrowser,
     serveApp: resourcePath("app", "renderer", "swarm-os.html"),
     cwd: app.getPath("home")
   });
+  log.write("bridge started on port " + b.port);
+  return b;
 }
 
 async function bootBridge() {
@@ -116,7 +131,7 @@ async function bootBridge() {
 
 async function restartBridge() {
   const port = bridge ? bridge.port : settings.port;
-  if (bridge) await bridge.close();
+  if (bridge) { await bridge.close(); log.write("bridge stopped to restart"); }
   bridge = await startBridge(port);
   // Let the page see the new switches straight away.
   if (win && !win.isDestroyed()) win.webContents.executeJavaScript("window.SWARM && SWARM.bridgeHello(true).then(() => SWARM.render())").catch(() => {});
@@ -124,15 +139,61 @@ async function restartBridge() {
 
 /* ---------------------------------------------------------------- window */
 let win = null;
-/* True between leaving for OpenRouter's sign-in and coming back. Signing in
-   there can hop through Google, GitHub or an identity provider, so while it
-   lasts any https page may load in the window. None of them get the pairing:
-   the preload hands it only to the app's own origin. */
-let authFlow = false;
-const sameOrigin = (u) => { try { return bridge && new URL(u).origin === new URL(bridge.url).origin; } catch { return false; } };
-const isOpenRouterAuth = (u) => { try { const x = new URL(u); return x.protocol === "https:" && x.hostname === "openrouter.ai" && x.pathname.startsWith("/auth"); } catch { return false; } };
+const appUrl = () => bridge && bridge.url;
+const sameOrigin = (u) => lib.sameOrigin(u, appUrl());
+const nav = lib.navPolicy(appUrl);
+
+/* ----------------------------------------------- closing, crashes, hangs */
+let quitting = false, closing = false;   // which of the two the page is objecting to; neither means a reload
+let restartingPage = false;              // we ended a hung page on purpose: its "crash" is expected
+const crashes = lib.crashCounter();
+
+function watchWindow(w) {
+  const wc = w.webContents;
+  // The page's beforeunload objects while a run is going. Without an answer
+  // here Electron cancels the close and shows nothing.
+  w.on("close", () => { closing = true; });
+  wc.on("will-prevent-unload", (e) => {
+    if (SMOKE) return e.preventDefault();                       // here preventDefault means "leave anyway"
+    const leave = dialog.showMessageBoxSync(w, lib.leavePrompt({ quitting, closing })) === 1;
+    if (leave) e.preventDefault(); else quitting = false;
+    closing = false;
+  });
+
+  wc.on("render-process-gone", async (_e, d) => {
+    setBusy(null);
+    if (restartingPage) { restartingPage = false; return; }
+    if (d.reason === "clean-exit" || quitting) return;
+    log.write("window process gone: " + d.reason + " (exit code " + d.exitCode + ")");
+    if (SMOKE) return;
+    const mayReload = crashes.mayReload();
+    const r = await dialog.showMessageBox(w, lib.crashPrompt(mayReload));
+    if (w.isDestroyed()) return;
+    if (mayReload && r.response === 0) wc.reload(); else app.quit();
+  });
+
+  let hang = null;                                              // closes the question if the page recovers by itself
+  w.on("unresponsive", async () => {
+    if (SMOKE || hang) return;
+    log.write("window not responding");
+    hang = new AbortController();
+    const r = await dialog.showMessageBox(w, {
+      type: "warning", buttons: ["Wait", "Reload"], defaultId: 0, cancelId: 0, noLink: true, signal: hang.signal,
+      message: "SWARM OS is not responding", detail: "It may be busy. Reloading ends a run that is still going."
+    });
+    hang = null;
+    if (r.response !== 1 || w.isDestroyed()) return;
+    log.write("window reloaded after a hang");
+    restartingPage = true; quitting = closing = false;
+    wc.forcefullyCrashRenderer();                               // a stuck page cannot answer an ordinary reload
+    wc.reload();
+  });
+  w.on("responsive", () => { if (hang) hang.abort(); });
+  wc.on("did-finish-load", () => { restartingPage = false; });
+}
 
 function createWindow() {
+  nav.reset(); closing = false;
   const b = settings.bounds || { width: 1440, height: 920 };
   win = new BrowserWindow({
     ...b, minWidth: 860, minHeight: 560, show: false,
@@ -145,24 +206,22 @@ function createWindow() {
   });
   win.once("ready-to-show", () => { if (!SMOKE) win.show(); });
 
-  // Only the app's own origin, and OpenRouter's sign-in page, load in the
-  // window. Every other link opens in the default browser.
-  const allowed = (url) => {
-    if (sameOrigin(url)) { authFlow = false; return true; }
-    if (isOpenRouterAuth(url)) { authFlow = true; return true; }
-    return authFlow && /^https:/i.test(url);
-  };
+  watchWindow(win);
+
+  // Every link the policy does not allow opens in the default browser.
   win.webContents.on("will-navigate", (e, url) => {
-    if (allowed(url)) return;
+    if (nav.allows(url)) return;
     e.preventDefault();
     if (/^https?:/i.test(url)) shell.openExternal(url);
   });
-  win.webContents.on("will-redirect", (e, url) => { if (!allowed(url)) e.preventDefault(); });
+  win.webContents.on("will-redirect", (e) => { if (nav.blocksRedirect(e.url, e.isMainFrame)) e.preventDefault(); });
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (/^https?:/i.test(url) && !sameOrigin(url)) shell.openExternal(url);
     return { action: "deny" };
   });
-  win.webContents.session.setPermissionRequestHandler((wc, perm, cb) => cb(perm === "clipboard-sanitized-write" || perm === "notifications"));
+  const ses = win.webContents.session;
+  ses.setPermissionRequestHandler((_wc, perm, cb, d) => cb(lib.allowPermission(perm, d, appUrl())));
+  ses.setPermissionCheckHandler((_wc, perm, origin, d) => lib.allowPermission(perm, { requestingUrl: origin, isMainFrame: d && d.isMainFrame }, appUrl()));
 
   let persistTimer = null;
   const persist = () => {
@@ -172,7 +231,9 @@ function createWindow() {
     }, 400);
   };
   win.on("resize", persist); win.on("move", persist);
-  win.on("closed", () => { win = null; });
+  win.on("focus", showBusy); win.on("blur", showBusy);
+  win.webContents.on("did-navigate", () => setBusy(null));      // a reloaded page has no run until it says so
+  win.on("closed", () => { win = null; closing = false; nav.reset(); setBusy(null); });
   win.loadURL(bridge.url + "/");
 }
 
@@ -183,6 +244,30 @@ ipcMain.on("swarm:native", (e) => {
   e.returnValue = sameOrigin(url || "")
     ? { bridgeUrl: bridge.url, token, platform: process.platform, appVersion: app.getVersion() }
     : null;
+});
+
+/* ------------------------------------------------------ calling you back */
+let busy = lib.cleanBusy(null);
+const notices = new Set();               // held until closed, or their click handler is garbage collected
+const fromApp = (e) => !!win && e.sender === win.webContents && lib.isAppFrame(e.senderFrame, appUrl());
+
+function setBusy(b) { busy = lib.cleanBusy(b); showBusy(); }
+function showBusy() {
+  const open = win && !win.isDestroyed(), d = lib.busyDisplay(busy, !!open && win.isFocused());
+  app.setBadgeCount(d.badge);
+  if (open && d.progress !== null) win.setProgressBar(d.progress);
+}
+function focusWindow() { if (win) { if (win.isMinimized()) win.restore(); win.show(); win.focus(); } }
+
+ipcMain.on("swarm:busy", (e, b) => { if (fromApp(e)) setBusy(b); });
+ipcMain.on("swarm:notify", (e, raw) => {
+  const n = fromApp(e) && lib.cleanNotice(raw);
+  if (!n || SMOKE || win.isFocused() || !Notification.isSupported()) return;
+  const note = new Notification({ title: n.title, body: n.body });
+  notices.add(note);
+  note.on("click", () => { notices.delete(note); focusWindow(); });
+  note.on("close", () => notices.delete(note));
+  note.show();
 });
 
 /* ------------------------------------------------------------------ menu */
@@ -242,6 +327,9 @@ function buildMenu() {
     {
       role: "help",
       submenu: [
+        { label: "Release Notes", click: () => shell.openExternal(REPO_URL + "/releases") },
+        { label: "Show Log File", click: () => shell.showItemInFolder(log.file) },
+        { type: "separator" },
         { label: "SWARM OS on GitHub", click: () => shell.openExternal(REPO_URL) },
         { label: "Get Ollama (free local models)", click: () => shell.openExternal("https://ollama.com/download") },
         { label: "Continue CLI", click: () => shell.openExternal("https://docs.continue.dev/guides/cli") }
@@ -264,20 +352,35 @@ async function smoke() {
       const S = window.SWARM; if (!S || !S.state.ready) return null;
       const t = S.selfTest();
       return { ready: true, native: !!S.NATIVE, bridge: S.state.bridge.connected, bridgeNative: !!S.state.bridge.native,
+               shell: typeof swarmNative.notify === "function" && typeof swarmNative.setBusy === "function",
                pass: t.pass, fail: t.fail, total: t.results.length, failures: t.results.filter(x => !x.pass).map(x => x.name + ": " + x.detail) };
     })()`).catch(() => null);
     if (r) break;
     await new Promise((res) => setTimeout(res, 500));
   }
-  const ok = !!(r && r.native && r.bridge && r.bridgeNative && r.fail === 0 && r.pass > 40 && r.pass === r.total);
+  // What the page is really allowed, and whether a waiting approval reached the badge.
+  const seen = r && await win.webContents.executeJavaScript(`(async () => {
+    const ask = async (name) => { try { return (await navigator.permissions.query({ name })).state } catch (e) { return String(e.message || e) } };
+    const p = { notifications: await ask("notifications"), geolocation: await ask("geolocation") };
+    swarmNative.setBusy({ active: true, waiting: 2 });
+    return p;
+  })()`).catch((e) => ({ error: String(e && e.message || e) }));
+  for (let i = 0; seen && i < 20 && busy.waiting !== 2; i++) await new Promise((res) => setTimeout(res, 100));
+  Object.assign(r || {}, { permissions: seen, waiting: busy.waiting, logged: fs.existsSync(log.file) && /bridge started/.test(fs.readFileSync(log.file, "utf8")) });
+  const ok = !!(r && r.shell && r.waiting === 2 && r.logged && r.permissions.notifications === "granted" && r.permissions.geolocation === "denied" && r.native && r.bridge && r.bridgeNative && r.fail === 0 && r.pass > 40 && r.pass === r.total);
   console.log("SWARM_SMOKE " + JSON.stringify({ ok, platform: process.platform, arch: process.arch, electron: process.versions.electron, ...r }));
-  await bridge.close();
-  app.exit(ok ? 0 : 1);
+  // Leave the way a person would, with a run going: the page objects, the
+  // shell overrules it without a dialog, and the bridge closes last.
+  exitCode = ok ? 0 : 1;
+  setTimeout(() => { console.log("SWARM_SMOKE_QUIT " + JSON.stringify({ ok: false, bridge: "never reached" })); app.exit(1); }, 20000);
+  await win.webContents.executeJavaScript("SWARM.RUN.active = true; 0", true).catch(() => {});
+  app.quit();
 }
 
 /* ------------------------------------------------------------- lifecycle */
 app.setName("SWARM OS");
-app.on("second-instance", () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
+if (primary) openLog();
+app.on("second-instance", focusWindow);
 
 app.whenReady().then(async () => {
   if (!primary) return;
@@ -290,6 +393,7 @@ app.whenReady().then(async () => {
   });
   try { await bootBridge(); }
   catch (e) {
+    log.write("bridge did not start: " + lib.errorLine(e));
     dialog.showErrorBox("SWARM OS could not start its bridge", String(e && e.stack || e));
     app.exit(1); return;
   }
@@ -300,4 +404,17 @@ app.whenReady().then(async () => {
 });
 
 app.on("window-all-closed", () => { if (process.platform !== "darwin") app.quit(); });
-app.on("before-quit", () => { if (bridge) bridge.close(); });
+app.on("before-quit", () => { quitting = true; });
+/* The bridge goes last. Closing it any earlier would leave a run you chose to
+   keep without its models. */
+let stopping = false, exitCode = 0;
+app.on("will-quit", async (e) => {
+  if (!bridge) return;
+  e.preventDefault();
+  if (stopping) return;
+  stopping = true;
+  const how = await lib.closeWithin(() => bridge.close(), 5000);
+  log.write("bridge stopped: " + how); log.write("quit");
+  if (SMOKE) console.log("SWARM_SMOKE_QUIT " + JSON.stringify({ ok: how === "closed", bridge: how }));
+  app.exit(exitCode);
+});
