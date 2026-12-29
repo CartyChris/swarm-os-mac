@@ -11,6 +11,7 @@ import http from "node:http";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
 import { chromium } from "playwright-core";
+import { pace, under } from "./pace.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const app = path.join(root, "app", "renderer");
@@ -73,7 +74,7 @@ for (const layout of ["simple", "advanced"]) test(`long chat (${layout}): a repl
   if (skip) return t.skip(skip);
   let go; hold = new Promise((r) => (go = r));
   await page.evaluate((l) => { SWARM.state.layout = l; SWARM.state.view = "orchestrator"; seed(300); }, layout);
-  const full = await page.evaluate(() => Array.from({ length: 7 }, () => { const a = performance.now(); SWARM.render(); document.body.offsetHeight; return performance.now() - a; }));
+  const k = await pace(page), full = await page.evaluate(() => Array.from({ length: 7 }, () => { const a = performance.now(); SWARM.render(); document.body.offsetHeight; return performance.now() - a; }));
   await page.evaluate(() => {
     window.__p = { rebuilds: 0, ms: [] };
     window.__mo = new MutationObserver((l) => { if (l.some((x) => [...x.removedNodes].some((n) => n.nodeType === 1 && n.matches("textarea,.simple-composer,.simple-main,.shell,.composer")))) __p.rebuilds++; });
@@ -101,8 +102,7 @@ for (const layout of ["simple", "advanced"]) test(`long chat (${layout}): a repl
   assert.equal(end.sel, before, "the selection was lost when the reply was ready");
   assert.match(end.text, /word59/);
   console.log(`# ${layout}, 300 messages: streaming update median ${median(mid.ms).toFixed(1)} ms (${mid.ms.length}), full render median ${median(full).toFixed(1)} ms`);
-  assert.ok(mid.ms.length > 3 && median(mid.ms) < 80, "streaming update took " + median(mid.ms) + " ms");
-  assert.ok(median(full) < 150, "full render took " + median(full) + " ms");
+  assert.ok(mid.ms.length > 3, "only " + mid.ms.length + " updates"); under(median(mid.ms), 80, k, "a streaming update"); under(median(full), 150, k, "a full render");
 });
 
 test("a kept message is rendered again as soon as anything it shows changes", async (t) => {

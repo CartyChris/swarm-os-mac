@@ -10,6 +10,7 @@ import path from "node:path";
 import http from "node:http";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
+import { pace, under } from "./pace.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const app = path.join(root, "app", "renderer");
@@ -213,7 +214,7 @@ test("search: the box fits, from a phone to a wide screen, in a dark and a light
 
 test("search: 500 chats of 40 messages are ready soon, answer fast and never hold the page", async (t) => {
   if (skip) return t.skip(skip);
-  const r = await page.evaluate(async () => {
+  const k = await pace(page), r = await page.evaluate(async () => {
     const S = SWARM.state, words = "river stone copper lantern meadow signal harbour violet engine paper winter orchard canyon market velvet summit cable forest ribbon anchor".split(" "), at = Date.UTC(2026, 0, 1);
     let n = 7; const w = () => words[(n = (n * 1103515245 + 12345) & 0x7fffffff) % words.length];
     S.sessions = Array.from({ length: 500 }, (_, i) => ({ id: "b" + i, title: w() + " " + w(), created: new Date(at).toISOString(), updated: new Date(at + i * 6e4).toISOString(), messages: Array.from({ length: 40 }, (_, j) => ({ id: i + "_" + j, role: j % 2 ? "assistant" : "user", content: (i % 7 ? "" : "é ") + Array.from({ length: 80 }, w).join(" ") + (i === 250 && j === 20 ? " quokka sighting" : ""), created: "" })) }));
@@ -229,8 +230,8 @@ test("search: 500 chats of 40 messages are ready soon, answer fast and never hol
   });
   console.log("# 20,000 messages: index " + r.ready.toFixed(0) + " ms, longest step " + r.block.toFixed(1) + " ms, longest keystroke " + r.type.toFixed(1) + " ms, results [ms, hits] " + JSON.stringify(r.out));
   assert.equal(r.out.quokka[1], 1); assert.equal(r.out.zzz[1], 0);
-  assert.ok(r.ready < 4000, "index took " + r.ready); assert.ok(r.block < 250, "one step took " + r.block); assert.ok(r.type < 150, "a keystroke took " + r.type);
-  for (const [q, [ms]] of Object.entries(r.out)) assert.ok(ms < 1000, q + " took " + ms);
+  under(r.ready, 4000, k, "the index"); under(r.block, 250, k, "one step"); under(r.type, 150, k, "a keystroke");
+  for (const [q, [ms]] of Object.entries(r.out)) under(ms, 1000, k, q);
   await page.keyboard.press("Escape");
 });
 
