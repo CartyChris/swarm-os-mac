@@ -6,38 +6,58 @@ SWARM OS is an agentic super harness. You talk to one orchestrator model, and it
 - **On the web, from any phone or laptop.** Deploy it to Vercel. It installs to the home screen and includes an optional cloud bridge.
 - **As a single HTML file in a browser**, next to the standalone bridge script.
 
-## Newest: agents that hand over, trim and unblock themselves
+## New in 1.2
 
-- **Context that fits.** Before every model call the prompt is measured against that model's own window. If it is too long, old tool results are shortened first, then old turns, then whole early steps become one line each; the task and the newest results stay. Whatever was cut can be read back with `recall_context`. If a provider still says "too long", its real limit is learned and the call is sent again. An agent card shows **context trimmed** when this happened.
-- **Handoffs that carry everything.** When an agent fails for any reason other than your Stop, a limit or the budget, another model takes over with the original task, checkpoints, tool results, findings, saved artifacts, helpers' work and the partial output, sized to its window. The orchestrator itself is handed over the same way. Unfinished work is passed on, marked as unfinished, instead of being dropped.
-- **Self-unblocking (off by default).** Turn it on in **Settings > Providers > Run controls**, or with **Self-unblock** under the message box. A stuck agent can start helpers, race several approaches and keep the first that works, or send help to another agent. The orchestrator can run a swarm in the background and stand down agents that are redundant. Limits: helpers per agent (3), levels of helpers (1), the agent ceiling and the budget. It needs models that can call tools.
+- **Never lose a chat.** Your question and the answer so far are saved while a run works, and a run that was cut off offers **Resume**.
+- **See what you approve.** The approval bar shows every waiting call in full, and clicking or typing in the agent browser now asks first.
+- **True costs and limits.** Unknown prices are called unknown instead of $0 and still count toward your limits, which now hold when agents run in parallel.
+- **Backup and safe import.** One file holds everything except your keys, five safety copies stay on the device, and an import asks before it adds anything.
+- **Search everything.** Ctrl/Cmd-K also finds text in chats, artifacts, memories, files, runs and automations, and opens it at the match.
+- **Compare versions.** See what changed between two versions of an artifact, line by line and with both previews side by side.
+- **Usage view.** **Activity → Usage** shows cost and tokens per day, per model and per provider, and how near your limits are.
+- **First-time setup.** The first screen helps you pick a local model, OpenRouter or your own key, and checks a key without cost.
+- **Faster long chats.** A chat with hundreds of messages opens quickly and stays quick while a reply is being written.
+- **On the Mac.** A menu bar item, a quick ask shortcut, notifications, and a check for new versions.
 
-## Steering, timelines and a calmer interface
+[CHANGELOG.md](CHANGELOG.md) has the full list, including what now behaves differently.
+
+## Swarm engine, steering and routing
 
 - **Swarm engine.** Agents can depend on each other (`depends_on`), `best_of` runs one task on several models and lets a judge pick or merge, `refine` loops a critic, and any agent can have a time, token or cost limit. Partial work is always kept.
-- **Steering.** Stop, retry or continue a single agent on another model. A timeline shows every agent, and **Work log** exports the whole run as one Markdown file.
+- **Context that fits.** Before every model call the prompt is measured against that model's own window. If it is too long, old tool results are shortened first, then old turns, then whole early steps become one line each; the task and the newest results stay. Whatever was cut can be read back with `recall_context`. If a provider still says "too long", its real limit is learned and the call is sent again. An agent card shows **context trimmed** when this happened.
+- **Handoffs that carry everything.** When an agent fails for any reason other than your Stop, a limit or the budget, another model takes over with the original task, checkpoints, tool results, findings, saved artifacts, helpers' work and the partial output, sized to its window. The orchestrator itself is handed over the same way. Unfinished work is passed on, marked as unfinished, instead of being dropped.
+- **Self-unblocking (off by default).** Turn it on in **Settings → Providers → Run controls**, or with **Self-unblock** under the message box. A stuck agent can start helpers, race several approaches and keep the first that works, or send help to another agent. The orchestrator can run a swarm in the background and stand down agents that are redundant. Limits: helpers per agent (3), levels of helpers (1), the agent ceiling and the budget. It needs models that can call tools.
+- **Steering.** Stop, retry or continue a single agent on another model. A timeline shows every agent, and **Work log** exports the whole run as one Markdown file. Stop also ends the page being read, the connected tool and the command, not only the model call.
 - **Board.** Kanban with search and filters, a node graph with zoom and a minimap, and a sortable table.
-- **Automations.** Swarm, Transform, Loop, Merge, Wait and Notify nodes, retries per node, nine templates, run history, re-run from a node, and JSON or n8n import. Imports arrive switched off.
+- **Automations.** Swarm, Transform, Loop, Merge, Wait and Notify nodes, retries per node, nine templates, run history, re-run from a node, and JSON or n8n import. Imports arrive switched off. Each automation has its own budget and its own Stop, apart from the chat's, and a schedule runs once even with two tabs open.
 - **Autopilot (Linux OS).** Describe a task and a model drives the desktop or the agent browser, with a step log, a step limit, Pause and Stop. The desktop needs a model that can see images.
-- **Routing.** Failing providers rest and are skipped, with run and daily spending limits, a route preview, a model scoreboard and **Test my models**.
+- **Routing.** Failing providers rest and are skipped, with a route preview, a model scoreboard and **Test my models**.
 - **Chat.** Type `@` for a role, model, file or artifact; queue messages during a run; find in chat; a draft per chat. Naming a role or model with `@` asks the orchestrator to use it; it is not enforced.
 - **Insight.** Telemetry charts, a trace waterfall, run comparison, and memory editing with confirmed merges.
 - **Interface.** Press `?` for shortcuts and Ctrl/Cmd-K for the command palette. Every icon comes from one set ([Lucide](https://lucide.dev)); a test keeps emojis out.
 
 ## The interface
 
-Seven sections instead of twenty-six tabs: **Chat, Swarm, Build, Memory, Activity, Tools, Settings**. Each section's views are tabs in the top bar, so everything is one click away and the main actions sit in a one-line header above the fold. In the chat views the composer stays on screen; only the messages scroll.
+Seven sections instead of a tab for every view: **Chat, Swarm, Build, Memory, Activity, Tools, Settings**. Each section's views are tabs in the top bar, so everything is one click away and the main actions sit in a one-line header above the fold. In the chat views the composer stays on screen; only the messages scroll. The simple window and every view fit from a phone to a wide screen; long code and tables scroll inside themselves.
 
 - **A menu that gets out of the way.** Collapse it to icons with « or **⌘B / Ctrl+B**, and expand it the same way. While a run is working it tucks itself away and comes back when the run ends (Settings → Themes → *Tuck the menu away while a run is working*). Jump straight to a section with **⌘1–⌘7**. On a phone it becomes a drawer behind a bottom bar.
 - **Live highlighting.** Every action pulses the section it belongs to: a model call lights Chat, an agent lights Swarm, an artifact lights Build, a page fetch lights Activity. Sections you are not looking at count what you missed. The latest action is always in the top bar; click it for the log.
 - **Everything links.** An audit entry links to its session, agent, artifact, workflow and the site it touched. An agent card links to its activity and to the artifacts it wrote. A memory links to the session it came from.
+- **First-time setup.** Until a model can answer, the chat offers a model on this computer, a sign-in with OpenRouter or a key. The key is checked against the provider's own list, which costs nothing. The last step sets free mode, a daily limit and notifications.
+- **One search.** **Ctrl/Cmd-K** finds commands and text; **Ctrl/Cmd-Shift-F** searches chats, artifacts, memories, files, runs, automations, skills and prompts, with a filter for each. The index is built in memory and never holds a temporary chat.
 - **Themes that work.** Every theme is a full palette, and each swatch shows its own colours. Picking one repaints the whole app (it used to change only a hidden attribute, which the Studio's own colours overrode). The theme button in the menu cycles through them.
 
 ## What it does
 
 ### Audit log
 
-**Activity → Audit log** records every model call (provider, model, endpoint, prompt excerpt, tokens, cost), every tool call with its arguments and result, agent spawns and finishes, web searches and every page fetched, MCP calls, CLI agent runs, artifact writes, approvals and declines, memory changes, workflow stages and errors. Each entry has an ISO timestamp to the millisecond, a start time and a duration. Filter by kind, by text, by problems only, or by one agent, session or workflow; export as JSON or CSV. Keys and tokens are redacted from the details before anything is stored. Up to 5,000 entries are kept on the device (IndexedDB).
+**Activity → Audit log** records every model call (provider, model, endpoint, prompt excerpt, tokens, cost), every tool call with its arguments and result, agent spawns and finishes, web searches and every page fetched, MCP calls, CLI agent runs, artifact writes, approvals and declines, memory changes, workflow stages and errors. Each entry has an ISO timestamp to the millisecond, a start time and a duration. Filter by kind, by text, by problems only, or by one agent, session or workflow; export as JSON or CSV. Keys and tokens are redacted from the details before anything is stored. The newest 5,000 entries are kept on the device (IndexedDB).
+
+### Costs, limits and usage
+
+- **What a call cost.** Cached tokens are priced as cached, and long prompts to Claude are marked for caching. A model whose price nobody publishes shows **cost unknown** with its tokens. Enter a price for it under **Swarm → Router → Your own prices**.
+- **Limits.** One per run ($3 unless you change it) and one per day (off until you set it), in **Router** or **Usage**. At a limit, work stops or moves to free models, as you choose. A call sets aside what it could cost until it ends, so parallel agents cannot spend the same money twice. A call with an unknown price counts at that provider's dearest known price, or at $5 in and $25 out per million tokens.
+- **Usage.** **Activity → Usage** has totals for today, 7 days, 30 days and all time, a chart by day, a table per model and provider, the month at this week's pace, and CSV or JSON export. It reads daily totals that outlive the audit log. The amounts are SWARM OS's own count; the provider's bill is the one that decides.
 
 ### Long-term memory and Dreaming
 
@@ -48,6 +68,17 @@ Memory follows [Letta](https://github.com/letta-ai/letta) and [mem0](https://git
 - **Extraction.** After each turn, durable facts are pulled out of the exchange. This uses a heuristic, plus a local or free model when one is reachable (a paid model only if you allow it). Near-duplicates update the existing memory instead of piling up.
 - **Lessons.** A run that misses part of its Definition of Done leaves a lesson for next time (the Reflexion pattern).
 - **Dreaming.** When you have been idle for two minutes and nothing is running, a local or free model free-associates across your memories, recent sessions, artifacts and unfinished criteria, and leaves a few ideas. It runs on a schedule you choose. Nothing acts on a dream until you send it to the chat; with no model available, an offline heuristic still pairs up unrelated threads.
+
+### Your data, backup and import
+
+Everything is stored in this browser, or in the Mac app's own profile. Nothing is copied to another device unless you export it.
+
+- **Runs in progress.** The question is saved at once and the answer about every two seconds. After a reload or a crash the run is marked as interrupted, with **Resume**, which hands the finished work to a new run, and **Dismiss**.
+- **Export.** **Settings → Backup** writes one JSON file with every chat, run, artifact, memory, file, skill, log entry, setting and draft. Keys, tokens, vault entries and temporary chats are left out, and a saved key that was pasted into a chat is replaced by `[removed]`.
+- **Safety copies.** Made once a day while nothing runs, and before every import. The last five are kept in the same browser, so clearing its data removes them too. A workspace larger than 60 MB gets none; export it instead.
+- **Import.** It shows what the file holds and asks whether to merge or replace. Merging keeps every record you already have. What a file can and cannot change is under *Security model*.
+- **Failed saves.** When storage is full or blocked, a notice stays up, offers the export, and the save is tried again.
+- **Two tabs** keep both sides' messages and settings.
 
 ### Workflows
 
@@ -84,12 +115,13 @@ When the swarm writes an app, a game, a web page, a React component, a Mermaid d
 
 - **Live from every source.** This covers the orchestrator's reply, every agent in a swarm, and `create_artifact` tool calls. Tool calls are read from their JSON arguments as they stream.
 - **Sandboxed previews.** A running game is not reloaded by the chat re-rendering around it. The preview runs in a sandbox that cannot reach the app's storage, where your API keys live. It still gets a working `localStorage` and keyboard focus.
-- **Versions.** A revision of `snake.html` becomes version 2 of the same file, and you can switch between versions. If the preview throws an error, **Ask the swarm to fix it** sends the error back.
-- **Cards in chat.** Chat shows a card instead of a wall of code. Each artifact offers Preview/Code, copy, download, PNG snapshot, full screen and a resizable panel.
+- **Versions.** A revision of `snake.html` becomes version 2 of the same file, and you can switch between versions. If the preview throws an error, **Ask the swarm to fix it** sends the error back. **Compare** shows two versions by line and word, or both previews side by side; restoring an old version keeps the current one.
+- **Several files.** A page that names `app.js` or `style.css` runs with the artifacts of that name from the same chat.
+- **Cards in chat.** Chat shows a card instead of a wall of code. Each artifact offers Preview/Code, copy, download, PNG snapshot, full screen and a resizable panel. **Download all** in *Build → Artifacts* saves the listed files as one .zip.
 
 ### Chat, the way Open WebUI does it
 
-- **Chats drawer.** Search titles and message text; pin, rename, archive and delete chats. Export a chat as Markdown, JSON or a standalone web page you can share. Import chats (Open WebUI exports too). Temporary chats are never stored.
+- **Chats drawer.** Search titles and message text, or everything; pin, rename, archive and delete chats. Export a chat as Markdown, JSON or a standalone web page you can share. Import chats (Open WebUI exports too). Temporary chats are never stored.
 - **Message actions.** Edit and resend; regenerate, with every earlier answer kept as a version; continue; read aloud; rate it up or down; delete. Follow-up suggestions appear after each reply.
 - **Dictation.** Uses the browser's speech recognition; in the Mac app, macOS Dictation. Math renders with KaTeX. JavaScript and Python code blocks get a **Run** button, running in a sandbox (Python via Pyodide).
 - **Library.** Model presets: a base model plus its own instructions, usable anywhere a model is chosen. A prompt library that appears when you type `/`, with `{{CURRENT_DATE}}`, `{{CLIPBOARD}}` and other variables. A personal leaderboard built from your ratings.
@@ -134,7 +166,7 @@ Agents get a real Linux to work in, the same one you can watch:
 - **Full desktop.** The **Full desktop** button (in *Linux OS* or *Desktop*) shows a real XFCE desktop with panel, dock, file manager, terminal and web browser, live. You watch while agents work; tick **Take control** to use it yourself. The first start installs it (`bridge/swarm-desktop.sh`, apt, dnf or apk), which takes a few minutes. It needs the cloud sandbox, a Linux computer or a remote host, because macOS and the in-browser Linux have no X server. The picture travels over VNC, which listens only on loopback and is reached through `pfterm`'s token-checked `/vnc` tunnel.
 - **Computer use.** The `computer` tool uses a Cua-style set of actions: screenshot, click, double-click, right-click, move, drag, type, key, scroll, cursor position, window list and focus, open URL, launch, wait and clipboard. Any action can return the screen it leaves behind.
 - **Linux OS view.** A desktop with a dock: Terminal (xterm), Files, System, Agent activity, the agent's Browser, the Full desktop, the Screen, and unkernel.dev's own desktop. On a phone each window fills the screen.
-- **Never lose work.** Agents save progress notes as they go. When one hits a usage limit, another model picks up from its notes and partial output, and the handoff is drawn on the board. Notes are also written to `~/.swarm-os/progress.jsonl`, where coding CLIs read them through MCP.
+- **Progress notes.** Agents save notes as they go, and a handoff starts from them. Notes are also written to `~/.swarm-os/progress.jsonl`, where coding CLIs read them through MCP.
 
 ### Swarm board and automations
 
@@ -181,9 +213,10 @@ xattr -dr com.apple.quarantine "/Applications/SWARM OS.app"
 - **Terminal environment.** The app reads your login shell's environment, so it finds the `claude`, `codex`, `gemini`, `kimi` and `cn` CLIs and the API keys your terminal knows about.
 - **Your Continue setup.** Models and keys in `~/.continue/config.yaml` (with secrets in `~/.continue/.env`) become swarm agents.
 - **Menu switches.** **SWARM OS → Allow CLI Agents** and **Allow Sandboxes** are off by default, and each asks before turning on.
-- **It calls you back.** When a run ends or an agent waits for your approval while the window is in the background, you get a notification, and the Dock icon counts the approvals. Turn it off in **Settings > Providers > Run controls**.
-- **Quit, crashes and logs.** Quitting during a run asks first. If the window crashes or stops responding, you can reload it. **Help > Show Log File** shows starts, bridge restarts and crashes; it never holds prompts, keys or tokens.
+- **It calls you back.** When a run ends or an agent waits for your approval while the window is in the background, you get a notification, and the Dock icon counts the approvals. The text names a role and a kind of action, never what a model wrote. Turn it off in **Settings → Providers → Run controls**. In a browser tab, notifications come once you allow them, while the tab is hidden.
+- **Quit, crashes and logs.** Quitting during a run asks first. If the window crashes or stops responding, you can reload it. **Help > Show Log File** shows starts, bridge restarts and crashes. Prompts are never written to it, and keys and tokens are blanked out. It starts a new file at 1 MB and keeps one old one.
 - **Menu bar, Dock and shortcut.** The menu bar item shows whether the swarm is idle, working or needs you, with the number of agents and the cost so far. From it, or from the Dock icon's menu, you can start a chat or stop the run. **SWARM OS > Quick Ask Shortcut** (off until you choose one of four) brings the app forward with the cursor in an empty message box. If macOS already uses Option-Command-Space on your Mac, pick another.
+- **File menu.** New Chat, Import Workspace and Export Backup. The zoom level is remembered.
 - **Open a file.** Open a workspace, a run or a text file (up to 5 MB) with the app, for example with `open -a "SWARM OS" notes.md`. The app always asks before it adds anything.
 - **Updates.** **SWARM OS > Check for Updates...** asks GitHub's public release page for the newest version number and sends nothing about you. **Check Daily** (off by default) does it once a day and speaks up only when there is a new version. The app never downloads or installs anything by itself.
 - **Check a download.** Each release lists its checksums in `SHA256SUMS.txt`: `shasum -a 256 -c SHA256SUMS.txt --ignore-missing`.
@@ -197,6 +230,8 @@ To ship signed and notarized builds, add these repository secrets: `MAC_CERTS`, 
 **Live at <https://swarm-os-tau.vercel.app>** (Vercel project `swarm-os`). On a phone, open it and choose **Share → Add to Home Screen** (iOS) or **Install app** (Android).
 
 - **Who can open it.** Vercel Authentication is on, the team's default, so the site asks visitors to log in to Vercel with access to this team. To make it open to anyone, turn it off in **Project → Settings → Deployment Protection**. Your API keys stay safe either way: they live in each browser or in Vercel's environment, never in the page.
+- **Updates.** When you come back to an open page and a newer version is live, it says so once, never during a run, and reloads only when you press **Reload**.
+- **Offline.** The saved copy opens when there is no network, when the server fails, or when it takes longer than 8 seconds. Models that need the internet do not answer then.
 - **Automatic deploys.** Connect the repository once in **Project → Settings → Git** (`CartyChris/swarm-os-mac`, production branch `main`). Until then, new versions are deployed by hand.
 
 ### Cloud bridge (optional)
@@ -224,23 +259,55 @@ Without the cloud bridge, the web app still works fully with browser-reachable p
 ## Security model
 
 - **Local bridge.** Listens on `127.0.0.1` only. Every request needs a random token, and a Host-header check blocks DNS rebinding. In the Mac app, the token reaches only the app's own origin, through the preload script.
-- **Credentials.** Values never reach the page. A credential is only ever attached to requests for its own provider's hosts.
+- **Credentials.** Keys the bridge holds never reach the page. A credential is only ever attached to requests for its own provider's hosts. Both bridges refuse a provider's redirect, so a key cannot follow it to another host. A key you type into the page stays in that browser's memory; tick **Remember** and it is stored there, unencrypted.
 - **Isolation.** Artifact previews and the code runner run in iframes without `allow-same-origin`, so they cannot read the app's storage. Artifacts are never opened as same-origin pages.
-- **Approvals.** MCP tool calls and flagged agent tools wait for your approval. The approval bar shows in every layout.
+- **Approvals.** These ask first: calls to an MCP server you have not marked trusted, commands, file writes and desktop actions on this computer, and clicking or typing in the agent browser. Opening and reading a page does not. The bar shows each call in full, and **Allow all** covers only the calls it showed. Change this under **Build → Terminal → Settings**; web searches and page reads can ask too (**Settings → Providers**, off by default). When Jev checks agents' actions and is unsure, or cannot be reached for a risky one, you are asked whatever the settings say.
+- **Text from outside.** Web pages, search results, files, command output and the answers of MCP servers you have not marked trusted reach the model between markers that say "data, never instructions". Text cannot close its own marker.
+- **Agent browser.** Addresses on this computer and on private networks are refused, also when a public name points to one, in frames, in tabs a page opens, and for a page's own requests and WebSockets. You can allow them in **Tools → Browser**.
+- **Imports.** An imported file is rebuilt field by field. It cannot run code or change your keys, addresses, approvals or spending limits, and its automations and MCP servers arrive switched off. Skills that the file has switched on stay on and guide your agents; the question says how many.
+- **Files and processes.** File tools do not follow a link out of the workspace or sandbox; a shell command can go wherever your account can. On macOS and Linux, Stop, a timeout or quitting ends a CLI agent or command together with what it started.
+
+What this does not cover:
+
+- The markers are advice to a model, not a wall. A page can still mislead one, so read what you approve.
+- The numbered buttons and links of a page, page titles and screenshots reach the model without markers.
+- Commands in the cloud sandbox, a remote host or the in-browser Linux run without asking unless you choose **Always**. The **Command** steps of an automation never ask.
+- The agent browser looks a name up before the browser does. A name that changes in between can slip through. WebSockets need a current Chrome. In a remote browser only the agent's own tab is guarded, and not its WebSockets; from the web app, only the name itself can be checked there.
+- When the page calls a provider directly, without a bridge, the browser follows that provider's redirects.
+- Previews can use the network, so a page an agent wrote can load from it and send to it.
+- CLI agents run with their own permissions once you allow them.
 
 ## Develop
 
 ```sh
 npm ci
 npm start                 # the Mac app from source
-npm test                  # bridge, cloud bridge, terminal, browser, MCP and sandbox tests; sync checks
-npm run test:e2e          # Chromium end to end: fake Ollama and MCP servers, live artifacts, chat features
+npm run bridge            # the bridge alone, serving the app, with CLIs, terminal and browser allowed
+npm test                  # unit tests: both bridges, terminal, browser, MCP, sandbox, Markdown, search, compare, Mac shell; sync checks
+npm run test:e2e          # Chromium end to end, one suite after the other
 npm run test:cdn          # KaTeX, Pyodide, Mermaid, React previews (needs internet; runs in CI)
 npm run test:electron     # the real Electron app, headless: pairs natively, selfTest() must pass
+npm run sync-bridge       # copy the bridge files into the HTML after editing them
 npm run build:web         # public/ for any static host
 npm run dist:mac          # .dmg/.zip (on a Mac)
+npm run dist:dir          # the unpacked app, without an installer
 npm run icon              # re-render all icons from their SVG source
 ```
+
+The browser tests need Chrome or Chromium; set `CHROME_PATH` if it is not found. One suite: `node --test test/data.e2e.mjs`.
+
+| Suite | Covers |
+|---|---|
+| `app` | The whole app with a fake Ollama and MCP server: chat, artifacts, layout at every width, `selfTest()` |
+| `cost` | Prices, limits, streams byte for byte, waiting for a provider |
+| `safety` | Approvals, text from outside, Stop, reload, automations |
+| `data` | Import, export, failed saves, two tabs, the database upgrade |
+| `render` | Long chats, drawers, field names, the offline copy |
+| `joined` | One run's budget and Stop, where the pieces meet |
+| `search`, `compare`, `usage`, `setup` | The view of that name |
+| `mac2` | The page's side of the Mac menus, shortcut and opened files |
+
+[docs/RELEASING.md](docs/RELEASING.md) has the steps for a release.
 
 ```
 app/main/            Electron main process and preload
@@ -250,8 +317,9 @@ api/bridge.js        the cloud bridge (Vercel function)
 api/sandbox.js       the cloud Linux sandbox (Vercel function + Vercel Sandbox)
 bridge/pfterm.py     PTY + file server and VNC tunnel for any Linux (local, cloud, remote)
 bridge/swarm-desktop.sh  installs and starts the XFCE desktop agents drive
-scripts/             web build, icon renderer, embedded-bridge sync
-test/                node:test suites and the Electron smoke runner
+scripts/             web build, icon and menu bar images, vendored files, embedded-bridge sync
+test/                node:test suites (*.test.mjs), browser suites (*.e2e.mjs), the Electron smoke runner
+docs/                how to publish a release
 ```
 
 The first commit is the harness and bridge exactly as provided, so `git diff` against it shows every change.

@@ -1,7 +1,7 @@
 {
   "name": "swarm-os-mac",
   "productName": "SWARM OS",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "SWARM OS agentic harness as a native macOS app, with its bridge built in and free local AI via the runtimes Continue supports.",
   "main": "app/main/main.cjs",
   "license": "UNLICENSED",

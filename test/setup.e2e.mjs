@@ -195,6 +195,17 @@ test("coming back from the OpenRouter sign-in opens the last step", async (t) =>
   await page.click('[data-action="setup-start"]'); assert.equal(await page.locator("[data-setup]").count(), 0);
 });
 
+test("every Show me in what's new leads somewhere: a view, or the open search box", async (t) => {
+  if (skip) return t.skip(skip);
+  const { page, S } = await open(t), items = await S(() => SWARM.WHATS_NEW); assert.equal(items.length, 6); assert.equal(items.filter((n) => n.find).length, 1);
+  for (const n of items) {
+    await S(() => { SWARM.state.layout = "simple"; SWARM.state.view = "orchestrator"; SWARM.newsOpen(); });
+    await page.getByRole("button", { name: "Show me: " + n.title, exact: true }).click();
+    assert.deepEqual(await S(() => [SWARM.state.view, SWARM.state.sheet, !!SWARM.state.cmdkOpen]), [n.view, "", !!n.find], n.title);
+    if (n.find) { assert.equal(await S(() => document.activeElement.id), "cmdkInput"); await page.keyboard.press("Escape"); }
+  }
+});
+
 test("what's new is offered once per version, and never on first use", async (t) => {
   if (skip) return t.skip(skip);
   const { page, S, ready, text } = await open(t); const line = page.locator('[data-action="news-dismiss"]');
@@ -221,7 +232,7 @@ test("About shows the state of the app, and the diagnostics hold no key, token o
     SWARM.currentSession().title = "LEAK-title-1"; SWARM.currentSession().messages.push({ id: "m1", role: "user", content: "LEAK-chat-1", created: new Date().toISOString() }); SWARM.render();
   });
   await page.click("button.logo"); await page.waitForSelector('[data-action="about-copy"]:not([disabled])');
-  const about = await text(".app-sheet"); assert.match(about, /Version\s+1\.1\.0[\s\S]*Build[\s\S]*Local web page[\s\S]*Connected[\s\S]*Storage used\s+[\d.]+ MB of \d+ MB/);
+  const about = await text(".app-sheet"); assert.match(about, /Version\s+1\.2\.0[\s\S]*Build[\s\S]*Local web page[\s\S]*Connected[\s\S]*Storage used\s+[\d.]+ MB of \d+ MB/);
   assert.equal(await page.getAttribute(".about-text a", "href"), "https://github.com/CartyChris/swarm-os-mac/releases");
   await page.click('[data-action="about-copy"]'); const got = await S(() => window.__copied);
   assert.match(got, /App: SWARM OS/); assert.match(got, /MCP servers: mcp\.test: /); assert.doesNotMatch(got, /LEAK/);
