@@ -20,14 +20,14 @@ const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", "
 const serveFile = (res, file) => { if (!fs.existsSync(file) || fs.statSync(file).isDirectory()) { res.writeHead(404); return res.end(); } res.writeHead(200, { "content-type": TYPES[path.extname(file)] || "application/octet-stream" }); res.end(fs.readFileSync(file)); };
 const page5 = (res, code, body) => { res.writeHead(code, { "content-type": "text/html" }); res.end(body); };
 
-let mode = "ok", hold = null;            // what the server does with the page; a promise the fake model waits on in mid-reply
+let mode = "ok", hold = null;            // what the server does with the page; promises the fake model waits on in mid-reply, by word
 const REPLY = Array.from({ length: 60 }, (_, i) => "word" + i + (i % 12 === 11 ? "\n\n" : " "));
 const server = http.createServer((req, res) => {
   const u = new URL(req.url, "http://x");
   if (u.pathname === "/chat/completions") {
     req.resume(); res.writeHead(200, { "content-type": "text/event-stream" });
     return (async () => {
-      for (const [i, w] of REPLY.entries()) { if (i === 30 && hold) await hold; res.write("data: " + JSON.stringify({ choices: [{ delta: { content: w } }] }) + "\n\n"); await new Promise((r) => setTimeout(r, 25)); }
+      for (const [i, w] of REPLY.entries()) { if (hold?.[i]) await hold[i]; res.write("data: " + JSON.stringify({ choices: [{ delta: { content: w } }] }) + "\n\n"); await new Promise((r) => setTimeout(r, 25)); }
       res.end("data: " + JSON.stringify({ choices: [{ delta: {}, finish_reason: "stop" }] }) + "\n\ndata: [DONE]\n\n");
     })();
   }
@@ -72,7 +72,7 @@ const focusIn = (q) => page.evaluate((q) => !!document.querySelector(q)?.contain
 
 for (const layout of ["simple", "advanced"]) test(`long chat (${layout}): a reply repaints alone, quickly, and the page around it stays`, async (t) => {
   if (skip) return t.skip(skip);
-  let go; hold = new Promise((r) => (go = r));
+  let go, finish; hold = { 30: new Promise((r) => (go = r)), 55: new Promise((r) => (finish = r)) };   // the second one keeps the reply unfinished while it is looked at
   await page.evaluate((l) => { SWARM.state.layout = l; SWARM.state.view = "orchestrator"; seed(300); }, layout);
   const k = await pace(page), full = await page.evaluate(() => Array.from({ length: 7 }, () => { const a = performance.now(); SWARM.render(); document.body.offsetHeight; return performance.now() - a; }));
   await page.evaluate(() => {
@@ -91,9 +91,10 @@ for (const layout of ["simple", "advanced"]) test(`long chat (${layout}): a repl
     return s.toString();
   });
   assert.ok(before.length > 300);
-  go(); hold = null;
+  go();
   await page.waitForFunction(() => /word50/.test([...document.querySelectorAll(".msg.assistant .bubble")].pop().textContent), null, { timeout: 20000 });
   const mid = await page.evaluate(() => ({ sel: getSelection().toString(), focus: !!__btn && document.activeElement === __btn, ...__p }));
+  finish(); hold = null;
   assert.equal(mid.sel, before, "the selection was lost while the reply was written");
   assert.ok(mid.focus, "the focus was lost while the reply was written");
   assert.equal(mid.rebuilds, 0, "the page was rebuilt while the reply was written");
