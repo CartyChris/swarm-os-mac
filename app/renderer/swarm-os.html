@@ -301,7 +301,8 @@ input[type=checkbox]{width:auto;accent-color:var(--accent);cursor:pointer}
 .bubble h2{font-size:16px;margin:14px 0 6px;letter-spacing:-.02em}
 .bubble h3{font-size:14px;margin:12px 0 5px;color:var(--accent)}
 .bubble>*:first-child{margin-top:0}
-.bubble ul{margin:6px 0;padding-left:20px}
+.bubble ul,.bubble ol{margin:6px 0;padding-left:20px}
+.bubble ol{padding-left:26px}.bubble li>:is(ul,ol){margin:2px 0}.bubble li>p{margin:4px 0}
 .bubble li{margin:2px 0}
 .bubble table{display:block;border-collapse:collapse;width:max-content;max-width:100%;overflow-x:auto;margin:8px 0;font-size:12.5px}
 .bubble th,.bubble td{border:1px solid var(--line);padding:6px 9px;text-align:left;overflow-wrap:normal;min-width:7ch;max-width:46ch}
@@ -12101,7 +12102,7 @@ function dockUpdate(force) {
 /* Chat messages show a card where an artifact block was, not a wall of code. */
 function mdWithArtifacts(text, streaming) {
   const blocks = artifactBlocks(text, currentSession().title);
-  if (!blocks.length || state.settings.artifactCards === false) return md(text);
+  if (!blocks.length || state.settings.artifactCards === false || text.includes("@@ARTIFACT")) return md(text);
   let out = "", at = 0;
   const cards = [];
   blocks.forEach((b, i) => {
@@ -12113,7 +12114,7 @@ function mdWithArtifacts(text, streaming) {
   });
   out += text.slice(at);
   let html = md(out);
-  cards.forEach((c, i) => { html = html.replace(new RegExp(`(<p>)?\\s*@@ARTIFACT${i}@@\\s*(</p>)?`), c) });
+  cards.forEach((c, i) => { html = html.replace(new RegExp(`(<p>)?\\s*@@ARTIFACT${i}@@\\s*(</p>)?`), () => c) });
   return html;
 }
 
@@ -12343,11 +12344,12 @@ function loadKatex() {
   document.head.appendChild(js);
 }
 /* Pull math out before markdown runs (so "_" and "*" inside it are not read as
-   emphasis), leaving placeholders; code spans and fences are never touched. */
+   emphasis), leaving placeholders; code spans, fences and addresses are never touched. */
 function extractMath(text) {
   const spans = [];
+  if (String(text || "").includes("@@MATH")) return { text: String(text), spans };   // the message itself uses our placeholder
   const put = (tex, display) => { spans.push({ tex, display }); return "@@MATH" + (spans.length - 1) + "@@" };
-  const parts = String(text || "").split(/(```[\s\S]*?(?:```|$)|`[^`\n]*`)/);
+  const parts = String(text || "").split(/(`{4,}[\s\S]*?(?:`{4,}|$)|```[\s\S]*?(?:```|$)|(?<![^\n])[ \t]*~~~[\s\S]*?(?:~~~|$)|``[^\n]*?``|`[^`\n]*`|https?:\/\/[^\s<>)]+)/);
   for (let k = 0; k < parts.length; k += 2) {
     parts[k] = parts[k]
       .replace(/\$\$([\s\S]+?)\$\$/g, (_, t) => put(t, true))
@@ -12438,7 +12440,7 @@ document.addEventListener("click", e => {
   e.preventDefault(); e.stopPropagation();
   if (b.dataset.runClear) { RUNNER.out.delete(b.dataset.runClear); return runnerPaint(b.dataset.runClear) }
   const pre = document.querySelector(`pre[data-code="${b.dataset.codeId}"]`);
-  if (pre) runCode(b.dataset.runCode, b.dataset.lang, pre.innerText);
+  if (pre) runCode(b.dataset.runCode, b.dataset.lang, pre.textContent);
 }, true);
 
 /* ---- chats drawer ---- */
@@ -13181,59 +13183,231 @@ function modelCapabilitiesText(ref) {
 }
 
 /* ------------------------------------------------------------- markdown
-   Deliberately small. Fences first (so their contents are never touched by
-   inline rules), then tables, lists, headings, and inline marks. Everything
-   is escaped before any of it runs. */
+   A small line-based block parser and one inline pass. The whole text is
+   escaped first and NULs are dropped; from there on the code only adds its own
+   tags around escaped text, so nothing a message contains can become markup.
+   Links are http, https and mailto only. */
 let _fenceSeq = 0;
+const MD_CODE = '<code class="mono" style="background:var(--panel3);padding:1px 5px;border-radius:5px">';
 function md(text) {
-  const fences = [];
-  let out = esc(String(text ?? "")).replace(/```([\w#+.\-]*)\r?\n?([\s\S]*?)```/g, (_m, lang, code) => {
-    const i = fences.length;
-    // Ids must be unique across the whole document: two messages each
-    // numbering from 0 would make Copy pick up the wrong block.
-    const gid = "cb" + (++_fenceSeq);
-    const runnable = /^(js|javascript|py|python)$/i.test(lang || "");
-    const rkey = runnable ? codeHash(lang + "\n" + code) : "";
-    fences.push(`<div class="codebox"><div class="msg-meta"><span>${esc(lang || "code")}</span><span class="row" style="gap:6px">${runnable ? `<button class="btn tiny" data-run-code="${rkey}" data-code-id="${gid}" data-lang="${esc(lang)}" title="Run in a sandbox">${I.play} Run</button>` : ""}<button class="btn tiny" data-copy-code="${gid}">Copy</button></span></div><pre data-code="${gid}"><code>${code}</code></pre>${runnable ? `<div class="run-out" data-run-out="${rkey}" hidden></div>` : ""}</div>`);
-    return ` CODE${i} `;
-  });
-
-  // tables
-  out = out.replace(/(^\|.+\|\s*$\n^\|[\s:|-]+\|\s*$\n(?:^\|.*\|\s*$\n?)*)/gm, block => {
-    const rows = block.trim().split("\n").map(r => r.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map(c => c.trim()));
-    const head = rows[0], body = rows.slice(2);
-    return `<table><thead><tr>${head.map(h => `<th>${h}</th>`).join("")}</tr></thead><tbody>${body.map(r => `<tr>${r.map(c => `<td>${c}</td>`).join("")}</tr>`).join("")}</tbody></table>\n`;
-  });
-
-  out = out
-    .replace(/^######\s+(.*)$/gm, "<h3>$1</h3>")
-    .replace(/^#####\s+(.*)$/gm, "<h3>$1</h3>")
-    .replace(/^####\s+(.*)$/gm, "<h3>$1</h3>")
-    .replace(/^###\s+(.*)$/gm, "<h3>$1</h3>")
-    .replace(/^##\s+(.*)$/gm, "<h2>$1</h2>")
-    .replace(/^#\s+(.*)$/gm, "<h2>$1</h2>")
-    .replace(/^\s*[-*_]{3,}\s*$/gm, "<hr class='hr'>")
-    .replace(/^&gt;\s?(.*)$/gm, '<blockquote style="border-left:3px solid var(--line2);margin:8px 0;padding:2px 0 2px 12px;color:var(--muted)">$1</blockquote>');
-
-  // lists
-  out = out.replace(/(?:^[ \t]*[-*+][ \t]+.*$\n?)+/gm, b =>
-    "<ul>" + b.trim().split("\n").map(l => "<li>" + l.replace(/^[ \t]*[-*+][ \t]+/, "") + "</li>").join("") + "</ul>");
-  out = out.replace(/(?:^[ \t]*\d+\.[ \t]+.*$\n?)+/gm, b =>
-    "<ol>" + b.trim().split("\n").map(l => "<li>" + l.replace(/^[ \t]*\d+\.[ \t]+/, "") + "</li>").join("") + "</ol>");
-
-  out = out
-    .replace(/\*\*([^*\n]+)\*\*/g, "<b>$1</b>")
-    .replace(/(^|[^*\w])\*([^*\n]+)\*/g, "$1<i>$2</i>")
-    .replace(/`([^`\n]+)`/g, '<code class="mono" style="background:var(--panel3);padding:1px 5px;border-radius:5px">$1</code>')
-    .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>')
-    .replace(/(^|[\s(])(https?:\/\/[^\s<)"']+)/g, '$1<a href="$2" target="_blank" rel="noopener noreferrer">$2</a>');
-
-  out = out.split(/\n{2,}/).map(p =>
-    /^\s*<(h2|h3|ul|ol|table|hr|blockquote|div)/.test(p.trim()) ? p : (p.trim() ? "<p>" + p.replace(/\n/g, "<br>") + "</p>" : "")
-  ).join("");
-
-  fences.forEach((f, i) => { out = out.replace(` CODE${i} `, f) });
+  return mdBlocks(esc(String(text ?? "").replace(/\0/g, "")).replace(/\r\n?/g, "\n").split("\n"), 0, false);
+}
+function mdIndent(l) { let c = 0; for (const ch of l) { if (ch === " ") c++; else if (ch === "\t") c += 4 - c % 4; else break } return c }
+function mdDedent(l, n) {
+  let i = 0, c = 0;
+  while (c < n && (l[i] === " " || l[i] === "\t")) { c += l[i] === "\t" ? 4 - c % 4 : 1; i++ }
+  return i ? " ".repeat(Math.max(0, c - n)) + l.slice(i) : l;
+}
+function mdFence(l) {
+  const m = /^[ \t]*(`{3,}|~{3,})([^]*)$/.exec(l);
+  return m && !(m[1][0] === "`" && m[2].includes("`")) ? { mark: m[1], info: m[2].trim() } : null;
+}
+function mdFenceEnd(l, mark) { const t = l.trim(); return t.startsWith(mark) && /^(?:`+|~+)$/.test(t) }
+function mdDelim(l) { return l.includes("|") && l.includes("-") && /^[\s|:-]+$/.test(l) && mdCells(l).every(c => /^:?-+:?$/.test(c)) }
+function mdItem(l) {
+  const m = /^([-*+]|\d{1,9}[.)])([ \t]*)([^]*)$/.exec(l.trimStart()), gap = m[2].length;
+  return { ol: m[1].length > 1, n: parseInt(m[1], 10), text: gap > 4 ? m[2].slice(1) + m[3] : m[3], off: mdIndent(l) + m[1].length + (gap > 4 || !m[3] ? 1 : gap) };
+}
+/* What kind of block line i starts; "" is plain text. */
+function mdKind(ls, i) {
+  const l = ls[i], t = l.trimStart(), c = t[0];
+  if ((c === "`" || c === "~") && mdFence(l)) return "fence";
+  if (c === "#" && /^#{1,6}(?:[ \t]|$)/.test(t)) return "head";
+  if ((c === "-" || c === "*" || c === "_") && /^(?:-{3,}|\*{3,}|_{3,})$/.test(t.replace(/[ \t]+/g, ""))) return "hr";
+  if (t.startsWith("&gt;")) return "quote";
+  if (/^(?:[-*+]|\d{1,9}[.)])(?:[ \t]|$)/.test(t)) return "item";
+  return l.includes("|") && i + 1 < ls.length && mdDelim(ls[i + 1]) ? "table" : "";
+}
+function mdBlocks(ls, depth, tight) {
+  let out = "", i = 0;
+  while (i < ls.length) {
+    const l = ls[i];
+    if (!l.trim()) { i++; continue }
+    const kind = depth > 16 ? "" : mdKind(ls, i);
+    if (kind === "fence") {
+      const f = mdFence(l), ind = mdIndent(l);
+      let j = i + 1;
+      while (j < ls.length && !mdFenceEnd(ls[j], f.mark)) j++;
+      const open = j === ls.length, code = ls.slice(i + 1, j).map(x => mdDedent(x, ind)), last = (code[code.length - 1] || "").trim();
+      // Still being written: hold back a closing fence that has only half arrived.
+      if (open && last && last.length < f.mark.length && f.mark.startsWith(last)) code.pop();
+      out += mdCode(/^[\w#+.\-]*/.exec(f.info)[0], code.join("\n"), open);
+      i = j + 1;
+    } else if (kind === "head") {
+      const n = /^#+/.exec(l.trimStart())[0].length, t = l.trim().slice(n).trim();
+      let e = t.length; while (t[e - 1] === "#") e--;
+      out += `<h${n < 3 ? 2 : 3}>${mdInline(!e || /\s/.test(t[e - 1]) ? t.slice(0, e).trimEnd() : t)}</h${n < 3 ? 2 : 3}>`; i++;
+    } else if (kind === "hr") { out += "<hr class='hr'>"; i++ }
+    else if (kind === "quote") {
+      const q = [];
+      for (; i < ls.length && ls[i].trimStart().startsWith("&gt;"); i++) q.push(ls[i].trimStart().slice(4).replace(/^ /, ""));
+      out += `<blockquote style="border-left:3px solid var(--line2);margin:8px 0;padding:2px 0 2px 12px;color:var(--muted)">${mdBlocks(q, depth + 1, q.every(x => x.trim()))}</blockquote>`;
+    } else if (kind === "item") { const r = mdList(ls, i, depth); out += r.html; i = r.next }
+    else if (kind === "table") {
+      const head = mdCells(l), al = mdCells(ls[i + 1]).map(c => c.endsWith(":") ? (c[0] === ":" ? "center" : "right") : c[0] === ":" ? "left" : "");
+      const row = (cs, tag) => "<tr>" + cs.map((c, k) => `<${tag}${al[k] ? ` style="text-align:${al[k]}"` : ""}>${mdInline(c)}</${tag}>`).join("") + "</tr>";
+      let body = "";
+      for (i += 2; i < ls.length && ls[i].includes("|") && (/^\s*\|/.test(ls[i]) || !mdKind(ls, i)); i++) { const cs = mdCells(ls[i]); while (cs.length < head.length) cs.push(""); body += row(cs, "td") }
+      out += `<table><thead>${row(head, "th")}</thead><tbody>${body}</tbody></table>`;
+    } else {
+      const p = [];
+      do p.push(ls[i++].trim()); while (i < ls.length && ls[i].trim() && !mdBreaks(ls, i));
+      const t = mdInline(p.map((x, k) => k < p.length - 1 && x.endsWith("\\") ? x.slice(0, -1) : x).join("\n"));
+      out += tight ? t : "<p>" + t + "</p>";
+    }
+  }
   return out;
+}
+/* Does line i end a paragraph? An empty item or a year at the start of a line does not. */
+function mdBreaks(ls, i) { const k = mdKind(ls, i); return k === "item" ? /^(?:[-*+]|\d{1,2}[.)])[ \t]+\S/.test(ls[i].trimStart()) : !!k }
+function mdList(ls, i, depth) {
+  const base = mdIndent(ls[i]), first = mdItem(ls[i]), items = [];
+  let cur = null, gap = false, plain = false;
+  for (; i < ls.length; i++) {
+    const l = ls[i];
+    if (!l.trim()) { cur.ls.push(""); gap = true; plain = false; continue }
+    const ind = mdIndent(l), k = mdKind(ls, i);
+    let cut = 0;
+    if (k === "item" && ind < base + 2) {
+      const it = mdItem(l);
+      if (it.ol !== first.ol) break;
+      items.push(cur = { ls: [it.text], off: it.off, loose: false }); cut = it.off;
+    } else if (ind >= base + 2) {
+      const t = mdDedent(l, cur.off); cut = ind - mdIndent(t);
+      if (gap) cur.loose = true;
+      cur.ls.push(t);
+    } else if (plain && !mdBreaks(ls, i)) cur.ls.push(l.trimStart());
+    else break;
+    gap = false;
+    const t = cur.ls[cur.ls.length - 1], f = mdFence(t);
+    // A fence keeps its lines, blank or badly indented ones too, until it closes.
+    if (f) while (i + 1 < ls.length) { cur.ls.push(mdDedent(ls[++i], cut)); if (mdFenceEnd(ls[i], f.mark)) break }
+    plain = !f && !/^\s*(?:#|\||&gt;)/.test(t);
+  }
+  const lis = items.map(x => {
+    const task = /^\[([ xX])\][ \t]+/.exec(x.ls[0]), on = task && task[1] !== " ";
+    if (task) x.ls[0] = x.ls[0].slice(task[0].length);
+    return (task ? `<li style="list-style:none"><input type="checkbox" disabled${on ? " checked" : ""} aria-label="${on ? "Done" : "Not done"}" style="margin:0 7px 0 -20px"> ` : "<li>") + mdBlocks(x.ls, depth + 1, !x.loose) + "</li>";
+  }).join("");
+  return { html: first.ol ? `<ol${first.n === 1 ? "" : ` start="${first.n}"`}>${lis}</ol>` : `<ul>${lis}</ul>`, next: i };
+}
+function mdCode(lang, code, open) {
+  // Ids must be unique across the whole document: two messages each
+  // numbering from 0 would make Copy pick up the wrong block.
+  const gid = "cb" + (++_fenceSeq), runnable = !open && /^(js|javascript|py|python)$/i.test(lang), rkey = runnable ? codeHash(lang + "\n" + code) : "";
+  return `<div class="codebox"><div class="msg-meta"><span>${lang || "code"}</span><span class="row" style="gap:6px">${runnable ? `<button class="btn tiny" data-run-code="${rkey}" data-code-id="${gid}" data-lang="${lang}" title="Run in a sandbox">${I.play} Run</button>` : ""}<button class="btn tiny" data-copy-code="${gid}">Copy</button></span></div><pre data-code="${gid}"><code>${code}</code></pre>${runnable ? `<div class="run-out" data-run-out="${rkey}" hidden></div>` : ""}</div>`;
+}
+/* The run of backticks at i and, when the same run comes again, where that code span ends. */
+function mdTicks(s, i, dead) {
+  let n = 1; while (s[i + n] === "`") n++;
+  if (!dead[n]) {
+    for (let j = s.indexOf("`", i + n); j >= 0;) { let e = j + 1; while (s[e] === "`") e++; if (e - j === n) return { n, to: j, end: e }; j = s.indexOf("`", e) }
+    dead[n] = true;
+  }
+  return { n, end: 0 };
+}
+function mdCells(line) {
+  const l = line.trim(), out = [], dead = {};
+  let cell = "", i = l[0] === "|" ? 1 : 0;
+  while (i < l.length) {
+    if (l[i] === "\\" && l[i + 1] === "|") { cell += "|"; i += 2 }
+    else if (l[i] === "`") { const t = mdTicks(l, i, dead), e = t.end || i + t.n; cell += l.slice(i, e).replace(/\\\|/g, "|"); i = e }
+    else if (l[i] === "|") { out.push(cell.trim()); cell = ""; i++ }
+    else cell += l[i++];
+  }
+  if (cell.trim() || !out.length) out.push(cell.trim());
+  return out;
+}
+/* Where the address that starts at i ends. In (…) only its own bracket ends it; in running text trailing punctuation is not part of it. */
+function mdUrlEnd(s, i, dest) {
+  const from = i;
+  let par = 0, sq = 0;
+  for (; i < s.length && !(dest && i - from > 4000); i++) {
+    const c = s[i];
+    if (/\s/.test(c) || c === "&" && /^&(?:lt|gt|quot);/.test(s.slice(i, i + 6))) break;
+    if (dest && c === "\\" && (s[i + 1] === "(" || s[i + 1] === ")")) { i++; continue }
+    if (c === "(") par++; else if (c === ")" && --par < 0) break;
+    if (!dest) { if (c === "`") break; if (c === "[") sq++; else if (c === "]" && --sq < 0) break }
+  }
+  while (!dest && i > from) {
+    if (s.startsWith("&#039;", i - 6)) i -= 6; else if (s.startsWith("&amp;", i - 5)) i -= 5; else if (/[.,:;!?*_~]/.test(s[i - 1])) i--; else break;
+  }
+  return i;
+}
+/* An address may go into href only when it is http, https or mailto, whole, and holds none of the placeholders that are filled in later. */
+function mdUrlOk(u) { return /^(?:https?:\/\/[^\s/?#]|mailto:[^\s])/i.test(u) && !/\s|&(?:lt|gt|quot);|@@[A-Z]+\d+@@/.test(u) }
+/* "(address "title")" after a link's text. */
+function mdDest(s, i) {
+  i++; while (s[i] === " ") i++;
+  const angle = s.startsWith("&lt;", i); if (angle) i += 4;
+  if (!/^(?:https?:|mailto:)/i.test(s.slice(i, i + 8))) return null;
+  const e = angle ? i + s.slice(i, i + 4000).indexOf("&gt;") : mdUrlEnd(s, i, true), url = s.slice(i, e).replace(/\\([()])/g, "$1");
+  if (!mdUrlOk(url)) return null;
+  const at = angle ? e + 4 : e, m = /^(?:\s+(&quot;|&#039;)((?:(?!\1)[^\n])*)\1)?\s*\)/.exec(s.slice(at, at + 600));
+  return m && !/@@[A-Z]+\d+@@/.test(m[2] || "") ? { url, title: m[2] || "", end: at + m[0].length } : null;
+}
+function mdLink(url, html, title) { return `<a href="${url}"${title ? ` title="${title}"` : ""} target="_blank" rel="noopener noreferrer">${html}</a>` }
+/* Code spans, links and escaped characters are set aside as \0n\0 first (the text itself has no NULs), so emphasis never reaches inside them. */
+function mdInline(s) {
+  const held = [], bare = [], open = [], dead = {}, out = [], re = /\\|`|!?\[|\]|&lt;|https?:\/\//gi;
+  const hold = (html, text) => { held.push(html); bare.push(text ?? html); return "\0" + (held.length - 1) + "\0" };
+  const fill = (t, from) => mdMarks(t).replace(/\n/g, "<br>").replace(/\0(\d+)\0/g, (_, n) => from[n]);
+  let i = 0, m;
+  while (re.lastIndex = i, m = re.exec(s)) {
+    const t = m[0], at = m.index;
+    if (at > i) out.push(s.slice(i, at));
+    i = at + t.length;
+    if (t === "\\") {
+      const e = /^(?:[*_`~\[\]()#|.!+\-]|&[lg]t;)/.exec(s.slice(i, i + 4));
+      if (e) { out.push(hold(e[0])); i += e[0].length } else out.push(t);
+    } else if (t === "`") {
+      const k = mdTicks(s, at, dead);
+      if (!k.end) { out.push(s.slice(at, i = at + k.n)); continue }
+      let c = s.slice(at + k.n, k.to).replace(/\n/g, " ");
+      if (c[0] === " " && c.endsWith(" ") && c.trim()) c = c.slice(1, -1);
+      out.push(hold(MD_CODE + c + "</code>")); i = k.end;
+    } else if (t.endsWith("[")) { open.push(out.length); out.push(t) }
+    else if (t === "]") {
+      const o = open.pop(), d = o != null && s[i] === "(" ? mdDest(s, i) : null;
+      if (!d) { out.push(t); continue }
+      // Pictures become links too: loading them would tell another server that the chat was opened.
+      const label = out.splice(o).slice(1).join("");
+      out.push(hold(mdLink(d.url, label.trim() ? fill(label, bare) : d.url, d.title))); open.length = 0; i = d.end;
+    } else if (t === "&lt;") {
+      const e = /^(?:https?:|mailto:)/i.test(s.slice(i, i + 8)) ? s.slice(i, i + 4000).indexOf("&gt;") : -1, u = s.slice(i, i + Math.max(0, e));
+      if (mdUrlOk(u)) { out.push(hold(mdLink(u, u), u)); i += e + 4 } else out.push(t);
+    } else {
+      const u = s.slice(at, mdUrlEnd(s, at)), ok = !/\w/.test(s[at - 1] || "") && mdUrlOk(u);
+      out.push(ok ? hold(mdLink(u, u), u) : u.length > t.length ? u : t); i = at + Math.max(u.length, t.length);
+    }
+  }
+  out.push(s.slice(i));
+  return fill(out.join(""), held);
+}
+/* *i*, _i_, **b**, __b__ and ~~del~~, closed innermost first so the tags always nest. */
+function mdMarks(s) {
+  if (!/[*_~]/.test(s)) return s;
+  const bits = [], stacks = { "*": [], _: [], "~": [] }, word = /[\p{L}\p{N}]/u;
+  let at = 0;
+  for (const m of s.matchAll(/\*+|_+|~+/g)) {
+    const c = m[0][0], n = m[0].length, a = s[m.index - 1] || " ", b = s[m.index + n] || " ", st = stacks[c];
+    const t = { c, n, at: bits.length, shut: "", open: "" };
+    bits.push(s.slice(at, m.index), t); at = m.index + n;
+    // 2 * 3, 5*6, 2**8 and snake_case are not emphasis.
+    if (c === "~" && n !== 2 || c === "*" && /\d/.test(a) && /\d/.test(b)) continue;
+    const opens = /\S/.test(b) && !((c === "_" || n === 1) && word.test(a)), shuts = /\S/.test(a) && !(c === "_" && word.test(b));
+    while (shuts && t.n) {
+      let x = st.length - 1; const low = Math.max(0, x - 8);
+      while (x >= low && !(st[x].n === t.n || st[x].n > 2 || t.n > 2)) x--;
+      if (x < low) break;
+      const o = st[x], k = Math.min(2, t.n, o.n), tag = c === "~" ? "del" : k === 2 ? "b" : "i";
+      o.open = `<${tag}>` + o.open; t.shut += `</${tag}>`; o.n -= k; t.n -= k;
+      st.length = o.n ? x + 1 : x;
+      for (const y of Object.values(stacks)) while (y.length && y[y.length - 1].at > o.at) y.pop();
+    }
+    if (opens && t.n) st.push(t);
+  }
+  return bits.map(t => typeof t === "string" ? t : t.shut + t.c.repeat(t.n) + t.open).join("") + s.slice(at);
 }
 
 /* ------------------------------------------------------------ DoD render */
@@ -14635,7 +14809,7 @@ function bind() {
       if (RUN.active) { toast("Wait for the current run to finish.") ; return }
       await runsRetry(a.id); return;
     }
-    if (d.copyCode != null) { const pre = document.querySelector(`[data-code="${d.copyCode}"]`); return copyText(pre?.innerText || "") }
+    if (d.copyCode != null) { const pre = document.querySelector(`[data-code="${d.copyCode}"]`); return copyText(pre?.textContent || "") }
     if (d.openArtifact) { state.selectedArtifact = d.openArtifact; state.artifactPreview = false; return go("artifacts") }
     if (d.openSession) { if (window.innerWidth < 900) state.chatsOpen = false; state.currentSessionId = d.openSession; const sw = state.swarms.find(x => x.sessionId === d.openSession); state.currentSwarmId = sw?.id || null; return go("orchestrator") }
     if (d.openSwarm) { state.currentSwarmId = d.openSwarm; return go("swarm") }
