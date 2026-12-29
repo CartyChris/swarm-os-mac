@@ -29,8 +29,8 @@ function mock({ url, token }) {
   window.js = (x, s = 200, h = {}) => new Response(JSON.stringify(x), { status: s, headers: { "content-type": "application/json", ...h } });
   window.txt = (t, cost = 0) => js({ choices: [{ message: { content: t } }], usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2, cost } });
   window.tools = (...c) => js({ choices: [{ message: { content: "", tool_calls: c.map(([n, a], i) => ({ id: "c" + i, type: "function", function: { name: n, arguments: JSON.stringify(a) } })) } }], usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2, cost: 0.01 } });
-  // A streamed answer: each piece, then a wait. A piece may be a promise.
-  window.sse = (...parts) => new Response(new ReadableStream({ async start(c) { const e = new TextEncoder(); try { for (const p of parts) { const v = await p; if (typeof v === "string") c.enqueue(e.encode("data: " + JSON.stringify({ choices: [{ index: 0, delta: { content: v } }] }) + "\n\n")) } c.close() } catch { } } }), { headers: { "content-type": "text/event-stream" } });
+  // A streamed answer: each piece, then a wait. A number waits that many ms; a piece may be a promise.
+  window.sse = (...parts) => new Response(new ReadableStream({ async start(c) { const e = new TextEncoder(); try { for (const p of parts) { const v = await (typeof p === "number" ? sl(p) : p); if (typeof v === "string") c.enqueue(e.encode("data: " + JSON.stringify({ choices: [{ index: 0, delta: { content: v } }] }) + "\n\n")) } c.close() } catch { } } }), { headers: { "content-type": "text/event-stream" } });
   window.isChat = (u) => /openrouter\.ai/.test(u);
   window.isAgent = (b) => /dispatched by an orchestrator/.test(b?.messages?.[0]?.content || "");
   window.toolTexts = (b) => b.messages.filter((m) => m.role === "tool").map((m) => m.content);
@@ -291,11 +291,11 @@ T("a reload in the middle of a run keeps the question, the partial answer and th
 T("the message is saved the moment it is sent, and again while the answer streams", async () => {
   const r = await page.evaluate(async () => {
     const st = SWARM.state; st.settings.stream = true; const id = SWARM.currentSession().id, stored = async () => (await SWARM.DB.all("sessions")).find((s) => s.id === id)?.messages || [];
-    let go; H = () => sse("first ", sl(700), "second ", sl(1500), "third ", sl(300), "fourth", new Promise((r) => { go = r }));
+    let go; H = () => sse("first ", 700, "second ", 1500, "third ", 300, "fourth", new Promise((r) => { go = r }));
     const n = SWARM.currentSession().messages.length, p = SWARM.runOrchestrator("SAVE ME"); await sl(150); const a = (await stored()).slice(n).map((m) => [m.role, m.content]);
-    await sl(2700); const b = (await stored()).at(-1).content; go(); await p; const c = (await stored()).at(-1); return { a, b, c: c.content, s: c.streaming };
+    await sl(4300); const b = (await stored()).at(-1).content; go(); await p; const c = (await stored()).at(-1); return { a, b, c: c.content, s: c.streaming };
   });
-  assert.equal(r.a.length, 2); assert.deepEqual(r.a[0], ["user", "SAVE ME"]); assert.match(r.b, /^first second/); assert.equal(r.c, "first second third fourth"); assert.equal(r.s, false);
+  assert.equal(r.a.length, 2); assert.deepEqual(r.a[0], ["user", "SAVE ME"]); assert.match(r.b, /^first second third/); assert.equal(r.c, "first second third fourth"); assert.equal(r.s, false);
 });
 
 T("two quick sends make one run; the second waits its turn", async () => {

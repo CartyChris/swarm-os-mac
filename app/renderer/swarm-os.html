@@ -6039,9 +6039,12 @@ function newSwarm(objective, sessionId) {
   return sw;
 }
 function currentSwarm() { return state.swarms.find(s => s.id === state.currentSwarmId) || null }
+/* The metrics of the run that made a swarm. A swarm from an earlier visit has none here and keeps what was saved. */
+const SWARM_METRICS = new WeakMap();
 async function saveSwarm(sw) {
   if (!sw) return;
-  sw.metrics = { calls: RUN.metrics.calls, agents: sw.agents.length, tokens: RUN.metrics.tokens, cost: RUN.metrics.cost, accepted: RUN.metrics.accepted, rejected: RUN.metrics.rejected, failed: RUN.metrics.failed };
+  const m = SWARM_METRICS.get(sw);
+  if (m) sw.metrics = { calls: m.calls, agents: sw.agents.length, tokens: m.tokens, cost: m.cost, accepted: m.accepted, rejected: m.rejected, failed: m.failed };
   try { await DB.put("swarms", JSON.parse(JSON.stringify(sw))) } catch {}
 }
 
@@ -9061,6 +9064,21 @@ function imageMessage(images, ref) {
    ========================================================================== */
 const RESUMABLE = /(rate.?limit|429|quota|usage limit|insufficient|credit|exceeded|overloaded|529|503|timeout|timed out|ECONNRESET|network|fetch failed|stopped by user)/i;
 const _ckpt = new Map();
+/* At most every 2 seconds, and always once more after the last words. */
+function checkpointSession(s) {
+  const c = _ckpt.get(s.id) || {}; if (c.timer) return;
+  _ckpt.set(s.id, { ...c, timer: setTimeout(() => { _ckpt.set(s.id, { at: Date.now() }); if (s.messages.at(-1)?.streaming) saveSession(s) }, Math.max(0, 2000 - (Date.now() - (c.at || 0)))) });
+}
+/* The page is going away: write down what is still being worked on. A browser may drop a database write
+   that starts this late, so the newest answer also goes to localStorage, which is written at once. */
+addEventListener("pagehide", () => {
+  if (!RUN.active) return;
+  for (const s of state.sessions) {
+    const m = s.messages.at(-1); if (!m?.streaming || s.temporary) continue;
+    LS.set("swarmos.lastWords", JSON.stringify({ sid: s.id, id: m.id, content: m.content })); saveSession(s);
+  }
+  for (const sw of state.swarms) if (sw.status === "running") saveSwarm(sw);
+});
 function checkpointSwarm(sw) {
   if (!sw) return;
   const last = _ckpt.get(sw.id) || 0;
@@ -9122,12 +9140,47 @@ async function handOff(agent, sw, reason, opts = {}) {
 }
 /* At boot, anything that was running when the app closed is marked, kept, and resumable. */
 function markInterrupted() {
+  let last = null; try { last = JSON.parse(LS.get("swarmos.lastWords", "null")) } catch { }
+  const cut = last && state.sessions?.find((s) => s.id === last.sid), msg = cut?.messages.find((m) => m.id === last.id);
+  if (msg?.streaming) { msg.content = String(last.content || ""); DB.put("sessions", JSON.parse(JSON.stringify(cut))).catch(() => { }) }
+  LS.remove("swarmos.lastWords");
+  // Kept in memory until the chat is next saved: another tab may still be writing this run.
+  for (const s of state.sessions || []) for (const m of s.messages || []) if (m.streaming) { m.streaming = m.revising = false; m.interrupted = true }
   for (const sw of state.swarms || []) {
     let n = 0;
     for (const a of sw.agents || []) if (a.status === "running") { a.status = "interrupted"; a.error = a.error || "The app closed while this agent was working. Its partial output is kept."; a.finished = a.finished || runsLastSeen(a); n++ }
     if (sw.status === "running") { sw.status = "interrupted"; if (!n) saveSwarm(sw).catch(() => { }) }
     if (n) { sw.handoffs = [...(sw.handoffs || []), { id: uid("ho"), at: ts(), reason: n + " agent(s) interrupted by the app closing", interrupted: n }]; saveSwarm(sw).catch(() => { }) }
   }
+}
+
+function renderInterrupted(m, sw) {
+  const all = (sw?.agents || []).filter((a) => !a.resumeOf), done = all.filter((a) => a.status === "done").length;
+  return `<div class="banner warn run-interrupted"><div style="flex:1;min-width:0">This run was interrupted.${all.length ? ` ${done} of ${all.length} agent${all.length === 1 ? "" : "s"} had finished.` : ""}</div><button class="btn small primary" data-action="run-resume" data-msg="${esc(m.id)}">Resume</button><button class="btn small" data-action="run-dismiss" data-msg="${esc(m.id)}">Dismiss</button></div>`;
+}
+/* The orchestrator is handed its own run, the way one agent hands over to another: every agent counts as its helper. */
+function resumeBrief(m, sw, question) {
+  const me = { id: "orchestrator", ref: m.model || state.settings.orchestratorModel, task: question, output: "", toolCalls: [] };
+  if (!sw) return handoffBrief({ ...me, output: m.content }, null, "the app closed");
+  const mine = (x) => x.agentId ? x : { ...x, agentId: me.id }, open = runsUnfinished(sw), files = state.artifacts.filter((a) => a.swarmId === sw.id);
+  const view = { ...sw, progress: (sw.progress || []).map(mine), blackboard: (sw.blackboard || []).map((x) => ({ ...x, agentId: me.id })), agents: sw.agents.map((a) => a.parentId ? a : { ...a, parentId: me.id }) };
+  return [handoffBrief(me, view, "the app closed"),
+    open.length ? "TASKS THAT DID NOT FINISH (their partial text is above; start them again only if the answer needs them):\n" + open.map((a) => "- " + runsWho(a) + ": " + ctxClip(a.task, 1500)).join("\n") : "",
+    files.length ? "ARTIFACTS ALREADY SAVED (read_artifact returns them):\n" + [...new Set(files.map((a) => "- " + a.name))].join("\n") : "",
+    m.content ? "WHAT YOU HAD WRITTEN TO THE USER (they see your new answer in its place):\n" + ctxClip(m.content, 20000) : ""].filter(Boolean).join("\n\n");
+}
+async function resumeInterrupted(id) {
+  if (RUN.active) return toast("Wait for the current run to finish.");
+  const { s, i, m } = findMsg(id), u = s.messages[i - 1];
+  if (!m?.interrupted || i !== s.messages.length - 1 || u?.role !== "user") return toast("Only the latest run can be resumed.");
+  const sw = state.swarms.find((x) => x.id === m.swarmId), question = chatSplit(u.content).text;
+  const prior = [...(m.versions || []), ...(m.content ? [{ content: m.content, model: m.model, created: m.created, artifactIds: m.artifactIds, swarmId: m.swarmId, dod: m.dod, dodReport: m.dodReport }] : [])];
+  const resume = { brief: resumeBrief(m, sw, question), objective: sw?.objective || question, dod: sw?.dod };
+  s.messages.splice(i, 1);
+  await runOrchestrator(u.content, [], { resume });
+  const nm = s.messages.at(-1);
+  if (prior.length && nm?.role === "assistant") { nm.versions = prior; nm.versionIndex = prior.length; await saveSession(s) }
+  render();
 }
 
 /* ============================================================================
@@ -11412,13 +11465,17 @@ function orchModelFor(text) {
   const t = routeTiers()[0];
   return t?.ref && providerReady(parseRef(t.ref).provider) ? t.ref : s.orchestratorModel;
 }
-async function runOrchestrator(userText, attachments = []) {
+/* resume: { brief, objective, dod } carries on an interrupted run; its question is already in the chat. */
+async function runOrchestrator(userText, attachments = [], { resume } = {}) {
   state.lastUserText = String(userText || "");
   if (RUN.active) { toast("A run is already going. Stop it first."); return }
+  // Taken before anything can wait, so a second Enter finds a run and queues.
+  RUN.active = true; RUN.abort = new AbortController(); RUN.startedAt = performance.now();
+  RUN.metrics = emptyMetrics(); RUN.cache = new Map(); RUN.hop = 0;
   const s = state.settings;
   const session = currentSession();
 
-  session.messages.push({
+  if (!resume) session.messages.push({
     id: uid("msg"), role: "user", content: userText, created: ts(),
     attachments: attachments.map(a => ({ name: a.name, type: a.type, size: a.size }))
   });
@@ -11430,14 +11487,13 @@ async function runOrchestrator(userText, attachments = []) {
   };
   session.messages.push(assistant);
 
-  const swarm = newSwarm(userText, session.id);
+  const swarm = newSwarm(resume?.objective || userText, session.id);
+  SWARM_METRICS.set(swarm, RUN.metrics);
+  if (resume?.dod) swarm.dod = resume.dod;
   assistant.swarmId = swarm.id;
+  saveSession(session); saveSwarm(swarm); render();
   // Deciding the shape before spawning is the cheapest place to avoid waste.
   if (s.jevRoster && jevReady()) swarm.plan = await jevPlanRoster(userText).catch(() => null);
-
-  RUN.active = true; RUN.abort = new AbortController(); RUN.startedAt = performance.now();
-  RUN.metrics = emptyMetrics(); RUN.cache = new Map(); RUN.hop = 0;
-  render();
 
   /* Build the wire history from the visible conversation, excluding the
      placeholder we just pushed. Tool traffic from earlier turns is not
@@ -11453,6 +11509,7 @@ async function runOrchestrator(userText, attachments = []) {
       history.push({ role: "assistant", content: msgView(m).content });
     }
   }
+  if (resume && history.length) { const h = history[history.length - 1]; h.content += "\n\n---\n\n" + resume.brief }
   const packed = s.autoCompress !== false ? compressHistory(history.slice(-24), Number(s.contextBudget) || 60000) : { history: history.slice(-24), trimmed: 0 };
   if (packed.trimmed) logEvent("context", "Trimmed " + packed.trimmed + " older turn(s) to fit the context budget", { level: "info" });
   const messages = [{ role: "system", content: orchestratorSystem() }, ...packed.history];
@@ -11489,6 +11546,7 @@ async function runOrchestrator(userText, attachments = []) {
           else {
             assistant.content = full; state.livePreview = extractLiveHtml(full) || state.livePreview;
             liveFromText("msg:" + assistant.id, full, { source: "Orchestrator", sessionId: session.id, swarmId: swarm.id, base: session.title });
+            checkpointSession(session);
           }
           scheduleRender(120);
         },
@@ -11525,7 +11583,7 @@ async function runOrchestrator(userText, attachments = []) {
           if (RUN.abort.signal.aborted) break;
         }
         { const im = imageMessage(images, orchRef); if (im) messages.push(im) }
-        checkpointSwarm(swarm);
+        checkpointSwarm(swarm); checkpointSession(session);
         if (RUN.abort.signal.aborted) { stoppedReason = "stopped"; break }
         continue;                       // give the orchestrator the results
       }
@@ -13829,6 +13887,7 @@ function renderMessage(m) {
       ${v.dod ? renderDoD(v.dod, v.dodReport) : ""}
       ${arts.length ? `<div class="chips" style="margin-top:10px">${arts.map(a => `<button class="chip" data-dock-open="${esc(a.name)}">${I.file} ${esc(a.name)}${a.version > 1 ? " · v" + a.version : ""}</button>`).join("")}</div>` : ""}
     </div>
+    ${m.interrupted && isLast && !busy ? renderInterrupted(m, sw) : ""}
     ${m.streaming ? "" : `<div class="msg-actions">
       ${v.total > 1 ? `<span class="ver">${act("msg-ver", "Previous version", I.chevronLeft, `data-dir="-1" ${v.index === 0 ? "disabled" : ""}`)}<b>${v.index + 1}/${v.total}</b>${act("msg-ver", "Next version", I.chevronRight, `data-dir="1" ${v.index === v.total - 1 ? "disabled" : ""}`)}</span>` : ""}
       ${act("msg-copy", "Copy this reply as Markdown", I.copy)}
@@ -14873,6 +14932,8 @@ async function doAction(action, el) {
     case "new-session": return newSession();
     case "cmdk": return openCmdk();
     case "self-test": return selfTest();
+    case "run-resume": return resumeInterrupted(el.dataset.msg);
+    case "run-dismiss": { const { s: ss, m } = findMsg(el.dataset.msg); if (!m) return; m.interrupted = false; render(); return saveSession(ss) }
     case "focus-input": { go("orchestrator"); setTimeout(() => $("#chatInput")?.focus(), 60); return }
     case "toggle-unblock": { s.selfUnblock = !unblockOn(); await saveSettings(); toast(s.selfUnblock ? "Agents may now start helpers when they are blocked." : "Agents can no longer start helpers."); return render() }
     case "toggle-workspace": { s.includeWorkspace = !s.includeWorkspace; await saveSettings(); toast(s.includeWorkspace ? "Agents will read your imported files." : "Workspace context off."); return render() }
