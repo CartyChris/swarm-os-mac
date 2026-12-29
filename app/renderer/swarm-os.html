@@ -419,6 +419,7 @@ canvas.spark{width:100%;height:140px;display:block;border:1px solid var(--line);
   border:1px solid var(--line2);border-radius:99px;padding:11px 20px;box-shadow:var(--shadow);opacity:0;pointer-events:none;
   transition:opacity .22s,transform .22s;z-index:300;font-size:13px;max-width:90vw;text-align:center}
 .toast.show{opacity:1;transform:translate(-50%,0)}
+.data-ask{margin:auto;width:min(520px,92vw);color:var(--text);background:var(--bg2)}.data-ask::backdrop{background:rgba(0,0,0,.55)}.data-ask h3{margin:0 0 10px;overflow-wrap:anywhere}.data-ask p{margin:0 0 12px;font-size:13px}
 .banner{border:1px solid var(--line2);border-radius:var(--r2);padding:12px 14px;background:var(--panel3);font-size:12.5px;display:flex;gap:11px;align-items:flex-start}
 .banner.warn{border-color:color-mix(in srgb,var(--amber) 45%,transparent);background:color-mix(in srgb,var(--amber) 9%,transparent)}
 .banner.bad{border-color:color-mix(in srgb,var(--danger) 45%,transparent);background:color-mix(in srgb,var(--danger) 9%,transparent)}
@@ -3795,7 +3796,7 @@ const langFromExt = e => ({ js: "javascript", mjs: "javascript", cjs: "javascrip
 
 const LS = {
   get(k, d = "") { try { return localStorage.getItem(k) ?? d } catch { return d } },
-  set(k, v) { try { localStorage.setItem(k, v) } catch {} },
+  set(k, v) { try { localStorage.setItem(k, v); if (SAVE.failed.size) saveOk("local:" + k); return true } catch { saveFailed("local:" + k, async () => localStorage.setItem(k, v)); return false } },
   remove(k) { try { localStorage.removeItem(k) } catch {} }
 };
 
@@ -3875,29 +3876,74 @@ function extractJson(t) {
   return JSON.parse(start >= 0 && end > start ? s.slice(start, end + 1) : s);
 }
 
+/* Failed saves are never silent. Whatever could not be written waits here and
+   is tried again after the next save that works; one notice stays up meanwhile. */
+const SAVE = { failed: new Map(), notice: null, quiet: 0, busy: false };
+function saveFailed(key, again) {
+  if (SAVE.failed.has(key) || SAVE.failed.size < 2000) SAVE.failed.set(key, again);
+  if (DB.closed || Date.now() < SAVE.quiet) return;
+  try {
+    if (SAVE.notice) {
+      if (shellUi().toasts.includes(SAVE.notice)) return;
+      SAVE.notice = null; SAVE.quiet = Date.now() + 60000; return;          // closed by hand: do not nag
+    }
+    SAVE.notice = toast("Not saved. Storage is full or blocked.", { kind: "error", sticky: true, action: { label: "Export now", run: () => doAction("export-workspace") } });
+  } catch { /* too early in boot to show anything */ }
+}
+async function saveOk(key) {
+  if (key) SAVE.failed.delete(key);
+  if (SAVE.busy) return;
+  SAVE.busy = true;
+  for (const [k, again] of [...SAVE.failed]) { try { await again(); if (SAVE.failed.get(k) === again) SAVE.failed.delete(k) } catch { break } }
+  SAVE.busy = false;
+  if (SAVE.failed.size || !SAVE.notice) return;
+  shellToastDrop(SAVE.notice); SAVE.notice = null; SAVE.quiet = 0;
+  toast("Saving works again. Everything is stored.", { kind: "success" });
+}
+
 /* ------------------------------------------------------------------ storage */
 const DB = {
-  db: null, fallback: false,
-  stores: ["kv", "sessions", "runs", "files", "artifacts", "events", "swarms", "blueprints", "memories", "skills", "decisions", "pipelines", "evals"],
+  db: null, fallback: false, closed: false,
+  stores: ["kv", "sessions", "runs", "files", "artifacts", "events", "swarms", "blueprints", "memories", "skills", "decisions", "pipelines", "evals", "backups"],
   async open() {
     if (!("indexedDB" in window)) { this.fallback = true; return }
-    try {
-      await new Promise(resolve => {
-        const req = indexedDB.open(DB_NAME, 2);
-        req.onupgradeneeded = e => {
-          const db = e.target.result;
-          this.stores.forEach(s => { if (!db.objectStoreNames.contains(s)) db.createObjectStore(s, { keyPath: "id" }) });
+    const ask = version => new Promise(resolve => {
+      const req = version ? indexedDB.open(DB_NAME, version) : indexedDB.open(DB_NAME);
+      let late = false;
+      const timer = setTimeout(() => { late = true; this.fallback = true; resolve() }, 5000);
+      // Upgrades only ever add stores: what is saved stays as it is.
+      req.onupgradeneeded = e => {
+        clearTimeout(timer);
+        const db = e.target.result;
+        this.stores.forEach(s => { if (!db.objectStoreNames.contains(s)) db.createObjectStore(s, { keyPath: "id" }) });
+      };
+      req.onsuccess = e => {
+        clearTimeout(timer);
+        if (late) return e.target.result.close();
+        this.db = e.target.result;
+        // A newer version wants to upgrade: let go, or its tab waits for this one.
+        this.db.onversionchange = () => {
+          this.db.close(); this.db = null; this.closed = true;
+          toast("SWARM OS was updated in another tab. Reload this one to keep saving.", { kind: "warn", sticky: true, action: { label: "Reload", run: () => location.reload() } });
         };
-        req.onsuccess = e => { this.db = e.target.result; resolve() };
-        req.onerror = () => { this.fallback = true; resolve() };
-        req.onblocked = () => { this.fallback = true; resolve() };
-        setTimeout(() => { if (!this.db) { this.fallback = true; resolve() } }, 2500);
-      });
-    } catch { this.fallback = true }
+        resolve();
+      };
+      req.onerror = () => {
+        clearTimeout(timer);
+        if (version && req.error?.name === "VersionError") return resolve(ask());      // written by a newer version: open it as it is
+        this.fallback = true; resolve();
+      };
+      // An older tab holds the database. Wait for it: starting without it would look like lost data.
+      req.onblocked = () => {
+        clearTimeout(timer);
+        $("#app").innerHTML = `<div class="shell-empty empty" style="margin:18vh auto;max-width:460px"><b>Close your other SWARM OS tabs</b><p>One of them runs an older version and is holding your saved data. This page carries on by itself once it is closed.</p></div>`;
+      };
+    });
+    try { await ask(3) } catch { this.fallback = true }
   },
   _k(store) { return "swarmos." + store + ".v1" },
   _all(store) { try { return JSON.parse(LS.get(this._k(store), "[]")) } catch { return [] } },
-  _set(store, arr) { LS.set(this._k(store), JSON.stringify(arr)) },
+  _set(store, arr) { if (!LS.set(this._k(store), JSON.stringify(arr))) throw new Error("Storage is full or blocked.") },
   async all(store) {
     if (this.fallback) return this._all(store);
     return new Promise(res => { try { const r = this.db.transaction(store, "readonly").objectStore(store).getAll(); r.onsuccess = () => res(r.result || []); r.onerror = () => res([]) } catch { res([]) } });
@@ -3906,21 +3952,166 @@ const DB = {
     if (this.fallback) return this._all(store).find(x => x.id === id);
     return new Promise(res => { try { const r = this.db.transaction(store, "readonly").objectStore(store).get(id); r.onsuccess = () => res(r.result); r.onerror = () => res(null) } catch { res(null) } });
   },
-  async put(store, obj) {
-    if (this.fallback) { const a = this._all(store).filter(x => x.id !== obj.id); a.unshift(obj); this._set(store, a.slice(0, 400)); return obj }
-    return new Promise(res => { try { const r = this.db.transaction(store, "readwrite").objectStore(store).put(obj); r.onsuccess = () => res(obj); r.onerror = () => res(obj) } catch { res(obj) } });
+  /* One readwrite transaction. It counts as done when it has committed, not when
+     the request was accepted: a full disk only shows at the commit. */
+  _tx(stores, run) {
+    return new Promise((res, rej) => {
+      const tx = this.db.transaction(stores, "readwrite"); let err = null;
+      tx.oncomplete = () => res(); tx.onabort = () => rej(err || tx.error || new Error("The save was cancelled."));
+      const fail = e => { err = e; try { tx.abort() } catch { rej(e) } };
+      try { run(s => tx.objectStore(s), fail) } catch (e) { fail(e) }
+    });
+  },
+  /* Read, change and write one record with nothing in between, also across tabs. */
+  async update(store, id, fn, opt = {}) {
+    let out;
+    const go = async () => {
+      if (this.fallback) { const a = this._all(store); out = fn(a.find(x => x.id === id)); const rest = [out, ...a.filter(x => x.id !== id)]; this._set(store, store === "events" ? rest.slice(0, 400) : rest) }
+      else await this._tx(store, (os, fail) => { const q = os(store).get(id); q.onsuccess = () => { try { out = fn(q.result); os(store).put(out) } catch (e) { fail(e) } } });
+      tabsSaved(store, out);
+    };
+    return this._try(store + ":" + id, go, opt).then(() => out);
+  },
+  /* Rejects when the record was not stored. The notice is shown here, so a caller may simply ignore it (see savePut). */
+  async put(store, obj, opt = {}) {
+    if (this.fallback) return this.update(store, obj.id, () => obj, opt);
+    return this._try(store + ":" + obj.id, async () => { await this._tx(store, os => os(store).put(obj)); tabsSaved(store, obj) }, opt).then(() => obj);
+  },
+  async _try(key, go, opt) {
+    try { await go() } catch (e) { if (!opt.quiet) saveFailed(key, opt.again || go); throw e }
+    if (SAVE.failed.size) saveOk(key);
+  },
+  /* Several stores in one go: either all of it is written or none of it. */
+  async bulk(records, clear = false) {
+    const names = Object.keys(records);
+    if (this.fallback) { for (const s of names) { const had = clear ? [] : this._all(s), ids = new Set(records[s].map(x => x.id)); this._set(s, [...records[s], ...had.filter(x => !ids.has(x.id))]) } }
+    else await this._tx(names, os => { for (const s of names) { if (clear) os(s).clear(); for (const r of records[s]) os(s).put(r) } });
+    records.sessions?.forEach(s => TABS.base.set(s.id, sessionBase(s)));
+    tabsSay({ all: true });
   },
   async del(store, id) {
-    if (this.fallback) { this._set(store, this._all(store).filter(x => x.id !== id)); return }
-    return new Promise(res => { try { const r = this.db.transaction(store, "readwrite").objectStore(store).delete(id); r.onsuccess = () => res(); r.onerror = () => res() } catch { res() } });
+    SAVE.failed.delete(store + ":" + id); TABS.base.delete(id);
+    try { if (this.fallback) this._set(store, this._all(store).filter(x => x.id !== id)); else await this._tx(store, os => os(store).delete(id)); tabsSay({ store, id, gone: true }) }
+    catch { saveFailed(store + ":" + id, () => this.fallback ? this._set(store, this._all(store).filter(x => x.id !== id)) : this._tx(store, os => os(store).delete(id))) }
   },
   async clear(store) {
-    if (this.fallback) { LS.remove(this._k(store)); return }
-    return new Promise(res => { try { const r = this.db.transaction(store, "readwrite").objectStore(store).clear(); r.onsuccess = () => res(); r.onerror = () => res() } catch { res() } });
+    for (const k of [...SAVE.failed.keys()]) if (k.startsWith(store + ":")) SAVE.failed.delete(k);
+    if (this.fallback) LS.remove(this._k(store)); else try { await this._tx(store, os => os(store).clear()) } catch { return saveFailed(store + ":", () => this._tx(store, os => os(store).clear())) }
+    tabsSay({ store, clear: true });
   }
 };
+const savePut = (store, obj) => DB.put(store, obj).catch(() => null);
 const getKV = async id => (await DB.get("kv", id))?.value;
-const putKV = (id, value) => DB.put("kv", { id, value, updated: ts() });
+const putKV = (id, value) => savePut("kv", { id, value, updated: ts() });
+
+/* Two tabs, one truth. Each tab remembers what a chat and the settings looked
+   like when it last read or wrote them (short hashes). A save compares that with
+   what is stored now, so it can tell what the other tab changed from what this
+   one did, and keep both. Other records are simply read again when a tab saves. */
+const STORE_STATE = { sessions: "sessions", swarms: "swarms", runs: "runs", files: "files", artifacts: "artifacts", memories: "memories", skills: "skills", pipelines: "pipelines", evals: "evalRuns" };
+const TABS = { bc: null, base: new Map(), set: {}, heard: new Map(), timer: 0 };
+function hashOf(v) {
+  const s = JSON.stringify(v, (k, x) => typeof x === "string" && x.length > 4000 ? x.length + x.slice(0, 2000) + x.slice(-2000) : x) || "";
+  let h = 5381; for (let i = 0; i < s.length; i++) h = (h * 33 ^ s.charCodeAt(i)) | 0;
+  return s.length + ":" + h;
+}
+function sessionBase(s) {
+  return { updated: s.updated, rest: Object.fromEntries(Object.keys(s).filter(k => k !== "messages").map(k => [k, hashOf(s[k])])), msgs: new Map((s.messages || []).map(m => [m.id, hashOf(m)])) };
+}
+function replaceIn(o, from) { for (const k of Object.keys(o)) if (!(k in from)) delete o[k]; return Object.assign(o, from) }
+/* Brings what another tab stored into `mine`. Only what this tab left alone since `base` is taken over. */
+function mergeSession(mine, theirs, base) {
+  for (const k of new Set([...Object.keys(mine), ...Object.keys(theirs)])) {
+    if (k === "messages" || k === "updated" || k === "id" || !base || hashOf(mine[k]) !== (base.rest[k] ?? hashOf(undefined))) continue;
+    if (k in theirs) mine[k] = theirs[k]; else delete mine[k];
+  }
+  const there = new Map((theirs.messages || []).map(m => [m.id, m])), here = new Set(mine.messages.map(m => m.id));
+  const out = mine.messages.filter(m => {
+    if (!base || base.msgs.get(m.id) !== hashOf(m)) return true;             // new or changed here
+    if (!there.has(m.id)) return false;                                      // deleted there
+    replaceIn(m, there.get(m.id)); return true;
+  });
+  const fresh = [...there.values()].filter(m => !here.has(m.id) && !base?.msgs.has(m.id));
+  if (fresh.length) { out.push(...fresh); out.sort((a, b) => (Date.parse(a.created) || 0) - (Date.parse(b.created) || 0)) }
+  mine.messages.length = 0; for (const m of out) mine.messages.push(m);
+}
+function settingsBase(stored) { TABS.set = Object.fromEntries(Object.entries({ ...DEFAULT_SETTINGS, ...stored }).map(([k, v]) => [k, hashOf(v)])) }
+function mergeSettings(theirs) {
+  for (const k of Object.keys(theirs || {})) {
+    const was = TABS.set[k] ?? hashOf(undefined);
+    if (hashOf(theirs[k]) !== was && hashOf(state.settings[k]) === was) state.settings[k] = theirs[k];
+  }
+}
+function tabsSaved(store, obj) {
+  if (store === "sessions") TABS.base.set(obj.id, sessionBase(obj));
+  if (store === "kv" && obj.id === "settings") settingsBase(obj.value);
+  if (STORE_STATE[store] || (store === "kv" && ["settings", "keys", "searchKeys"].includes(obj.id))) tabsSay({ store, id: obj.id, updated: obj.updated });
+}
+function tabsSay(m) { try { TABS.bc?.postMessage(m) } catch { /* closed */ } }
+function tabsOpen() {
+  if (typeof BroadcastChannel !== "function" || DB.fallback) return;
+  TABS.bc = new BroadcastChannel("swarm-os-data");
+  TABS.bc.onmessage = e => { const m = e.data || {}; TABS.heard.set(m.all ? "all" : m.store + ":" + (m.id || ""), m); clearTimeout(TABS.timer); TABS.timer = setTimeout(tabsApply, 120) };
+}
+/* Never pull a record out from under someone who is working on it. */
+function tabsEditing(store, id) {
+  if (store === "sessions") return id === state.currentSessionId && !!(RUN.active || state.editingMsgId) || state.renamingId === id;
+  if (store === "swarms") return RUN.active && id === state.currentSwarmId;
+  if (store === "artifacts") { const ed = $("#artifactEditor"); return !!ed && id === state.selectedArtifact && ed.value !== state.artifacts.find(a => a.id === id)?.content }
+  if (store === "memories") return state.insight?.edit === id;
+  return store === "pipelines" && WF.active === id;
+}
+async function tabsApply() {
+  const heard = [...TABS.heard.values()]; TABS.heard.clear();
+  if (heard.some(m => m.all)) { if (!RUN.active) { const temp = state.sessions.filter(s => s.temporary); await loadStores(); state.sessions.unshift(...temp); mergeSettings(await getKV("settings")); scheduleRender(0) } return }
+  for (const m of heard) {
+    if (m.store === "kv") {
+      const v = await getKV(m.id); if (!v) continue;
+      if (m.id === "settings") { mergeSettings(v); settingsBase(v) } else if (["keys", "searchKeys"].includes(m.id) && !document.activeElement?.dataset?.key && !document.activeElement?.dataset?.searchKey) state[m.id] = v;
+      continue;
+    }
+    const key = STORE_STATE[m.store], list = state[key]; if (!list) continue;
+    if (m.clear) { state[key] = list.filter(x => tabsEditing(m.store, x.id)); continue }
+    if (tabsEditing(m.store, m.id)) continue;
+    if (m.gone) { state[key] = list.filter(x => x.id !== m.id); TABS.base.delete(m.id); continue }
+    const now = await DB.get(m.store, m.id), mine = state[key].find(x => x.id === m.id); if (!now) continue;
+    if (!mine) state[key].unshift(now);
+    else if (m.store === "sessions") mergeSession(mine, now, TABS.base.get(m.id) || sessionBase(mine));
+    else replaceIn(mine, now);
+    if (m.store === "sessions") { if (mine) mine.updated = now.updated; TABS.base.set(m.id, sessionBase(now)) }
+  }
+  if (!tabsEditing("artifacts", state.selectedArtifact)) scheduleRender(0);         // drawing again would throw the unsaved edit away
+}
+
+/* Totals that do not shrink when the audit log is trimmed: per day and model. */
+const USAGE = { days: {}, todo: {}, busy: false };
+const USAGE_ZERO = { calls: 0, failed: 0, cost: 0, tokens: 0, in: 0, out: 0, cached: 0, unknown: 0 };
+function usageInto(days, day, ref, d) {
+  const o = days[day] ||= {}, r = o[ref] ||= { ...USAGE_ZERO };
+  for (const k of Object.keys(USAGE_ZERO)) r[k] = (Number(r[k]) || 0) + (Number(d[k]) || 0);
+  return days;
+}
+function usageMerge(days, more) { for (const [day, refs] of Object.entries(more)) for (const [ref, d] of Object.entries(refs)) usageInto(days, day, ref, d); return days }
+/* Called once per answered model call. A paid call without a price counts as "unknown", never as free. */
+function usageNote(pid, model, usage, cost) {
+  const p = providerCfg(pid) || {}, own = p.subscription || p.local || p.free || p.wire === "cli" || isFreeRef({ provider: pid, model });
+  const known = own || cost > 0 || (cost != null && usage && (usage.cost != null || !!modelPrice(model)));
+  const n = usage?.prompt_tokens || 0, out = usage?.completion_tokens || 0;
+  usageAdd(pid + ":" + model, { calls: 1, cost: cost || 0, tokens: usage?.total_tokens || n + out, in: n, out, cached: usage?.prompt_tokens_details?.cached_tokens ?? usage?.cache_read_input_tokens ?? usage?.prompt_cache_hit_tokens ?? 0, unknown: known ? 0 : 1 });
+}
+function usageAdd(ref, d) { const day = routeDay(Date.now()); usageInto(USAGE.days, day, ref, d); usageInto(USAGE.todo, day, ref, d); usageFlush() }
+async function usageFlush() {
+  if (USAGE.busy || !Object.keys(USAGE.todo).length || !state.ready) return;
+  USAGE.busy = true; const send = USAGE.todo; USAGE.todo = {}; let ok = false;
+  // The totals are added to what is stored, so two tabs can both count.
+  try { const r = await DB.update("kv", "usageDaily", cur => ({ id: "usageDaily", value: usageMerge(cur?.value || {}, send), updated: ts() }), { again: async () => { setTimeout(usageFlush) } }); USAGE.days = usageMerge(JSON.parse(JSON.stringify(r.value)), USAGE.todo); ok = true }
+  catch { usageMerge(USAGE.todo, send) }
+  USAGE.busy = false; if (ok) usageFlush();
+}
+/* One row per day and model, oldest first: { day, provider, model, calls, failed, cost, tokens, in, out, cached, unknown }. */
+function usageDaily() {
+  return Object.keys(USAGE.days).sort().flatMap(day => Object.entries(USAGE.days[day]).map(([ref, r]) => ({ day, provider: ref.slice(0, ref.indexOf(":")), model: ref.slice(ref.indexOf(":") + 1), ...r })));
+}
 
 /* -------------------------------------------------------------- catalogues */
 const OPS = [
@@ -5306,6 +5497,7 @@ function recordUsage(pid, model, usage, ms, { asked, guess } = {}) {
   p.calls++; if (unknown) p.unknown = (p.unknown || 0) + 1; if (usage) { p.tokens += usage.total_tokens || 0; p.cost += cost }
   if (usage) USAGE_FROM.set(usage, { m, pid, key, cost, ms: ms || 0 });
   routeSpendNote(cost, assumed);
+  usageNote(pid, model, usage, unknown ? null : cost);
   return unknown ? null : cost;
 }
 /* An automation runs beside the chat with metrics and a Stop of its own: { metrics, abort }, found by agent id. */
@@ -5963,6 +6155,7 @@ async function logEvent(type, label, extra = {}) {
   for (const k of Object.keys(e.refs)) if (!e.refs[k]) delete e.refs[k];
   state.events.unshift(e);
   if (state.events.length > AUDIT_CAP) state.events.length = AUDIT_CAP;
+  if (type === "model" && e.ok === false && e.provider && e.model) usageAdd(e.provider + ":" + e.model, { failed: 1 });
   pulse(KIND_VIEW[type]);
   if (state.view === "activity" && state.layout === "advanced") scheduleRender(350);
   try { await DB.put("events", e) } catch {}
@@ -7134,7 +7327,7 @@ function recordDecision(d) {
   const row = { id: uid("dec"), at: ts(), ...d };
   state.decisions.unshift(row);
   if (state.decisions.length > 500) state.decisions.length = 500;
-  try { DB.put("decisions", row) } catch {}
+  savePut("decisions", row);
   scheduleRender(150);
   return row;
 }
@@ -7588,7 +7781,7 @@ function renderProviders() {
       <div class="metric"><b>${state.models.length}</b><span>Models known</span></div>
       <div class="metric"><b>${state.bridge.connected ? "up" : "down"}</b><span>Bridge</span></div>
       <div class="metric"><b>${(state.bridge.clis || []).filter(c => c.installed).length}</b><span>CLIs found</span></div>
-      <div class="metric"><b>${activeSearchEngine()}</b><span>Search engine</span></div>
+      <div class="metric"><b>${esc(activeSearchEngine())}</b><span>Search engine</span></div>
     </div>
 
     ${routeHealthStrip()}
@@ -7650,9 +7843,9 @@ function renderProviders() {
       <div class="cols4">
         <div><label>Search engine</label><select data-set="searchEngine">${Object.entries(SEARCH_ENGINES).map(([k, e]) => `<option value="${k}" ${s.searchEngine === k ? "selected" : ""}>${esc(e.label)}</option>`).join("")}</select>
           <p class="subtle" style="margin-top:4px">Resolving to <b>${esc(activeSearchEngine())}</b>.</p></div>
-        <div><label>Results per search</label><input type="number" min="1" max="15" value="${s.webMaxResults}" data-set-num="webMaxResults"></div>
-        <div><label>Page fetch limit (chars)</label><input type="number" min="500" max="80000" step="500" value="${s.fetchMaxChars}" data-set-num="fetchMaxChars"></div>
-        <div><label>Tool rounds per agent</label><input type="number" min="1" max="10" value="${s.agentMaxHops}" data-set-num="agentMaxHops"></div>
+        <div><label>Results per search</label><input type="number" min="1" max="15" value="${esc(s.webMaxResults)}" data-set-num="webMaxResults"></div>
+        <div><label>Page fetch limit (chars)</label><input type="number" min="500" max="80000" step="500" value="${esc(s.fetchMaxChars)}" data-set-num="fetchMaxChars"></div>
+        <div><label>Tool rounds per agent</label><input type="number" min="1" max="10" value="${esc(s.agentMaxHops)}" data-set-num="agentMaxHops"></div>
       </div>
       <div class="cols2" style="margin-top:12px">
         ${Object.entries(SEARCH_ENGINES).filter(([k, e]) => !e.keyless).map(([k, e]) => {
@@ -7682,23 +7875,23 @@ function renderProviders() {
     <div class="panel">
       <div class="panel-title"><div><h3>Run controls</h3></div></div>
       <div class="cols4">
-        <div><label>Parallel agents · ${s.concurrency}</label><input type="range" min="1" max="16" value="${s.concurrency}" data-set-num="concurrency"></div>
-        <div><label>Max orchestration hops</label><input type="number" min="1" max="40" value="${s.maxHops}" data-set-num="maxHops"></div>
-        <div><label>Agent ceiling per run</label><input type="number" min="1" max="80" value="${s.maxAgentsPerRun}" data-set-num="maxAgentsPerRun"></div>
+        <div><label>Parallel agents · ${esc(s.concurrency)}</label><input type="range" min="1" max="16" value="${esc(s.concurrency)}" data-set-num="concurrency"></div>
+        <div><label>Max orchestration hops</label><input type="number" min="1" max="40" value="${esc(s.maxHops)}" data-set-num="maxHops"></div>
+        <div><label>Agent ceiling per run</label><input type="number" min="1" max="80" value="${esc(s.maxAgentsPerRun)}" data-set-num="maxAgentsPerRun"></div>
         <div><label>Context window of local models (tokens)</label><input type="number" min="2000" max="2000000" step="1000" value="${Number(s.contextTokens) || 32000}" data-set-num="contextTokens"><p class="subtle" style="margin-top:4px">Match your local server's setting: many drop the start of a longer prompt without an error.</p></div>
-        <div><label>Agent max tokens</label><input type="number" min="256" max="32000" step="256" value="${s.agentMaxTokens}" data-set-num="agentMaxTokens"></div>
-        <div><label>Orchestrator max tokens</label><input type="number" min="512" max="64000" step="512" value="${s.max_tokens}" data-set-num="max_tokens"></div>
-        <div><label>Timeout per call (s)</label><input type="number" min="15" max="900" value="${s.timeoutSec}" data-set-num="timeoutSec"></div>
-        <div><label>Budget ceiling ($)</label><input type="number" min="0" step="0.25" value="${s.budgetUsd}" data-set-num="budgetUsd"></div>
-        <div><label>Judge threshold</label><input type="number" min="0" max="100" value="${s.judgeThreshold}" data-set-num="judgeThreshold"></div>
+        <div><label>Agent max tokens</label><input type="number" min="256" max="32000" step="256" value="${esc(s.agentMaxTokens)}" data-set-num="agentMaxTokens"></div>
+        <div><label>Orchestrator max tokens</label><input type="number" min="512" max="64000" step="512" value="${esc(s.max_tokens)}" data-set-num="max_tokens"></div>
+        <div><label>Timeout per call (s)</label><input type="number" min="15" max="900" value="${esc(s.timeoutSec)}" data-set-num="timeoutSec"></div>
+        <div><label>Budget ceiling ($)</label><input type="number" min="0" step="0.25" value="${esc(s.budgetUsd)}" data-set-num="budgetUsd"></div>
+        <div><label>Judge threshold</label><input type="number" min="0" max="100" value="${esc(s.judgeThreshold)}" data-set-num="judgeThreshold"></div>
         <div><label>Minimum admitted before answering</label><input type="number" min="0" max="20" value="${Number(s.minAccepted) || 0}" data-set-num="minAccepted"><p class="subtle" style="margin-top:4px">0 = off. Below it, the orchestrator is told to dispatch more.</p></div>
         <label class="check"><input type="checkbox" data-set="critiqueRevise" ${s.critiqueRevise ? "checked" : ""}>Critique &amp; revise: an independent reviewer audits every final answer, and it is rewritten when there are real defects</label>
         <div style="grid-column:1/-1"><label>Judge house rules (added to every verdict)</label><textarea data-set="judgeCriteria" rows="3" placeholder="Reject vague agreement. Reward file-level specificity, tests and sources. Treat unsupported numbers as defects.">${esc(s.judgeCriteria || "")}</textarea></div>
         <div><label>Judges per verdict</label><select data-set="judgeFanout">${[1, 2, 3, 5].map(n => `<option value="${n}" ${Number(s.judgeFanout || 1) === n ? "selected" : ""}>${n === 1 ? "1 (single judge)" : n + " — median decides"}</option>`).join("")}</select></div>
-        <div><label>Temperature · ${s.temperature}</label><input type="range" min="0" max="2" step="0.05" value="${s.temperature}" data-set-num="temperature"></div>
-        <div><label>Top-p · ${s.top_p}</label><input type="range" min="0.1" max="1" step="0.01" value="${s.top_p}" data-set-num="top_p"></div>
+        <div><label>Temperature · ${esc(s.temperature)}</label><input type="range" min="0" max="2" step="0.05" value="${esc(s.temperature)}" data-set-num="temperature"></div>
+        <div><label>Top-p · ${esc(s.top_p)}</label><input type="range" min="0.1" max="1" step="0.01" value="${esc(s.top_p)}" data-set-num="top_p"></div>
         <div><label>Reasoning effort</label><select data-set="reasoning_effort">${["none", "low", "medium", "high"].map(x => `<option ${s.reasoning_effort === x ? "selected" : ""}>${x}</option>`).join("")}</select></div>
-        <div><label>Workspace context budget</label><input type="number" min="2000" max="120000" step="1000" value="${s.workspaceBudget}" data-set-num="workspaceBudget"></div>
+        <div><label>Workspace context budget</label><input type="number" min="2000" max="120000" step="1000" value="${esc(s.workspaceBudget)}" data-set-num="workspaceBudget"></div>
       </div>
       <div class="unblock-set" id="unblockSettings">
         <label class="check"><input type="checkbox" data-set="selfUnblock" ${s.selfUnblock ? "checked" : ""}>Let agents unblock themselves</label>
@@ -8078,7 +8271,7 @@ function renderSkills() {
           <select data-set="skillAuthorModel">${modelOptions(s.skillAuthorModel || s.orchestratorModel, "default")}</select>
           <label style="margin-top:12px">Build it from (optional)</label>
           <div class="scroll" style="max-height:130px">
-            ${state.files.length ? state.files.slice(0, 40).map(f => `<label class="check"><input type="checkbox" data-skill-src="${f.id}" ${state.skillSources?.includes(f.id) ? "checked" : ""}>${esc(f.name)}</label>`).join("") : `<p class="subtle">Import files in the Workspace tab to build a skill from them.</p>`}
+            ${state.files.length ? state.files.slice(0, 40).map(f => `<label class="check"><input type="checkbox" data-skill-src="${esc(f.id)}" ${state.skillSources?.includes(f.id) ? "checked" : ""}>${esc(f.name)}</label>`).join("") : `<p class="subtle">Import files in the Workspace tab to build a skill from them.</p>`}
           </div>
           <button class="btn primary" style="margin-top:12px;width:100%" data-action="author-skill" ${state.skillDrafting ? "disabled" : ""}>
             ${state.skillDrafting ? "Writing…" : "Write the skill"}
@@ -8092,14 +8285,14 @@ function renderSkills() {
         <div class="row"><label class="check" style="width:auto"><input type="checkbox" data-set="exportSkillsToCli" ${s.exportSkillsToCli !== false ? "checked" : ""}>Pass to CLI agents</label></div></div>
       ${list.length ? `<div class="grid" style="gap:9px">${list.map(sk => `
         <div class="agent-card ${sk.enabled ? "done" : ""}">
-          <header data-toggle-skill="${sk.id}">
+          <header data-toggle-skill="${esc(sk.id)}">
             <span class="ico" style="width:28px;height:28px;border-radius:9px;display:grid;place-items:center;background:var(--panel3);border:1px solid var(--line)">${I.sparkles}</span>
             <div style="flex:1;min-width:0">
               <h4 class="nowrap">${esc(sk.name)} <span class="mono subtle" style="font-weight:400">${esc(sk.slug)}</span></h4>
               <p class="nowrap">${esc(sk.description || "")}</p>
             </div>
             <div class="row" style="gap:5px;flex:0 0 auto">
-              ${sk.license ? `<a class="xref" href="${esc(sk.sourceUrl || "https://github.com/" + sk.source)}" target="_blank" rel="noopener noreferrer" title="${esc(sk.source)}">${esc(sk.source.split("/")[1] || sk.source)} · ${esc(sk.license)}</a>` : ""}
+              ${sk.license ? `<a class="xref" href="${esc(/^https:\/\//i.test(sk.sourceUrl) ? sk.sourceUrl : "https://github.com/" + sk.source)}" target="_blank" rel="noopener noreferrer" title="${esc(sk.source)}">${esc(sk.source.split("/")[1] || sk.source)} · ${esc(sk.license)}</a>` : ""}
               <span class="pill">${esc(sk.scope)}</span>
               <span class="pill">${fmtNum(sk.chars || (sk.body || "").length)} chars</span>
               <span class="pill ${sk.enabled ? "ok" : ""}">${sk.enabled ? "on" : "off"}</span>
@@ -8107,14 +8300,14 @@ function renderSkills() {
           </header>
           <div class="body">
             <div class="row" style="margin-bottom:10px">
-              <button class="btn tiny ${sk.enabled ? "" : "primary"}" data-toggle-skill-on="${sk.id}">${sk.enabled ? "Disable" : "Enable"}</button>
-              <select data-skill-scope="${sk.id}" style="max-width:190px">
+              <button class="btn tiny ${sk.enabled ? "" : "primary"}" data-toggle-skill-on="${esc(sk.id)}">${sk.enabled ? "Disable" : "Enable"}</button>
+              <select data-skill-scope="${esc(sk.id)}" style="max-width:190px">
                 <option value="all" ${sk.scope === "all" ? "selected" : ""}>Everyone</option>
                 <option value="orchestrator" ${sk.scope === "orchestrator" ? "selected" : ""}>Orchestrator only</option>
                 ${ROLE_KEYS.map(r => `<option value="${r}" ${sk.scope === r ? "selected" : ""}>${esc(ROLES[r].label)} agents</option>`).join("")}
               </select>
-              <button class="btn tiny" data-download-skill="${sk.id}">Download .md</button>
-              <button class="btn tiny danger" data-del-skill="${sk.id}">Delete</button>
+              <button class="btn tiny" data-download-skill="${esc(sk.id)}">Download .md</button>
+              <button class="btn tiny danger" data-del-skill="${esc(sk.id)}">Delete</button>
               <span class="subtle">${esc(sk.source || "")}</span>
             </div>
             <pre>${esc((sk.body || "").slice(0, 8000))}</pre>
@@ -8171,14 +8364,14 @@ async function saveMemory(text, opt = {}) {
     if (near.text === text || similarity(near.text, text) > .95) return { ok: true, op: "noop", id: near.id, note: "Already remembered." };
     const before = near.text;
     near.text = text; near.updated = ts(); near.revisions = [...(near.revisions || []), { text: before, at: near.updated }].slice(-5);
-    await DB.put("memories", near);
+    await savePut("memories", near);
     logEvent("memory", "Memory updated: " + text.slice(0, 80), { level: "info", detail: { before, after: text, source: opt.source }, refs: { memory: near.id, session: opt.sessionId } });
     scheduleRender();
     return { ok: true, op: "update", id: near.id };
   }
   const m = { id: uid("mem"), text, kind, tag: opt.tag || kind, source: opt.source || "user", sessionId: opt.sessionId || null, created: ts(), updated: ts(), uses: 0, pinned: !!opt.pinned };
   state.memories.unshift(m);
-  await DB.put("memories", m);
+  await savePut("memories", m);
   logEvent(kind === "dream" ? "dream" : "memory", (kind === "dream" ? "Dreamt: " : "Remembered: ") + text.slice(0, 90), { level: "info", detail: { kind, source: m.source }, refs: { memory: m.id, session: m.sessionId } });
   scheduleRender();
   return { ok: true, op: "add", id: m.id };
@@ -8291,14 +8484,14 @@ if (typeof document !== "undefined") ["keydown", "pointerdown"].forEach(ev => do
 
 function memoryRow(m) {
   const sess = m.sessionId && state.sessions.find(s => s.id === m.sessionId);
-  return `<div class="rowitem mem-row ${state.memoryFocus === m.id ? "flash" : ""}" data-mem="${m.id}">
+  return `<div class="rowitem mem-row ${state.memoryFocus === m.id ? "flash" : ""}" data-mem="${esc(m.id)}">
     <span class="ico" title="${esc(m.kind || "fact")}">${MEMORY_KINDS[m.kind] || I.bot}</span>
     <div class="info"><b style="font-weight:500;white-space:normal">${esc(m.text)}</b>
-      <p>${esc(m.kind || "fact")} · ${esc(m.source || "user")} · ${fmtTime(m.updated || m.created)}${m.uses ? " · recalled " + m.uses + "×" : ""}${m.revisions?.length ? " · revised " + m.revisions.length + "×" : ""}
-      ${sess ? ` · <a class="xref" data-goto="session:${sess.id}">${I.messageSquare} ${esc(sess.title.slice(0, 26))}</a>` : ""}</p></div>
+      <p>${esc(m.kind || "fact")} · ${esc(m.source || "user")} · ${fmtTime(m.updated || m.created)}${m.uses ? " · recalled " + esc(m.uses) + "×" : ""}${m.revisions?.length ? " · revised " + m.revisions.length + "×" : ""}
+      ${sess ? ` · <a class="xref" data-goto="session:${esc(sess.id)}">${I.messageSquare} ${esc(sess.title.slice(0, 26))}</a>` : ""}</p></div>
     <div class="row" style="gap:4px;flex:none">
-      ${m.kind === "dream" ? `<button class="btn tiny" data-action="dream-chat" data-id="${m.id}" title="Put it in the chat box">→ chat</button><button class="btn tiny" data-action="dream-keep" data-id="${m.id}" title="Keep as a normal memory">keep</button>` : `<button class="btn tiny ${m.pinned ? "primary" : ""}" data-action="mem-pin" data-id="${m.id}" title="Pinned memories are always recalled">${m.pinned ? "pinned" : "pin"}</button>`}
-      <button class="btn tiny ghost" data-del-memory="${m.id}" title="Forget" aria-label="Forget this memory">${I.x}</button>
+      ${m.kind === "dream" ? `<button class="btn tiny" data-action="dream-chat" data-id="${esc(m.id)}" title="Put it in the chat box">→ chat</button><button class="btn tiny" data-action="dream-keep" data-id="${esc(m.id)}" title="Keep as a normal memory">keep</button>` : `<button class="btn tiny ${m.pinned ? "primary" : ""}" data-action="mem-pin" data-id="${esc(m.id)}" title="Pinned memories are always recalled">${m.pinned ? "pinned" : "pin"}</button>`}
+      <button class="btn tiny ghost" data-del-memory="${esc(m.id)}" title="Forget" aria-label="Forget this memory">${I.x}</button>
     </div>
   </div>`;
 }
@@ -8642,16 +8835,16 @@ function renderWorkflows() {
       <div class="panel-title"><div><h3>${WORKFLOWS[sel.type]?.icon || ""} ${esc(sel.label)} <span class="pill ${sel.status === "done" ? "ok" : sel.status === "failed" ? "bad" : sel.status === "waiting" ? "warn" : "info"}">${esc(sel.status)}</span>${sel.verdict ? ` <span class="pill ${/^(GO|pass|approved)$/i.test(sel.verdict) ? "ok" : /NO-GO|fail|reject/i.test(sel.verdict) ? "bad" : "warn"}">${esc(sel.verdict)}</span>` : ""}</h3>
         <p>${esc(sel.input.slice(0, 200))} · ${fmtTime(sel.created)}</p></div>
         <div class="row">
-          <a class="xref" data-goto="audit:pipeline:${sel.id}">${I.scrollText} activity</a>
-          <select data-action-change="wf-select" style="width:auto;max-width:260px">${(state.pipelines || []).map(p => `<option value="${p.id}" ${p.id === sel.id ? "selected" : ""}>${esc(p.input.slice(0, 40))} · ${esc(p.status)}</option>`).join("")}</select>
+          <a class="xref" data-goto="audit:pipeline:${esc(sel.id)}">${I.scrollText} activity</a>
+          <select data-action-change="wf-select" style="width:auto;max-width:260px">${(state.pipelines || []).map(p => `<option value="${esc(p.id)}" ${p.id === sel.id ? "selected" : ""}>${esc(p.input.slice(0, 40))} · ${esc(p.status)}</option>`).join("")}</select>
         </div></div>
       ${sel.note ? `<div class="banner warn"><span>${I.triangleAlert}</span><div>${esc(sel.note)}</div></div>` : ""}
       ${sel.error ? `<div class="banner bad"><span>${I.circleX}</span><div>${esc(sel.error)}</div></div>` : ""}
       ${WF.gate && WF.gate.id === sel.id ? `<div class="banner warn"><span>${I.pause}</span><div><b>Your call.</b> The factory never merges on its own. <button class="btn small primary" data-action="wf-approve">Approve</button> <button class="btn small danger" data-action="wf-reject">Reject</button></div></div>` : ""}
-      <div class="wf-steps">${sel.stages.map(st => `<a class="wf-step ${st.status}" href="#wf-${sel.id}-${st.id}">${mark(st)} ${esc(st.label)}${st.ms ? ` <i>${fmtMs(st.ms)}</i>` : ""}</a>`).join("")}</div>
+      <div class="wf-steps">${sel.stages.map(st => `<a class="wf-step ${esc(st.status)}" href="#wf-${esc(sel.id)}-${esc(st.id)}">${mark(st)} ${esc(st.label)}${st.ms ? ` <i>${fmtMs(st.ms)}</i>` : ""}</a>`).join("")}</div>
       <div class="grid" style="margin-top:12px">${sel.stages.filter(st => st.outputs.length || st.status === "running").map(st => `
-        <details class="wf-stage" id="wf-${sel.id}-${st.id}" data-keep="wf-${sel.id}-${st.id}" ${keepOpen("wf-" + sel.id + "-" + st.id, st.status === "running" || !!st.verdict || st === sel.stages.filter(x => x.outputs.length).slice(-1)[0])}>
-          <summary><b>${mark(st)} ${esc(st.label)}</b>${st.fresh ? ` <span class="pill info" title="This stage saw only the document, not the conversation">fresh context</span>` : ""}${st.artifactId ? ` <a class="xref" data-goto="artifact:${st.artifactId}">${I.shapes} artifact</a>` : ""}${st.verdict?.verdict ? ` <span class="pill accent">${esc(st.verdict.verdict)}</span>` : ""}</summary>
+        <details class="wf-stage" id="wf-${esc(sel.id)}-${esc(st.id)}" data-keep="wf-${esc(sel.id)}-${esc(st.id)}" ${keepOpen("wf-" + sel.id + "-" + st.id, st.status === "running" || !!st.verdict || st === sel.stages.filter(x => x.outputs.length).slice(-1)[0])}>
+          <summary><b>${mark(st)} ${esc(st.label)}</b>${st.fresh ? ` <span class="pill info" title="This stage saw only the document, not the conversation">fresh context</span>` : ""}${st.artifactId ? ` <a class="xref" data-goto="artifact:${esc(st.artifactId)}">${I.shapes} artifact</a>` : ""}${st.verdict?.verdict ? ` <span class="pill accent">${esc(st.verdict.verdict)}</span>` : ""}</summary>
           ${st.status === "running" && !st.outputs.length ? `<p class="subtle"><span class="typing"><i></i><i></i><i></i></span> working…</p>` : ""}
           ${st.verdict && st.verdict.blockers?.length ? `<div class="banner bad" style="margin:8px 0"><span>${I.circleX}</span><div><b>Blockers</b><ul>${st.verdict.blockers.map(b => `<li>${esc(b)}</li>`).join("")}</ul></div></div>` : ""}
           <div class="${st.outputs.length > 1 ? "wf-panel" : ""}">${st.outputs.map(o => `<div class="wf-out">${st.outputs.length > 1 ? `<h4>${esc(o.who)}${o.ref ? ` <span class="subtle mono">${esc(refLabel(o.ref))}</span>` : ""}</h4>` : ""}<div class="bubble">${md(o.text.slice(0, 20000))}</div></div>`).join("")}</div>
@@ -8766,7 +8959,7 @@ function renderEvals() {
     </div>
     ${run ? `<div class="panel">
       <div class="panel-title"><div><h3>Results <span class="pill ${run.status === "done" ? "ok" : "info"}">${esc(run.status)}</span></h3><p>${fmtTime(run.created)} · ${run.refs.length} model(s) × ${run.cases.length} case(s)</p></div>
-        <div class="row"><select data-action-change="eval-select" style="width:auto">${(state.evalRuns || []).map(r => `<option value="${r.id}" ${r.id === run.id ? "selected" : ""}>${fmtTime(r.created)} · ${r.refs.length}×${r.cases.length}</option>`).join("")}</select>
+        <div class="row"><select data-action-change="eval-select" style="width:auto">${(state.evalRuns || []).map(r => `<option value="${esc(r.id)}" ${r.id === run.id ? "selected" : ""}>${fmtTime(r.created)} · ${r.refs.length}×${r.cases.length}</option>`).join("")}</select>
         <button class="btn small" data-action="eval-export">Export</button></div></div>
       <div class="eval-sum">${sum.map(s => `<div class="eval-model"><b class="nowrap" title="${esc(s.ref)}">${esc(refLabel(s.ref))}</b>
         ${bar(s.rate, 1, `pass ${s.pass}/${s.n} (${Math.round(s.rate * 100)}%)`, "ok")}
@@ -9705,7 +9898,7 @@ function renderNodeBoard(scene) {
     <div class="nb-tools"><button class="btn tiny" data-action="board-zoom" data-z="1.25" aria-label="Zoom in" title="Zoom in">${I.plus}</button><button class="btn tiny" data-action="board-zoom" data-z="0.8" aria-label="Zoom out" title="Zoom out">${I.minus}</button><button class="btn tiny" data-action="board-zoom" data-z="0" title="Fit the whole graph">${I.maximize} Fit</button><span class="subtle board-zoompct" id="boardPct">${Math.round(z * 100)}%</span></div>
     <div class="nb-canvas" id="boardCanvas" style="width:${L.width}px;height:${L.height}px;transform:translate(${px}px,${py}px) scale(${z})">
       <svg class="nb-edges" width="${L.width}" height="${L.height}" aria-hidden="true">${scene.edges.filter((e) => L.pos[e.from] && L.pos[e.to]).map((e) => `<path class="nb-edge ${e.kind}${live(e) ? " board-edge-live" : ""}" d="${path(L.pos[e.from], L.pos[e.to])}"/>`).join("")}</svg>
-      ${scene.nodes.map((n) => { const p = L.pos[n.id], a = n.agent, dim = a && !boardMatch(a); return `<button class="nb-node board-node ${n.kind} st-${STATUS_CLASS(n.status)} ${state.nbSel === n.id ? "sel" : ""} ${dim ? "board-dim" : ""}" style="left:${p.x}px;top:${p.y}px;width:${L.W}px;${n.kind === "reviewer" ? "height:64px" : `height:${L.H}px`}" data-action="board-node" data-id="${esc(n.id)}" title="${esc(a ? a.task || "" : n.label)}">
+      ${scene.nodes.map((n) => { const p = L.pos[n.id], a = n.agent, dim = a && !boardMatch(a); return `<button class="nb-node board-node ${esc(n.kind)} st-${STATUS_CLASS(n.status)} ${state.nbSel === n.id ? "sel" : ""} ${dim ? "board-dim" : ""}" style="left:${esc(p.x)}px;top:${esc(p.y)}px;width:${L.W}px;${n.kind === "reviewer" ? "height:64px" : `height:${L.H}px`}" data-action="board-node" data-id="${esc(n.id)}" title="${esc(a ? a.task || "" : n.label)}">
         <span class="nb-port in"></span><span class="nb-port out"></span>
         <span class="board-node-ic">${boardNodeIcon(n)}</span>
         <span class="board-node-body"><b class="nowrap">${esc(n.label)}</b>
@@ -9890,7 +10083,7 @@ function renderAutomations() {
     ${hero("Automations", "Link a trigger to agents, swarms, commands, web pages and logic. Run it by hand, or on a schedule while SWARM OS is open.",
       `<button class="btn primary" data-action="auto-new" data-t="blank">${I.plus} New</button><button class="btn" data-action="auto-gallery" aria-expanded="${!!state.autoGallery}">${I.layers} Templates</button><button class="btn" data-action="auto-import">${I.upload} Import</button>`)}
     ${state.autoGallery || !list.length ? `<div class="auto-gallery">${AUTO_GALLERY.map(([k, name, text]) => `<button class="auto-card" data-action="auto-use" data-t="${k}"><b>${esc(name)}</b><span>${esc(text)}</span><span class="auto-kinds">${[...new Set(autoTemplate(k).nodes.map((x) => x.type))].map((t) => AUTO_NODE_TYPES[t].icon).join("")}</span></button>`).join("")}</div>` : ""}
-    ${list.length ? `<div class="row" style="gap:6px">${list.map((x) => `<button class="chip ${x.id === au?.id ? "active" : ""}" data-action="auto-sel" data-id="${x.id}">${AUTO.running.has(x.id) ? I.hourglass + " " : x.enabled ? I.clock + " " : ""}${esc(x.name)}</button>`).join("")}</div>` : `<div class="empty">No automations yet. Pick a template above, or start with New.</div>`}
+    ${list.length ? `<div class="row" style="gap:6px">${list.map((x) => `<button class="chip ${x.id === au?.id ? "active" : ""}" data-action="auto-sel" data-id="${esc(x.id)}">${AUTO.running.has(x.id) ? I.hourglass + " " : x.enabled ? I.clock + " " : ""}${esc(x.name)}</button>`).join("")}</div>` : `<div class="empty">No automations yet. Pick a template above, or start with New.</div>`}
     ${au ? `<div class="panel" style="padding:12px">
       <div class="row" style="gap:8px">
         <input id="autoName" value="${esc(au.name)}" style="max-width:260px">
@@ -9905,12 +10098,12 @@ function renderAutomations() {
       ${au.importNotes?.length ? `<div class="banner warn auto-notes"><span>${I.info}</span><div><b>Imported from n8n. Check these before you run it:</b><ul>${au.importNotes.map((x) => `<li>${esc(x)}</li>`).join("")}</ul><button class="btn tiny" data-action="auto-notes-clear">Dismiss</button></div></div>` : ""}
       ${problems.length ? `<div class="banner ${problems.some((x) => x.level === "error") ? "bad" : "warn"} auto-notes" role="status"><span>${I.triangleAlert}</span><div>${problems.map((x) => `<div>${esc(x.text)}${x.node && pos(x.node) ? ` <button class="btn tiny" data-action="auto-pick" data-id="${esc(x.node)}">Show node</button>` : ""}</div>`).join("")}</div></div>` : ""}
       <div class="nb-wrap auto-canvas"><div class="nb-canvas" style="width:${Math.max(900, ...au.nodes.map((x) => x.x + W + 60))}px;height:${Math.max(360, ...au.nodes.map((x) => x.y + H + 60))}px">
-        <svg class="nb-edges" width="100%" height="100%" aria-hidden="true">${au.edges.filter((e) => pos(e.from) && pos(e.to)).map((e, i) => `<path class="nb-edge ${e.branch === "false" ? "handoff" : "spawn"}" d="${edgePath(pos(e.from), pos(e.to))}"/>`).join("")}</svg>
-        ${au.nodes.map((x) => { const T = AUTO_NODE_TYPES[x.type] || { icon: I.triangleAlert, label: x.type, color: "var(--red)" }, st = lastRun?.steps?.findLast((s2) => s2.node === x.id); return `<div class="nb-node auto-node ${state.autoNode === x.id ? "sel" : ""} st-${st ? STATUS_CLASS(st.status) : "idle"}" style="left:${x.x}px;top:${x.y}px;width:${W}px;height:${H}px;border-left:4px solid ${T.color}" data-auto-node="${x.id}">
+        <svg class="nb-edges" width="100%" height="100%" aria-hidden="true">${au.edges.filter((e) => pos(e.from) && pos(e.to)).map((e, i) => `<path class="nb-edge ${e.branch === "false" ? "handoff" : "spawn"}" d="${esc(edgePath(pos(e.from), pos(e.to)))}"/>`).join("")}</svg>
+        ${au.nodes.map((x) => { const T = AUTO_NODE_TYPES[x.type] || { icon: I.triangleAlert, label: x.type, color: "var(--red)" }, st = lastRun?.steps?.findLast((s2) => s2.node === x.id); return `<div class="nb-node auto-node ${state.autoNode === x.id ? "sel" : ""} st-${st ? STATUS_CLASS(st.status) : "idle"}" style="left:${esc(x.x)}px;top:${esc(x.y)}px;width:${W}px;height:${H}px;border-left:4px solid ${T.color}" data-auto-node="${esc(x.id)}">
           <b class="nowrap">${T.icon} ${esc(T.label)} <span class="subtle mono">${esc(x.id)}</span></b>
           <span class="nowrap subtle">${esc(x.type === "trigger" ? (x.cfg.mode === "schedule" ? "every " + x.cfg.everyMin + " min" : x.cfg.mode) : x.type === "agent" ? (x.cfg.role + ": " + x.cfg.prompt) : x.type === "command" ? x.cfg.command : x.type === "web" ? x.cfg.url : x.type === "condition" ? x.cfg.test + " " + (x.cfg.value || "") : autoLine(x))}</span>
-          ${st ? `<span class="nb-meta">${esc(st.status)}${st.branch ? ": " + esc(st.branch) : ""}${st.tries > 1 ? ", try " + st.tries : ""}</span>` : ""}
-          ${x.type === "condition" ? `<button class="auto-port t" data-action="auto-link" data-id="${x.id}" data-branch="true" title="true output">T</button><button class="auto-port f" data-action="auto-link" data-id="${x.id}" data-branch="false" title="false output">F</button>` : x.type === "loop" ? `<button class="auto-port t" data-action="auto-link" data-id="${x.id}" data-branch="each" title="Each item" aria-label="Link the each item output">E</button><button class="auto-port f auto-done" data-action="auto-link" data-id="${x.id}" data-branch="done" title="When done" aria-label="Link the done output">D</button>` : x.type !== "output" ? `<button class="auto-port" data-action="auto-link" data-id="${x.id}" title="Link output" aria-label="Link the output of ${x.id}">${I.plus}</button>` : ""}
+          ${st ? `<span class="nb-meta">${esc(st.status)}${st.branch ? ": " + esc(st.branch) : ""}${st.tries > 1 ? ", try " + esc(st.tries) : ""}</span>` : ""}
+          ${x.type === "condition" ? `<button class="auto-port t" data-action="auto-link" data-id="${esc(x.id)}" data-branch="true" title="true output">T</button><button class="auto-port f" data-action="auto-link" data-id="${esc(x.id)}" data-branch="false" title="false output">F</button>` : x.type === "loop" ? `<button class="auto-port t" data-action="auto-link" data-id="${esc(x.id)}" data-branch="each" title="Each item" aria-label="Link the each item output">E</button><button class="auto-port f auto-done" data-action="auto-link" data-id="${esc(x.id)}" data-branch="done" title="When done" aria-label="Link the done output">D</button>` : x.type !== "output" ? `<button class="auto-port" data-action="auto-link" data-id="${esc(x.id)}" title="Link output" aria-label="Link the output of ${esc(x.id)}">${I.plus}</button>` : ""}
         </div>` }).join("")}
       </div></div>
     </div>
@@ -10810,7 +11003,7 @@ function routeChart() {
       ${d ? `<path d="${d}" class="rt-mark"/>` : ""}
       <text x="${(w > 0 ? left + w : left) + 6}" y="${y + barH / 2 + 4}" class="rt-val">${r.n}</text></g>`;
   };
-  return `<div class="rt-chart" role="img" aria-label="Tasks routed to each tier: ${rows.map((r) => r.label + " " + r.n).join(", ")}">
+  return `<div class="rt-chart" role="img" aria-label="Tasks routed to each tier: ${rows.map((r) => esc(r.label) + " " + r.n).join(", ")}">
     <svg viewBox="0 0 ${W} ${H}" width="100%" preserveAspectRatio="xMinYMin meet">
       ${ticks.map((v) => `<line x1="${x(v)}" x2="${x(v)}" y1="4" y2="${H - 18}" class="rt-grid"/><text x="${x(v)}" y="${H - 4}" text-anchor="middle" class="rt-tick">${v}</text>`).join("")}
       ${rows.map(bar).join("")}
@@ -10891,12 +11084,12 @@ function auditRows() {
 }
 function refChips(e) {
   const r = e.refs || {}, out = [];
-  if (r.session) { const x = state.sessions.find(s => s.id === r.session); if (x) out.push(`<a class="xref" data-goto="session:${r.session}" title="Open the session">${I.messageSquare} ${esc(x.title.slice(0, 28))}</a>`) }
-  if (r.agent) { const sw = state.swarms.find(s => s.agents.some(a => a.id === r.agent)); const ag = sw?.agents.find(a => a.id === r.agent); out.push(`<a class="xref" data-goto="agent:${sw?.id || r.swarm || ""}:${r.agent}" title="Open the agent">${ROLES[ag?.role || r.role]?.icon || I.bot} ${esc(ROLES[ag?.role || r.role]?.label || r.role || "agent")}</a>`) }
-  else if (r.swarm && state.swarms.some(s => s.id === r.swarm) && e.type !== "model") out.push(`<a class="xref" data-goto="swarm:${r.swarm}">${I.network} swarm</a>`);
-  if (r.artifact) { const a = state.artifacts.find(x => x.id === r.artifact); if (a) out.push(`<a class="xref" data-goto="artifact:${r.artifact}">${I.shapes} ${esc(a.name)}</a>`) }
-  if (r.pipeline) out.push(`<a class="xref" data-goto="pipeline:${r.pipeline}">${I.gitFork} workflow</a>`);
-  if (r.memory) out.push(`<a class="xref" data-goto="memory:${r.memory}">${I.brain} memory</a>`);
+  if (r.session) { const x = state.sessions.find(s => s.id === r.session); if (x) out.push(`<a class="xref" data-goto="session:${esc(r.session)}" title="Open the session">${I.messageSquare} ${esc(x.title.slice(0, 28))}</a>`) }
+  if (r.agent) { const sw = state.swarms.find(s => s.agents.some(a => a.id === r.agent)); const ag = sw?.agents.find(a => a.id === r.agent); out.push(`<a class="xref" data-goto="agent:${esc(sw?.id || r.swarm || "")}:${esc(r.agent)}" title="Open the agent">${ROLES[ag?.role || r.role]?.icon || I.bot} ${esc(ROLES[ag?.role || r.role]?.label || r.role || "agent")}</a>`) }
+  else if (r.swarm && state.swarms.some(s => s.id === r.swarm) && e.type !== "model") out.push(`<a class="xref" data-goto="swarm:${esc(r.swarm)}">${I.network} swarm</a>`);
+  if (r.artifact) { const a = state.artifacts.find(x => x.id === r.artifact); if (a) out.push(`<a class="xref" data-goto="artifact:${esc(r.artifact)}">${I.shapes} ${esc(a.name)}</a>`) }
+  if (r.pipeline) out.push(`<a class="xref" data-goto="pipeline:${esc(r.pipeline)}">${I.gitFork} workflow</a>`);
+  if (r.memory) out.push(`<a class="xref" data-goto="memory:${esc(r.memory)}">${I.brain} memory</a>`);
   const url = r.url || e.url;
   if (url && /^https?:/.test(url)) out.push(`<a class="xref" href="${esc(url)}" target="_blank" rel="noopener noreferrer" title="${esc(url)}">${I.externalLink} ${esc((() => { try { const u = new URL(url); return u.host + u.pathname.slice(0, 24) } catch { return url.slice(0, 40) } })())}</a>`);
   return out.join("");
@@ -10937,7 +11130,7 @@ function renderActivity() {
       </div>
       ${insightFilterBar()}
       ${shown.length ? `<div class="audit">${insightGroups(shown).map(g => (g.title ? `<h4 class="insight-group">${esc(g.title)} <span class="subtle">${g.rows.length} events${g.failed ? `, ${g.failed} failed` : ""}${g.cost ? ", " + fmtMoney(g.cost) : ""}</span></h4>` : "") + g.rows.map(e => `
-        <details class="audit-row lvl-${esc(e.level || "info")}" data-keep="a-${e.id}" ${keepOpen("a-" + e.id)}>
+        <details class="audit-row lvl-${esc(e.level || "info")}" data-keep="a-${esc(e.id)}" ${keepOpen("a-" + e.id)}>
           <summary>
             <time datetime="${esc(e.created)}" title="${esc(e.created)}${e.started ? " · started " + esc(e.started) : ""}">${esc(clock(e.created))}</time>
             <span class="pill ${e.level === "error" ? "bad" : e.level === "warn" ? "warn" : e.ok === false ? "bad" : "info"}">${esc(e.type)}</span>
@@ -11036,7 +11229,7 @@ function renderWorkingStrip(sw, busy) {
       <span class="nowrap" style="font-size:12px">${agents.length ? `${done}/${agents.length} agents` : "thinking"}${sw?.toolLog?.length ? ` · ${sw.toolLog.length} tool calls` : ""}</span>
       ${busy && RUN.waiting ? `<span class="nowrap subtle" id="waitNote" role="status">${esc(waitText())}</span>` : ""}
       <div class="strip-chips">
-        ${agents.slice(-6).map(a => `<span class="strip-chip ${a.status}" title="${esc(ROLES[a.role]?.label || a.role)} · ${esc(a.ref || a.model)} · ${RUNS_LABEL[runsStatus(a)] || esc(a.status)}">${runsIcon(a.role)}</span>`).join("")}
+        ${agents.slice(-6).map(a => `<span class="strip-chip ${esc(a.status)}" title="${esc(ROLES[a.role]?.label || a.role)} · ${esc(a.ref || a.model)} · ${RUNS_LABEL[runsStatus(a)] || esc(a.status)}">${runsIcon(a.role)}</span>`).join("")}
       </div>
     </div>
     <button class="btn tiny" data-action="layout-advanced-swarm">See the swarm</button>
@@ -11134,9 +11327,9 @@ function renderJev() {
         <div class="panel">
           <div class="panel-title"><div><h3>Cost vs quality policy</h3><p>How aggressively Jev stands agents down.</p></div></div>
           <div class="cols2">
-            <div><label>Quality floor · ${Math.round((s.jevQualityFloor || .35) * 100)}%</label><input type="range" min="0" max="0.8" step="0.05" value="${s.jevQualityFloor}" data-set-num="jevQualityFloor">
+            <div><label>Quality floor · ${Math.round((s.jevQualityFloor || .35) * 100)}%</label><input type="range" min="0" max="0.8" step="0.05" value="${esc(s.jevQualityFloor)}" data-set-num="jevQualityFloor">
               <p class="subtle">Below this an agent is retired whatever it cost.</p></div>
-            <div><label>Value floor · ${(s.jevValueFloor || .5).toFixed(2)}×</label><input type="range" min="0.1" max="1" step="0.05" value="${s.jevValueFloor}" data-set-num="jevValueFloor">
+            <div><label>Value floor · ${(s.jevValueFloor || .5).toFixed(2)}×</label><input type="range" min="0.1" max="1" step="0.05" value="${esc(s.jevValueFloor)}" data-set-num="jevValueFloor">
               <p class="subtle">Retire agents below this fraction of the swarm's average quality-per-cost.</p></div>
           </div>
           <p class="subtle" style="margin-top:10px">Agents running on a subscription cost this run nothing, so only the quality floor can retire them.</p>
@@ -11157,7 +11350,7 @@ function renderJev() {
       <table class="data"><thead><tr><th>Agent</th><th>Model</th><th>Quality</th><th>Relative cost</th><th>Value</th><th></th></tr></thead><tbody>
         ${sw.lifecycle.rows.map(r => `<tr>
           <td>${esc(ROLES[r.role]?.label || r.role)}</td><td class="mono">${esc(r.ref)}</td>
-          <td>${r.quality}%</td><td>${r.relCost}×</td><td>${r.value}</td>
+          <td>${esc(r.quality)}%</td><td>${esc(r.relCost)}×</td><td>${esc(r.value)}</td>
           <td>${r.standDown ? `<span class="pill bad" title="${esc(r.standDown)}">stood down</span>` : `<span class="pill ok">kept</span>`}</td>
         </tr>`).join("")}
       </tbody></table>
@@ -11170,7 +11363,7 @@ function renderJev() {
           <td><span class="pill">${esc(r.on)}</span></td><td class="mono">${esc(r.when)}</td>
           <td><span class="pill ${r.then === "block" || r.then === "reject" ? "bad" : r.then === "ask" ? "warn" : "ok"}">${esc(r.then)}</span></td>
           <td class="subtle">${esc(r.label)}</td>
-          <td><label class="check" style="border:0;background:none;padding:0"><input type="checkbox" data-rule="${r.id}" ${r.enabled ? "checked" : ""}></label></td>
+          <td><label class="check" style="border:0;background:none;padding:0"><input type="checkbox" data-rule="${esc(r.id)}" ${r.enabled ? "checked" : ""}></label></td>
         </tr>`).join("")}
       </tbody></table>
     </div>
@@ -11295,7 +11488,7 @@ function renderTasks() {
       ${recent.length ? `<table class="data"><thead><tr><th>When</th><th>Objective</th><th>Agents</th><th>Cost</th><th>Status</th><th></th></tr></thead><tbody>
         ${recent.map(x => `<tr><td>${fmtTime(x.created)}</td><td style="max-width:340px">${esc(x.objective.slice(0, 120))}</td><td>${x.agents.length}</td>
         <td>${fmtMoney(x.metrics?.cost)}</td><td><span class="pill ${x.status === "complete" ? "ok" : x.status === "failed" ? "bad" : ""}">${esc(x.status)}</span></td>
-        <td><button class="btn tiny" data-open-swarm="${x.id}">open</button></td></tr>`).join("")}
+        <td><button class="btn tiny" data-open-swarm="${esc(x.id)}">open</button></td></tr>`).join("")}
       </tbody></table>` : `<div class="empty">No runs yet.</div>`}
     </div>
   </div>`;
@@ -13005,16 +13198,16 @@ function renderChatsDrawer() {
   if (!state.chatsOpen) return "";
   const cur = state.currentSessionId;
   const row = s => state.renamingId === s.id
-    ? `<div class="chat-row editing"><input id="renameInput" value="${esc(s.title)}" data-rename="${s.id}"><button class="btn tiny" data-action="chat-rename-save" data-sid="${s.id}">Save</button></div>`
+    ? `<div class="chat-row editing"><input id="renameInput" value="${esc(s.title)}" data-rename="${esc(s.id)}"><button class="btn tiny" data-action="chat-rename-save" data-sid="${esc(s.id)}">Save</button></div>`
     : `<div class="chat-row ${s.id === cur ? "active" : ""}">
-        <button class="chat-open" data-open-session="${s.id}" title="${esc(s.title)}">${s.temporary ? "Temporary: " : ""}${esc(s.title || "Untitled")}</button>
+        <button class="chat-open" data-open-session="${esc(s.id)}" title="${esc(s.title)}">${s.temporary ? "Temporary: " : ""}${esc(s.title || "Untitled")}</button>
         <span class="chat-acts">
-          <button title="Rename" data-action="chat-rename" data-sid="${s.id}" aria-label="Rename">${I.pencil}</button>
-          <button title="${s.pinned ? "Unpin" : "Pin"}" data-action="chat-pin" data-sid="${s.id}" aria-label="${s.pinned ? "Unpin" : "Pin"}">${s.pinned ? I.pin : I.star}</button>
-          <button title="Export" data-action="chat-export" data-sid="${s.id}" aria-label="Export">${I.download}</button>
-          <button title="${s.archived ? "Unarchive" : "Archive"}" data-action="chat-archive" data-sid="${s.id}" aria-label="${s.archived ? "Unarchive" : "Archive"}">${s.archived ? I.archiveRestore : I.archive}</button>
-          <button title="Delete" data-action="chat-delete" data-sid="${s.id}" aria-label="Delete">${I.trash2}</button>
-        </span></div>${state.exportingId === s.id ? `<div class="chat-export">Export as <button data-action="chat-export-fmt" data-sid="${s.id}" data-fmt="md">Markdown</button><button data-action="chat-export-fmt" data-sid="${s.id}" data-fmt="json">JSON</button><button data-action="chat-export-fmt" data-sid="${s.id}" data-fmt="html">Web page (share)</button></div>` : ""}`;
+          <button title="Rename" data-action="chat-rename" data-sid="${esc(s.id)}" aria-label="Rename">${I.pencil}</button>
+          <button title="${s.pinned ? "Unpin" : "Pin"}" data-action="chat-pin" data-sid="${esc(s.id)}" aria-label="${s.pinned ? "Unpin" : "Pin"}">${s.pinned ? I.pin : I.star}</button>
+          <button title="Export" data-action="chat-export" data-sid="${esc(s.id)}" aria-label="Export">${I.download}</button>
+          <button title="${s.archived ? "Unarchive" : "Archive"}" data-action="chat-archive" data-sid="${esc(s.id)}" aria-label="${s.archived ? "Unarchive" : "Archive"}">${s.archived ? I.archiveRestore : I.archive}</button>
+          <button title="Delete" data-action="chat-delete" data-sid="${esc(s.id)}" aria-label="Delete">${I.trash2}</button>
+        </span></div>${state.exportingId === s.id ? `<div class="chat-export">Export as <button data-action="chat-export-fmt" data-sid="${esc(s.id)}" data-fmt="md">Markdown</button><button data-action="chat-export-fmt" data-sid="${esc(s.id)}" data-fmt="json">JSON</button><button data-action="chat-export-fmt" data-sid="${esc(s.id)}" data-fmt="html">Web page (share)</button></div>` : ""}`;
   const groups = sessionGroups(state.chatQuery);
   return `<div class="chats-scrim" data-action="chats-close"></div>
   <aside class="chats-drawer" aria-label="Chats">
@@ -13392,7 +13585,7 @@ function renderEvidenceLedger(sw) {
     <table class="data"><thead><tr><th>Domain</th><th>Found</th><th>Read</th><th>Cited</th></tr></thead><tbody>
       ${Object.values(byDomain).sort((a, b) => (b.read + b.searched) - (a.read + a.searched)).slice(0, 14).map(d => `<tr><td class="mono">${esc(d.domain)}</td><td>${d.searched}</td><td>${d.read}</td><td>${d.cited ? `<span class="pill ok">${d.cited}</span>` : "—"}</td></tr>`).join("")}
     </tbody></table>
-    ${read.length ? `<details style="margin-top:10px"><summary class="subtle" style="cursor:pointer">Pages read (${read.length})</summary><div class="list" style="margin-top:8px">${read.slice(0, 60).map(s => `<div class="rowitem"><span class="pill">${esc(s.agent)}</span><a href="${esc(s.url)}" target="_blank" rel="noopener" style="overflow-wrap:anywhere">${esc(s.title || s.url)}</a>${final.includes(s.url) ? `<span class="pill ok">cited</span>` : ""}</div>`).join("")}</div></details>` : ""}
+    ${read.length ? `<details style="margin-top:10px"><summary class="subtle" style="cursor:pointer">Pages read (${read.length})</summary><div class="list" style="margin-top:8px">${read.slice(0, 60).map(s => `<div class="rowitem"><span class="pill">${esc(s.agent)}</span><a href="${esc(/^https?:/i.test(s.url) ? s.url : "#")}" target="_blank" rel="noopener" style="overflow-wrap:anywhere">${esc(s.title || s.url)}</a>${final.includes(s.url) ? `<span class="pill ok">cited</span>` : ""}</div>`).join("")}</div></details>` : ""}
   </div>`;
 }
 
@@ -13610,7 +13803,7 @@ function renderBoard(sw) {
       <div class="row" style="gap:6px"><button class="btn small" data-action="board-gen">${cards.length ? "Rebuild" : "Build"} from the answer</button>${cards.length ? `<button class="btn small" data-action="board-export">Export JSON</button>` : ""}</div></div>
     ${cards.length ? `<div class="board">${BOARD_LANES.map(l => { const list = cards.filter(c => c.lane === l); return `<div class="board-lane"><div class="board-h">${l} <span>${list.length}</span></div>
       ${list.map(c => `<div class="board-card"><div>${esc(c.text)}</div>${c.group ? `<div class="subtle" style="font-size:11px;margin-top:4px">${esc(c.group)}</div>` : ""}
-        <div class="row" style="gap:4px;margin-top:6px">${l !== BOARD_LANES[0] ? `<button class="btn tiny" data-action="board-move" data-card="${c.id}" data-dir="-1" aria-label="Move back one lane" title="Move back">${I.arrowLeft}</button>` : ""}${l !== BOARD_LANES[BOARD_LANES.length - 1] ? `<button class="btn tiny" data-action="board-move" data-card="${c.id}" data-dir="1" aria-label="Move forward one lane" title="Move forward">${I.arrowRight}</button>` : ""}</div></div>`).join("") || `<div class="subtle" style="font-size:12px;padding:6px">—</div>`}</div>` }).join("")}</div>`
+        <div class="row" style="gap:4px;margin-top:6px">${l !== BOARD_LANES[0] ? `<button class="btn tiny" data-action="board-move" data-card="${esc(c.id)}" data-dir="-1" aria-label="Move back one lane" title="Move back">${I.arrowLeft}</button>` : ""}${l !== BOARD_LANES[BOARD_LANES.length - 1] ? `<button class="btn tiny" data-action="board-move" data-card="${esc(c.id)}" data-dir="1" aria-label="Move forward one lane" title="Move forward">${I.arrowRight}</button>` : ""}</div></div>`).join("") || `<div class="subtle" style="font-size:12px;padding:6px">—</div>`}</div>` }).join("")}</div>`
       : `<div class="empty">${sw.finalText ? "No task lists found yet — Build looks for checkboxes and for lists under headings like “Next steps” or “Tasks”." : "Available once the run has an answer."}</div>`}
   </div>`;
 }
@@ -13618,8 +13811,9 @@ function renderBoard(sw) {
 /* ---- import a run exported as JSON (Forge 5 "Import JSON") ---- */
 async function importRunFile(file) {
   try {
-    const sw = JSON.parse(await file.text());
-    if (!sw || !Array.isArray(sw.agents) || !sw.objective) throw new Error("not a SWARM OS run export");
+    const raw = JSON.parse(await file.text());
+    if (!raw || !Array.isArray(raw.agents) || !raw.objective) throw new Error("not a SWARM OS run export");
+    const sw = importClean({ swarms: [raw] }).stores.swarms[0]; if (!sw) throw new Error("not a SWARM OS run export");
     if (state.swarms.some(x => x.id === sw.id)) sw.id = uid("swarm");
     sw.imported = ts();
     state.swarms.unshift(sw); state.currentSwarmId = sw.id;
@@ -13979,7 +14173,7 @@ function renderDoD(dod, report, compact = false) {
     <p class="objective">${esc(dod.objective)}</p>
     ${dod.criteria.map((c, i) => `
       <div class="dod-item">
-        <div class="dod-mark ${c.status}" title="${esc(c.status)}">${dodMark(c.status)}</div>
+        <div class="dod-mark ${esc(c.status)}" title="${esc(c.status)}">${dodMark(c.status)}</div>
         <div class="dod-text">
           <b>${i + 1}. ${esc(c.text)}</b>
           <span>How it is checked: ${esc(c.how_verified)}</span>
@@ -14036,39 +14230,360 @@ function runMarkdown(swarm) {
   }
   return L.join("\n");
 }
-function exportWorkspace(includeKey = false) {
-  return JSON.stringify({
-    app: APP, version: APP_VERSION, exported: ts(),
-    settings: state.settings, skin: state.skin,
-    keys: includeKey ? state.keys : undefined,
-    searchKeys: includeKey ? state.searchKeys : undefined,
-    sessions: state.sessions, swarms: state.swarms, runs: state.runs,
-    artifacts: state.artifacts, memories: state.memories,
-    files: state.files.map(f => ({ ...f, text: (f.text || "").slice(0, 20000), dataUrl: undefined })),
-    events: state.events.slice(0, 300)
-  }, null, 2);
+/* Settings that only you may change, here. A file never touches them: they say
+   what may run without asking, what it may cost, and where data and keys go. */
+const SETTINGS_KEPT = new Set(("bridgeUrl bridgeToken bridgeAuto forceBridge remoteTermUrl remoteTermToken cdpUrl customBase s1Endpoint unkernelUrl novncUrl linuxWisp mpStun vault cliCwd termShell preferredCompute useVercelPty " +
+  "approveTools approveList computeApproval autoCompute computeTools autoResume sandboxKeep browserMode browserAllowLocal webAllowDomains webBlockDomains dataCollection includeWorkspace persistKeys exportSkillsToCli " +
+  "jevGating jevRules selfUnblock unblockDepth unblockHelpers budgetUsd stopOnBudget routeDayBudget routeBudgetAction freeMode freeAutoSetup memoryPaidOk dreamEnabled webllmEnabled " +
+  "beaconRead beaconWrite beaconAuto mpShare mpShareCli mpShareBoard mpAutoAllow mpPerHour mpRoom mpUseInFree").split(" "));
+const SETTINGS_SECRET = /key$|keys$|token$|secret|password|passphrase|vault|credential|authorization/i;
+/* Addresses and passwords of this device. Even a safety copy does not hold the secrets, so restoring one keeps these. */
+const SETTINGS_HERE = new Set(["bridgeUrl", "remoteTermUrl", "cdpUrl", "mpRoom"]);
+function urlNoSecrets(v) {
+  try { const u = new URL(v); u.username = u.password = ""; for (const k of [...u.searchParams.keys()]) if (/key|token|secret|pass|auth|sig|code/i.test(k)) u.searchParams.delete(k); return u.href === new URL(v).href ? v : u.href } catch { return v }
 }
-async function importWorkspace(json) {
-  let d;
-  try { d = JSON.parse(json) } catch (e) { toast("That is not valid JSON."); return }
-  if (!d || typeof d !== "object") { toast("Unrecognised export file."); return }
-  const merge = async (key, store) => {
-    if (!Array.isArray(d[key])) return;
-    for (const item of d[key]) {
-      if (!item?.id) continue;
-      if (state[key].some(x => x.id === item.id)) continue;
-      state[key].push(item);
-      try { await DB.put(store, item) } catch {}
-    }
+function settingsNoSecrets(v, key = "") {
+  if (typeof v === "string") return SETTINGS_SECRET.test(key) ? undefined : /^[a-z][a-z0-9+.-]*:\/\//i.test(v) ? urlNoSecrets(v) : v;
+  if (Array.isArray(v)) return SETTINGS_SECRET.test(key) ? undefined : v.map(x => settingsNoSecrets(x));
+  if (!v || typeof v !== "object") return v;
+  if (SETTINGS_SECRET.test(key)) return undefined;
+  return Object.fromEntries(Object.entries(v).filter(([k]) => k[0] !== "_").map(([k, x]) => [k, settingsNoSecrets(x, k)]).filter(([, x]) => x !== undefined));
+}
+/* Every store, in one object. `local` is a safety copy on this device: it also holds the terminal history. */
+function workspaceBundle(includeKey = false, local = false) {
+  const settings = includeKey ? { ...state.settings } : settingsNoSecrets(state.settings);
+  if (!local && !includeKey) { delete settings.termHistory; delete settings.mpRoom }
+  const sessions = state.sessions.filter(s => !s.temporary), temp = new Set(state.sessions.filter(s => s.temporary).map(s => s.id));
+  const d = {
+    format: "swarm-os-workspace", version: 2, app: APP, appVersion: APP_VERSION, exported: ts(),
+    settings, skin: state.skin, keys: includeKey ? state.keys : undefined, searchKeys: includeKey ? state.searchKeys : undefined,
+    sessions, swarms: state.swarms, runs: state.runs, artifacts: state.artifacts, memories: state.memories, files: state.files, skills: state.skills || [],
+    decisions: state.decisions || [], pipelines: state.pipelines || [], evals: state.evalRuns || [], events: state.events.slice(0, AUDIT_CAP),
+    usageDaily: USAGE.days, spend: ROUTE_H.spend || {}, drafts: Object.fromEntries(Object.entries(CHATX.drafts).filter(([k]) => !temp.has(k)))
   };
-  await merge("sessions", "sessions"); await merge("swarms", "swarms");
-  await merge("runs", "runs"); await merge("artifacts", "artifacts");
-  await merge("memories", "memories"); await merge("files", "files");
-  if (d.settings) { state.settings = { ...DEFAULT_SETTINGS, ...d.settings }; await putKV("settings", state.settings) }
-  if (d.skin) { state.skin = { ...defaultSkin(), ...d.skin }; applySkin(state.skin, false) }
-  await logEvent("workspace", "Workspace imported", { level: "info" });
-  toast("Workspace merged.");
+  d.counts = Object.fromEntries(DATA_STORES.map(k => [k, d[k].length]));
+  return d;
+}
+function exportWorkspace(includeKey = false, local = false) {
+  let out = JSON.stringify(workspaceBundle(includeKey, local), null, local ? 0 : 2);
+  if (includeKey) return out;
+  // A key pasted into a chat or an automation must not leave with the file either.
+  const s = state.settings, known = [...Object.values(state.keys), ...Object.values(state.searchKeys), s.bridgeToken, s.remoteTermToken, ...(s.mcpServers || []).map(x => x.token), ...(s.vault || []).map(x => x.value)];
+  for (const k of known) if (typeof k === "string" && k.length >= 16) out = out.replaceAll(JSON.stringify(k).slice(1, -1), "[removed]");
+  return out;
+}
+
+/* ---------------------------------------------------------------- import
+   A file from outside is data. importClean() rebuilds it field by field: ids
+   that are safe to use, real numbers, known words for status and kind, text as
+   text. Anything else is dropped. Nothing else may read an imported file. */
+const DATA_STORES = ["sessions", "swarms", "runs", "artifacts", "memories", "files", "skills", "decisions", "pipelines", "evals", "events"];
+const CLEAN = {
+  id: /^[\w:.-]{1,80}$/, bad: new Set(["__proto__", "constructor", "prototype", "toString", "valueOf", "hasOwnProperty"]), word: /^[\w][\w:.+\/ -]{0,80}$/,
+  isId: /^(id|[a-z]\w*Ids?|dependsOn|duplicateOf|helperOf|blockedBy)$/, isTime: /^(created|updated|finished|started|at|ended|completed|imported|lastUsed|reviewedAt|exported|joined)$/,
+  status: new Set(["done", "complete", "running", "failed", "idle", "error", "stopped", "ready", "pending", "interrupted", "waiting", "skipped", "met", "unmet", "partial", "unknown", "stood down", "queued", "paused", "empty", "limit", "working", "blocked", "cancelled", "ok", "writing"]),
+  level: new Set(["info", "warn", "error", "debug", "success"]), severity: new Set(["critical", "high", "medium", "low", "info"]),
+  num: { cost: [0, 1e9], tokens: [0, 1e13], ms: [0, 1e12], hops: [0, 1e6], version: [1, 1e6], versionIndex: [0, 1e6], uses: [0, 1e9], score: [-1e6, 1e6], size: [0, 1e13], x: [-1e5, 1e5], y: [-1e5, 1e5], rating: [-1, 1], tries: [0, 1e6], calls: [0, 1e9], line: [0, 1e9], index: [0, 1e9], n: [0, 1e9], pass: [0, 1e9], rate: [0, 1], chars: [0, 1e12], helperDepth: [0, 100], quality: [0, 1e6], relCost: [0, 1e9], value: [-1e9, 1e9], avgValue: [-1e9, 1e9] },
+  bool: new Set(["pinned", "archived", "selected", "enabled", "ok", "accepted", "met", "fresh"]),
+  text: new Set(["title", "content", "text", "objective", "name", "path", "language", "input", "label", "body", "slug", "source", "description", "task", "finalText", "reason", "issue", "hash", "lane", "group", "model", "ref", "tag", "reasoning", "prompt", "expect", "mode", "who", "laneKey", "scope", "license", "url", "sourceUrl", "how_verified", "note", "blueprint", "error", "output", "provider", "tool", "type", "kind", "role", "status", "verifier"]),
+  list: new Set(["messages", "agents", "toolLog", "history", "revisions", "versions", "attachments", "artifactIds", "followUps", "criteria", "assumptions", "out_of_scope", "board", "blackboard", "handoffs", "findings", "sources", "stages", "outputs", "blockers", "results", "cases", "dependsOn", "toolCalls", "defects", "steps", "nodes", "edges"]),
+  object: new Set(["dod", "dodReport", "metrics", "audit", "limits"]),
+  long: new Set(["content", "text", "body", "finalText", "input", "output"]), key: new Set(["type", "kind", "role", "provider", "tool", "model", "laneKey", "mode", "lane"]),   // the second list is used to look things up
+  // Shown as raw text only: kept as it is, with safe keys and sizes.
+  free: new Set(["args", "detail", "memo", "cfg", "inputSchema", "meta", "params", "plan", "byModel", "byProvider"])
+};
+function cleanNum(v, lo, hi, d) { const n = typeof v === "number" ? v : typeof v === "string" && v.trim() ? Number(v) : NaN; return Number.isFinite(n) ? clamp(n, lo, hi) : d }
+function cleanId(v, c) {
+  if (typeof v === "number" && Number.isFinite(v)) return v;
+  if (typeof v !== "string" || !v) return null;
+  if (CLEAN.id.test(v) && !CLEAN.bad.has(v)) return v;
+  if (!c.ids.has(v)) c.ids.set(v, uid("imp"));            // the same bad id gets the same new one everywhere
+  return c.ids.get(v);
+}
+function cleanValue(v, key, c, depth = 0, free = false) {
+  if (v == null) return v === null ? null : undefined;
+  if (depth > 16) return undefined;
+  const own = !free;
+  if (own && CLEAN.isId.test(key) && typeof v !== "object") return cleanId(v, c);
+  if (own && CLEAN.num[key]) return cleanNum(v, ...CLEAN.num[key]);
+  if (own && CLEAN.bool.has(key)) return typeof v === "number" ? cleanNum(v, 0, 1e9) : v === true;       // some totals share these names
+  if (own && CLEAN.isTime.test(key)) return typeof v === "number" ? cleanNum(v, 0, 1e14) : typeof v === "string" && /^[\w :.,+\/-]{1,40}$/.test(v) && Date.parse(v) ? v : undefined;
+  if (own && CLEAN.text.has(key)) {
+    const t = typeof v === "object" ? "" : String(v);
+    if (key === "status") return CLEAN.status.has(t) ? t : "unknown";
+    if (CLEAN.key.has(key) && CLEAN.bad.has(t)) return "";
+    if (key === "type" || key === "kind" || key === "role") return CLEAN.word.test(t) ? t : "";
+    if (key === "url" || key === "sourceUrl") return /^https?:\/\//i.test(t) ? t.slice(0, 4000) : "";
+    return CLEAN.long.has(key) ? t : t.slice(0, 100000);
+  }
+  if (own && key === "level") return CLEAN.level.has(v) ? v : "info";
+  if (own && key === "severity") return CLEAN.severity.has(v) ? v : "low";
+  if (own && (key === "dataUrl" || key === "thumb")) return typeof v === "string" && /^data:[\w.+-]+\/[\w.+-]+[;,]/i.test(v) ? v : "";
+  if (own && CLEAN.list.has(key) && !Array.isArray(v)) return [];
+  if (own && CLEAN.object.has(key) && (typeof v !== "object" || Array.isArray(v))) return null;
+  if (typeof v === "string") return v.slice(0, 5e6);
+  if (typeof v === "number") return Number.isFinite(v) ? v : undefined;
+  if (typeof v === "boolean") return v;
+  if (Array.isArray(v)) return v.slice(0, 20000).map(x => cleanValue(x, CLEAN.isId.test(key) || own && Array.isArray(x) ? key : "", c, depth + 1, free)).filter(x => x !== undefined && !(own && CLEAN.isId.test(key) && x === null));
+  const out = {};
+  for (const [k, x] of Object.entries(v).slice(0, 2000)) {
+    if (CLEAN.bad.has(k) || k.length > 200) continue;
+    const y = cleanValue(x, k, c, depth + 1, free || CLEAN.free.has(k));
+    if (y !== undefined) out[k] = y;
+  }
+  return out;
+}
+/* What the screens rely on being there, per kind of record. */
+const objs = a => (Array.isArray(a) ? a : []).filter(x => x && typeof x === "object" && !Array.isArray(x));
+const strs = a => (Array.isArray(a) ? a : []).filter(x => typeof x === "string" || typeof x === "number").map(String);
+const fill = (o, d) => { for (const [k, v] of Object.entries(d)) if (o[k] == null) o[k] = typeof v === "object" ? JSON.parse(JSON.stringify(v)) : v; return o };
+const settle = o => { if (o && ["running", "working", "waiting", "queued", "writing"].includes(o.status)) o.status = "interrupted"; return o };    // nothing in a file is still running
+function cleanDod(o) {
+  if (o.dod) { o.dod.criteria = objs(o.dod.criteria).map(x => { for (const f of ["evidence", "how_verified", "note"]) if (x[f] != null) x[f] = typeof x[f] === "object" ? "" : String(x[f]); return fill(x, { text: "", how_verified: "", status: "unknown" }) }); for (const k of ["assumptions", "out_of_scope"]) o.dod[k] = strs(o.dod[k]); fill(o.dod, { objective: "" }) }
+  if (o.audit) o.audit.defects = objs(o.audit.defects);
+}
+const CLEAN_FIT = {
+  sessions(o) {
+    fill(o, { title: "Imported chat", messages: [] }); delete o.temporary;
+    o.messages = objs(o.messages).filter(m => ["user", "assistant", "system", "tool"].includes(m.role)).map(m => {
+      fill(m, { id: uid("msg"), content: "" }); delete m.streaming;
+      if (m.artifactIds) m.artifactIds = strs(m.artifactIds);
+      if (m.followUps) m.followUps = strs(m.followUps);
+      if (m.attachments) m.attachments = objs(m.attachments).map(a => fill(a, { name: "file", type: "" }));
+      if (m.versions) m.versions = objs(m.versions).map(x => fill(x, { content: "" }));
+      cleanDod(m); return m;
+    });
+  },
+  swarms(o) {
+    fill(o, { objective: "", status: "unknown", agents: [], toolLog: [], hops: 0, blackboard: [], metrics: {} }); settle(o); cleanDod(o);
+    o.agents = objs(o.agents).map(a => settle(fill(a, { id: uid("agent"), role: "analyst", task: "", status: "unknown" })));
+    o.agents.forEach(a => { a.output = typeof a.output === "string" ? a.output : ""; if (a.error != null) a.error = String(a.error) });
+    o.toolLog = objs(o.toolLog).map(x => fill(x, { name: "tool" }));
+    for (const k of ["handoffs", "findings", "sources"]) if (o[k]) o[k] = objs(o[k]);
+    if (o.evidence != null) o.evidence = objs(o.evidence);
+    if (o.board) o.board = objs(o.board).map(x => { fill(x, { id: uid("card"), text: "" }); if (!BOARD_LANES.includes(x.lane)) x.lane = BOARD_LANES[0]; return x });
+    if (o.lifecycle != null) { if (objs([o.lifecycle]).length) o.lifecycle.rows = objs(o.lifecycle.rows); else delete o.lifecycle }
+  },
+  runs(o) { settle(fill(o, { title: "Lane run", input: "", status: "unknown" })); o.output = typeof o.output === "string" ? o.output : "" },
+  artifacts(o) { fill(o, { name: "artifact.txt", language: "text", content: "", version: 1, history: [] }); o.name = o.name.replace(/[/\\]/g, "-").slice(0, 120) || "artifact.txt"; o.history = objs(o.history).map(h => fill(h, { version: 1, content: "" })) },
+  memories(o) { fill(o, { text: "", kind: "fact" }); if (!Object.hasOwn(MEMORY_KINDS, o.kind)) o.kind = "fact"; if (o.revisions) o.revisions = objs(o.revisions).map(r => fill(r, { text: "" })) },
+  files(o) { fill(o, { name: "file", text: "", language: "", type: "", size: 0, hash: "" }); fill(o, { path: o.name }) },
+  skills(o) { fill(o, { name: "skill", body: "", source: "", description: "", enabled: false }); o.slug = String(o.slug || slugify(o.name) || "skill"); if (o.scope !== "orchestrator" && !ROLE_KEYS.includes(o.scope)) o.scope = "all" },
+  decisions(o) { if (o.detail != null && !objs([o.detail]).length) delete o.detail },
+  pipelines(o) {
+    fill(o, { type: "", label: "Workflow", input: "", status: "unknown", stages: [] }); settle(o); if (typeof o.verdict !== "string") delete o.verdict;
+    o.stages = objs(o.stages).map(x => { settle(fill(x, { id: uid("stage"), label: "", status: "unknown", outputs: [] })); x.outputs = objs(x.outputs).map(y => fill(y, { who: "", text: "" })); if (x.verdict != null && !objs([x.verdict]).length) delete x.verdict; if (x.verdict) x.verdict.blockers = strs(x.verdict.blockers); return x });
+  },
+  evals(o) {
+    fill(o, { status: "unknown" }); settle(o); o.refs = strs(o.refs);
+    o.cases = objs(o.cases).map(x => fill(x, { id: "", prompt: "", expect: "", mode: "" }));
+    o.results = objs(o.results).map(x => { fill(x, { ref: "", ms: 0, cost: 0, tokens: 0, score: 0 }); x.output = typeof x.output === "string" ? x.output : ""; return x });
+    o.summary = evalSummary(o);
+  },
+  events(o) { fill(o, { type: "event", label: "", refs: {} }); o.refs = objs([o.refs])[0] || {}; for (const [k, v] of Object.entries(o.refs)) o.refs[k] = k === "url" ? (/^https?:\/\//i.test(v) ? String(v) : "") : k === "role" ? (CLEAN.word.test(v) ? v : "") : v }
+};
+function cleanRecord(store, x, c) {
+  // References inside an event are ids, whatever they are called.
+  if (store === "events" && x.refs && typeof x.refs === "object") x = { ...x, refs: Object.fromEntries(Object.entries(x.refs).map(([k, v]) => [k, k === "url" || k === "role" ? String(v) : cleanId(v, c)]).filter(([k, v]) => v != null && !CLEAN.bad.has(k))) };
+  const o = cleanValue(x, "", c); if (o.id == null) o.id = uid("imp"); o.id = String(o.id);
+  CLEAN_FIT[store](o); return o;
+}
+const SKIN_RANGE = { radius: [0, 34], blur: [0, 34], maxw: [900, 4000], fontScale: [70, 160], lineStrength: [0, 60], textureOpacity: [0, 100] };
+function cleanSkin(k) {
+  const out = defaultSkin(), d = defaultSkin(); if (!objs([k]).length) return out;
+  for (const key of Object.keys(d)) {
+    const v = k[key]; if (v == null) continue;
+    if (SKIN_RANGE[key]) out[key] = cleanNum(v, ...SKIN_RANGE[key], d[key]);
+    else if (typeof d[key] === "boolean") out[key] = v === true;
+    else if (/^#/.test(d[key])) out[key] = normHex(v, d[key]);
+    else if (key === "name") out.name = String(v).slice(0, 60);
+    else if (key === "base") out.base = THEMES.includes(v) || v === "light" ? v : d.base;
+    else if (key === "font") out.font = Object.hasOwn(FONT_STACKS, v) ? v : d.font;
+    else out[key] = /^[a-z]{1,20}$/.test(v) ? v : d[key];
+  }
+  return out;
+}
+function cleanAutomation(x, c, trusted) {
+  const o = { id: cleanId(x.id, c) ?? uid("auto"), name: String(x.name ?? "Automation").slice(0, 80), enabled: trusted && x.enabled === true, memo: objs([cleanValue(x.memo, "memo", c, 0, true)])[0] || {} };
+  o.nodes = objs(x.nodes).slice(0, 200).map((n, i) => ({ id: String(cleanId(n.id, c) ?? "n" + (i + 1)), type: CLEAN.word.test(n.type) ? n.type : "", x: cleanNum(n.x, 0, 1e5, 40 + i * 260), y: cleanNum(n.y, 0, 1e5, 120), cfg: objs([cleanValue(n.cfg, "cfg", c, 0, true)])[0] || {} }));
+  if (!o.nodes.some(n => n.type === "trigger")) o.nodes.unshift({ id: uid("n"), type: "trigger", x: 40, y: 120, cfg: { mode: "manual" } });
+  o.edges = objs(x.edges).map(e => ({ from: String(cleanId(e.from, c)), to: String(cleanId(e.to, c)), ...(e.branch ? { branch: String(e.branch).replace(/[^a-z]/g, "") } : {}) }));
+  o.runs = objs(x.runs).slice(0, 20).map(r => { const y = cleanValue(r, "", c); settle(fill(y, { id: uid("arun"), status: "unknown", why: "manual" })); y.steps = objs(y.steps).map((s, i) => ({ ...s, node: String(cleanId(objs(r.steps)[i]?.node, c) ?? "") })); return y });
+  if (x.importNotes) o.importNotes = strs(x.importNotes);
+  if (cleanNum(x.lastRunAt, 0, 1e14)) o.lastRunAt = cleanNum(x.lastRunAt, 0, 1e14);
+  return o;
+}
+const SETTINGS_RANGE = { temperature: [0, 2], top_p: [0, 1], concurrency: [1, 16], maxHops: [1, 40], maxAgentsPerRun: [1, 80], agentMaxHops: [1, 10], agentMaxTokens: [256, 64000], max_tokens: [256, 200000], timeoutSec: [15, 900], judgeThreshold: [0, 100], dupThreshold: [0, 1], jevQualityFloor: [0, 1], jevValueFloor: [0, 1], webMaxResults: [1, 15], ttsRate: [.1, 10], sandboxMinutes: [1, 1440], sandboxVcpus: [1, 32], deskMax: [1, 60], termFont: [9, 24], dreamEveryMin: [5, 1440] };
+function cleanSettings(from, c, trusted) {
+  const out = {}; if (!objs([from]).length) return out;
+  const all = { ...DEFAULT_SETTINGS, automations: [], ttsVoice: "", skillAuthorModel: "" };
+  for (const k of Object.keys(all)) {
+    if (!Object.hasOwn(from, k) || SETTINGS_SECRET.test(k) || (trusted ? SETTINGS_HERE.has(k) : SETTINGS_KEPT.has(k))) continue;
+    const v = from[k], d = all[k];
+    if (k === "automations") out[k] = objs(v).slice(0, 500).map(x => cleanAutomation(x, c, trusted));
+    else if (k === "mcpServers") out[k] = objs(v).filter(x => /^https?:\/\//i.test(x.url)).slice(0, 100).map(x => ({ id: String(cleanId(x.id, c) ?? uid("mcp")), name: String(x.name ?? "server").slice(0, 60), url: urlNoSecrets(String(x.url)).slice(0, 2000), enabled: trusted && x.enabled !== false, trusted: trusted && x.trusted === true, ...(x.direct === false ? { direct: false } : {}) }));
+    else if (k === "presets" || k === "promptLib") out[k] = objs(v).slice(0, 500).map(x => { const y = {}; for (const f of ["id", "name", "base", "system", "description", "command", "title", "content", "temperature"]) if (x[f] != null) y[f] = f === "id" ? String(cleanId(x.id, c)) : typeof x[f] === "number" ? x[f] : String(x[f]).slice(0, 100000); return fill(y, k === "presets" ? { id: uid("preset"), name: "Preset", base: "", system: "" } : { id: uid("p"), command: "prompt", title: "", content: "" }) });
+    else if (k === "insightFilters") out[k] = objs(v).slice(0, 12).map(x => ({ name: String(x.name ?? "Filter").slice(0, 40), q: String(x.q ?? "").slice(0, 200), kind: CLEAN.word.test(x.kind) ? x.kind : "", level: x.level === "problems" ? x.level : "" }));
+    else if (k === "jevTiers") { const t = objs(v).slice(0, 8).map((x, i) => ({ id: String(cleanId(x.id, c) ?? "tier" + i), label: String(x.label ?? "Tier").slice(0, 60), criteria: String(x.criteria ?? "").slice(0, 500), ref: String(x.ref ?? "").slice(0, 300) })); if (t.length === DEFAULT_TIERS.length) out[k] = t }
+    else if (k === "jevRules") { if (Array.isArray(v)) out[k] = objs(v).slice(0, 50).map((x, i) => ({ id: String(cleanId(x.id, c) ?? "r" + i), on: String(x.on ?? ""), when: String(x.when ?? ""), then: String(x.then ?? ""), enabled: x.enabled === true, label: String(x.label ?? "") })) }
+    else if (k === "coreMemory") out[k] = Object.fromEntries(Object.entries(objs([v])[0] || {}).filter(([n, x]) => !CLEAN.bad.has(n) && CLEAN.id.test(n) && typeof x === "string").slice(0, 20).map(([n, x]) => [n, x.slice(0, 2000)]));
+    else if (k === "osPos") out[k] = Object.fromEntries(Object.entries(objs([v])[0] || {}).filter(([n, x]) => Object.hasOwn(OS_APPS, n) && objs([x]).length).map(([n, x]) => [n, Object.fromEntries([...["left", "top", "width", "height"].map(p => [p, /^-?[\d.]{1,8}(px|%)$/.test(x[p]) ? x[p] : ""]), ["snap", ["left", "right", "max"].includes(x.snap) ? x.snap : ""]])]));
+    else if (Array.isArray(d)) out[k] = strs(v).slice(0, 500).map(x => x.slice(0, 5000));
+    else if (typeof d === "boolean") { if (typeof v === "boolean") out[k] = v }
+    else if (typeof d === "number") { const n = cleanNum(v, ...(SETTINGS_RANGE[k] || [0, 1e7])); if (n !== undefined) out[k] = n }
+    else if (typeof v === "string" || typeof v === "number") { if (k !== "layout" || ["simple", "advanced"].includes(v)) out[k] = String(v).slice(0, 20000) }
+  }
+  return out;
+}
+function cleanUsage(days) {
+  const out = {};
+  for (const [day, refs] of Object.entries(objs([days])[0] || {})) if (/^\d{4}-\d\d-\d\d$/.test(day)) for (const [ref, r] of Object.entries(objs([refs])[0] || {})) if (ref.includes(":") && ref.length <= 300 && !CLEAN.bad.has(ref.slice(0, ref.indexOf(":"))) && objs([r]).length) usageInto(out, day, ref, Object.fromEntries(Object.keys(USAGE_ZERO).map(k => [k, cleanNum(r[k], 0, 1e13, 0)])));
+  return out;
+}
+/* `trusted` is only for a safety copy this browser made itself: it may bring back approvals and switched-on automations. */
+function importClean(d, trusted = false) {
+  if (!objs([d]).length) throw new Error("That is not a SWARM OS workspace.");
+  if (d.format && d.format !== "swarm-os-workspace") throw new Error(d.format === "swarm-os-chat" ? "That file is a single chat. Import it from the chats list." : "That is not a SWARM OS workspace.");
+  if (Number(d.version) > 2 && d.format) throw new Error("That file comes from a newer SWARM OS. Update this one first.");
+  if (!DATA_STORES.some(k => Array.isArray(d[k])) && !objs([d.settings]).length) throw new Error("There is nothing in that file to import.");
+  const c = { ids: new Map() }, out = { stores: {}, dropped: 0 };
+  for (const k of DATA_STORES) {
+    const list = Array.isArray(d[k]) ? d[k] : [], seen = new Set(); out.stores[k] = [];
+    for (const x of objs(list).slice(0, k === "events" ? AUDIT_CAP : 50000)) {
+      let o; try { o = cleanRecord(k, x, c) } catch { continue }
+      if (seen.has(o.id)) continue; seen.add(o.id); out.stores[k].push(o);
+    }
+    out.dropped += list.length - out.stores[k].length;
+  }
+  out.settings = cleanSettings(d.settings, c, trusted); out.skin = objs([d.skin]).length ? cleanSkin(d.skin) : null;
+  out.usage = cleanUsage(d.usageDaily);
+  if (!Object.keys(out.usage).length) out.usage = usageFrom(out.stores.events);       // an older file has no totals
+  out.spend = Object.fromEntries(Object.entries(objs([d.spend])[0] || {}).filter(([k, v]) => /^\d{4}-\d\d-\d\d$/.test(k) && cleanNum(v, 0, 1e9)).slice(-31).map(([k, v]) => [k, cleanNum(v, 0, 1e9)]));
+  out.drafts = Object.fromEntries(Object.entries(objs([d.drafts])[0] || {}).filter(([, v]) => typeof v === "string" && v).slice(-40).map(([k, v]) => [cleanId(k, c), v.slice(0, 200000)]));
+  out.renamed = c.ids.size;
+  return out;
+}
+
+const DATA_WORDS = { sessions: ["chat", "chats"], swarms: ["swarm run", "swarm runs"], runs: ["lane run", "lane runs"], artifacts: ["artifact", "artifacts"], memories: ["memory", "memories"], files: ["file", "files"], skills: ["skill", "skills"], decisions: ["decision", "decisions"], pipelines: ["workflow", "workflows"], evals: ["eval", "evals"], events: ["log entry", "log entries"] };
+function dataCounts(n) { return DATA_STORES.filter(k => n[k]).map(k => fmtInt(n[k]) + " " + DATA_WORDS[k][n[k] === 1 ? 0 : 1]).join(", ") }
+const fmtInt = n => Number(n || 0).toLocaleString("en-US");
+/* Shows what is in the file and asks what to do with it. Resolves to "merge", "replace" or null. */
+function askImport(clean, name) {
+  return new Promise(resolve => {
+    const n = Object.fromEntries(DATA_STORES.map(k => [k, clean.stores[k].length])), here = Object.fromEntries(DATA_STORES.map(k => [k, (state[STORE_STATE[k] || k] || []).length]));
+    const on = clean.stores.skills.filter(s => s.enabled).length, el = document.createElement("dialog"); let answer = null;
+    el.className = "panel data-ask"; el.setAttribute("aria-label", "Import a workspace");
+    const draw = sure => {
+      el.innerHTML = sure ? `<h3>Replace everything?</h3><p>This removes what is here now: ${esc(dataCounts(here) || "nothing yet")}. A safety copy is kept first, under Settings, Backup.</p>
+        <div class="row"><button class="btn danger" value="replace">Replace everything</button><button class="btn" value="back">Back</button></div>`
+        : `<h3>Import ${esc(name)}</h3><p>${esc(dataCounts(n) || "Settings only")}. Merge with what is here?</p>
+        <p class="subtle">A file never changes your keys, addresses, approvals or spending limits. Its automations and MCP servers arrive switched off.${on ? ` ${on} of its skills ${on === 1 ? "is" : "are"} switched on and will guide your agents.` : ""}${clean.dropped ? ` ${fmtInt(clean.dropped)} damaged or repeated ${clean.dropped === 1 ? "entry is" : "entries are"} left out.` : ""}</p>
+        <div class="row"><button class="btn primary" value="merge" autofocus>Merge</button><button class="btn" value="sure">Replace everything</button><button class="btn ghost" value="">Cancel</button></div>`;
+    };
+    el.addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return; if (b.value === "sure" || b.value === "back") return draw(b.value === "sure"); answer = b.value || null; el.close() });
+    el.addEventListener("close", () => { el.remove(); resolve(answer) });
+    draw(false); document.body.append(el); el.showModal();
+  });
+}
+async function importWorkspace(json, name = "a workspace") {
+  let clean;
+  try { clean = importClean(JSON.parse(json)) } catch (e) { toast(e instanceof SyntaxError ? "That is not valid JSON." : e.message, { kind: "error" }); return }
+  const mode = await askImport(clean, name); if (!mode) return;
+  return applyWorkspace(clean, mode);
+}
+/* Merge keeps every record that is here already; replace swaps everything. Both are one step: it all lands or nothing does. */
+async function applyWorkspace(clean, mode, trusted = false) {
+  if (RUN.active || WF.active) { toast("Stop the run first, then import."); return }
+  const copy = await backupNow(trusted ? "Before a restore" : "Before an import");
+  if (copy.skipped && mode === "replace" && !confirm("No safety copy of what is here could be made: " + copy.skipped + " Replace it anyway?")) return;
+  const replace = mode === "replace", put = {}, skipped = {}, added = {};
+  for (const k of DATA_STORES) {
+    const had = new Set((state[STORE_STATE[k] || k] || []).map(x => x.id));
+    put[k] = replace ? clean.stores[k] : clean.stores[k].filter(x => !had.has(x.id));
+    added[k] = put[k].length; if (k !== "events") skipped[k] = clean.stores[k].length - put[k].length;
+  }
+  try { await DB.bulk(put, replace) }
+  catch (e) { toast("Nothing was imported and nothing here has changed. Storage is full or blocked.", { kind: "error" }); return }
+  const open = state.sessions.filter(s => s.temporary || !replace), cur = state.currentSessionId;
+  if (replace) { state.currentSwarmId = state.selectedArtifact = state.selectedRun = state.selectedPipeline = state.selectedEval = null; state.livePreview = "" }
+  await loadStores();
+  { const ids = new Set(state.sessions.map(s => s.id)); state.sessions.unshift(...open.filter(s => !ids.has(s.id))); state.currentSessionId = cur }       // chats that were never stored stay open
+  if (!state.sessions.some(s => s.id === state.currentSessionId)) state.currentSessionId = state.sessions[0]?.id || null;
+  // Settings: a merge only fills in what you never changed; lists get the entries they do not have.
+  const s = state.settings, same = k => hashOf(s[k]) === hashOf(DEFAULT_SETTINGS[k]);
+  for (const [k, v] of Object.entries(clean.settings)) {
+    if (["automations", "mcpServers", "presets", "promptLib", "insightFilters", "termSnippets"].includes(k)) {
+      const id = x => typeof x === "string" ? x : k === "insightFilters" ? x.name : x.id, old = s[k] || [], ids = new Set(old.map(id));
+      // Its token is not in the file, so a server that is already here keeps its own.
+      s[k] = replace ? v.map(x => { const o = k === "mcpServers" && old.find(y => y.id === x.id && urlNoSecrets(y.url) === x.url); return o ? { ...x, url: o.url, ...(o.token ? { token: o.token } : {}) } : x }) : [...old, ...v.filter(x => !ids.has(id(x)))];
+    } else if (k === "coreMemory" && !replace) s[k] = { ...v, ...Object.fromEntries(Object.entries(s[k] || {}).filter(([, x]) => x)) };
+    else if (replace || same(k)) s[k] = v;
+  }
+  await saveSettings();
+  if (clean.skin && (replace || hashOf(state.skin) === hashOf(defaultSkin()))) { applySkin(clean.skin, false); LS.set("swarmos.skin", JSON.stringify(state.skin)) }
+  // Totals: the same day and model may be in both, so the larger one stands. Today's spending never goes down.
+  await DB.update("kv", "usageDaily", cur => {
+    const days = replace ? {} : cur?.value || {};
+    for (const [day, refs] of Object.entries(clean.usage)) for (const [ref, r] of Object.entries(refs)) { const o = (days[day] ||= {})[ref] ||= { ...USAGE_ZERO }; for (const f of Object.keys(USAGE_ZERO)) o[f] = Math.max(o[f] || 0, r[f]) }
+    USAGE.days = JSON.parse(JSON.stringify(days)); return { id: "usageDaily", value: days, updated: ts() };
+  }).catch(() => null);
+  for (const [day, v] of Object.entries(clean.spend)) ROUTE_H.spend[day] = Math.max(ROUTE_H.spend[day] || 0, v);
+  routeSave();
+  CHATX.drafts = replace ? clean.drafts : { ...clean.drafts, ...CHATX.drafts }; LS.set("swarm_chat_drafts", JSON.stringify(CHATX.drafts));
+  const left = dataCounts(skipped);
+  const text = (replace ? "Replaced everything. Now here: " : "Merged. Added: ") + (dataCounts(added) || "nothing new") + "." + (left ? " Skipped because they were here already: " + left + "." : "") + (clean.dropped ? " Left out as damaged or repeated: " + fmtInt(clean.dropped) + "." : "") + (copy.skipped ? " No safety copy was made: " + copy.skipped : "");
+  state.importResult = { at: ts(), text };
+  await logEvent("workspace", replace ? "Workspace replaced" : "Workspace merged", { level: "info", added, skipped });
+  toast(text, { kind: "success", ms: 12000 });
   render();
+  return { added, skipped, dropped: clean.dropped, text };
+}
+
+/* ---------------------------------------------------------------- safety copies
+   A full copy in this browser's own storage: once a day while nothing runs, and
+   before every import. The last five are kept. Keys and tokens are never in one. */
+const BACKUP = { max: 60 * 1048576, keep: 5, note: "" };
+async function backupNow(why) {
+  const no = skipped => { BACKUP.note = "The last safety copy was not made: " + skipped; return { skipped } };
+  if (DB.fallback || !DB.db) return no("this browser only offers simple storage.");
+  const rough = state.files.reduce((n, f) => n + (f.text || "").length + (f.dataUrl || "").length, 0) + state.artifacts.reduce((n, a) => n + (a.content || "").length, 0);
+  const blob = rough > BACKUP.max ? null : new Blob([exportWorkspace(false, true)], { type: "application/json" });
+  if (!blob || blob.size > BACKUP.max) return no("your workspace is larger than " + bytes(BACKUP.max) + ". Export it instead.");
+  const rec = { id: uid("bak"), created: ts(), why, size: blob.size, counts: Object.fromEntries(DATA_STORES.map(k => [k, (state[STORE_STATE[k] || k] || []).length])), blob };
+  try { await DB.put("backups", rec, { quiet: true }) } catch { return no("storage is full or blocked.") }
+  const all = await backupList();
+  await DB._tx("backups", os => all.slice(BACKUP.keep).forEach(b => os("backups").delete(b.id))).catch(() => { });
+  BACKUP.note = ""; state.backups = all.slice(0, BACKUP.keep);
+  return { id: rec.id };
+}
+async function backupList() { return (await DB.all("backups")).sort((a, b) => String(b.created).localeCompare(String(a.created))) }
+async function backupDaily() {
+  if (DB.fallback || RUN.active || WF.active || !DATA_STORES.some(k => k !== "events" && k !== "sessions" && (state[STORE_STATE[k] || k] || []).length) && !state.sessions.some(s => !s.temporary && s.messages.length)) return;
+  const make = async () => { const last = (await backupList()).find(b => b.why === "Daily"); if (!last || routeDay(last.created) !== routeDay(Date.now())) await backupNow("Daily") };
+  if (navigator.locks) await navigator.locks.request("swarm-os-backup", { ifAvailable: true }, lock => lock && make()); else await make();
+}
+function backupLoop() {
+  const idle = () => (window.requestIdleCallback || setTimeout)(() => backupDaily().catch(() => { }));
+  setTimeout(idle, 30000); setInterval(idle, 1800000);
+}
+async function backupRestore(id) {
+  const b = (await backupList()).find(x => x.id === id); if (!b) return toast("That copy is gone.");
+  if (!confirm("Restore the copy from " + fmtTime(b.created) + "? It replaces what is here now. A copy of now is kept first.")) return;
+  try { await applyWorkspace(importClean(JSON.parse(await b.blob.text()), true), "replace", true) } catch (e) { toast("Could not restore that copy: " + e.message, { kind: "error" }) }
+}
+function renderBackup() {
+  if (!state.backups) { state.backups = []; backupList().then(l => { state.backups = l; if (l.length) scheduleRender(0) }) }
+  const now = Object.fromEntries(DATA_STORES.map(k => [k, (state[STORE_STATE[k] || k] || []).length]));
+  return `<div class="grid">
+    ${hero("Backup", "Everything lives in this browser. Take a file with you, or go back to a safety copy.",
+      `<button class="btn primary" data-action="export-workspace">${I.download} Export everything</button><button class="btn" data-action="import-workspace-click">${I.upload} Import a file</button>`)}
+    ${state.importResult ? `<div class="banner ok" id="importResult" role="status"><span>${I.circleCheck}</span><div>${esc(state.importResult.text)}</div></div>` : ""}
+    <div class="panel"><div class="panel-title"><div><h3>Export file</h3><p>${esc(dataCounts(now) || "Nothing saved yet")}, with your settings, theme and drafts. Keys, tokens, vault entries and temporary chats are left out.</p></div></div></div>
+    <div class="panel"><div class="panel-title"><div><h3>Safety copies</h3><p>Made once a day while nothing runs, and before every import. The last ${BACKUP.keep} are kept in this browser, so clearing its data removes them too.</p></div><button class="btn small" data-action="backup-now">Make one now</button></div>
+      ${BACKUP.note ? `<div class="banner warn"><span>${I.triangleAlert}</span><div>${esc(BACKUP.note)}</div></div>` : ""}
+      ${state.backups.length ? `<div class="list">` + state.backups.map(b => `<div class="rowitem" data-backup="${esc(b.id)}"><span class="ico">${I.archive}</span><div class="info"><b>${esc(fmtTime(b.created))}</b><p>${esc(b.why)}, ${esc(bytes(b.size))}. ${esc(dataCounts(b.counts || {}))}</p></div>
+        <button class="btn tiny" data-action="backup-restore" data-id="${esc(b.id)}">Restore</button><button class="btn tiny" data-action="backup-download" data-id="${esc(b.id)}">Download</button><button class="btn tiny danger" data-action="backup-delete" data-id="${esc(b.id)}">Delete</button></div>`).join("") + "</div>" : `<div class="empty">No safety copy yet. The first one is made about half a minute after you open the app.</div>`}
+    </div></div>`;
 }
 
 /* ============================================================================
@@ -14116,7 +14631,8 @@ const VIEWS = [
   { id: "bridge", glyph: I.cable, label: "Bridge & CLIs", count: () => (state.bridge.clis || []).filter(c => c.installed).length || null },
   { id: "providers", glyph: I.plug, label: "Providers", count: () => configuredProviders().length || null },
   { id: "free", glyph: I.infinity, label: "Free AI", count: () => freeCandidates().length || null },
-  { id: "studio", glyph: I.palette, label: "Themes", count: () => null }
+  { id: "studio", glyph: I.palette, label: "Themes", count: () => null },
+  { id: "backup", glyph: I.archive, label: "Backup", count: () => null }
 ];
 /* Seven groups instead of twenty-six tabs. A group's views are sub-tabs in
    the top bar, so everything is one click away and nothing is below the fold. */
@@ -14127,7 +14643,7 @@ const GROUPS = [
   { id: "memory", glyph: I.brain, label: "Memory", views: ["memory", "dreams"], hint: "Long-term memory and Dreaming" },
   { id: "activity", glyph: I.scrollText, label: "Activity", views: ["activity", "monitor", "trace", "evals", "runs"], hint: "Audit log, telemetry, evals" },
   { id: "tools", glyph: I.wrench, label: "Tools", views: ["browser", "tools", "skills", "library", "bridge"], hint: "Browser, MCP, skills, CLIs" },
-  { id: "settings", glyph: I.settings, label: "Settings", views: ["providers", "free", "studio"], hint: "Models, keys, themes" }
+  { id: "settings", glyph: I.settings, label: "Settings", views: ["providers", "free", "studio", "backup"], hint: "Models, keys, themes, backup" }
 ];
 const viewMeta = id => VIEWS.find(v => v.id === id) || VIEWS[0];
 function groupOf(view) { if (view === "models") view = "providers"; return GROUPS.find(g => g.views.includes(view)) || GROUPS[0] }
@@ -14436,6 +14952,7 @@ function renderView() {
     case "skills": return renderSkills();
     case "trace": return renderTrace();
     case "studio": return renderStudio();
+    case "backup": return renderBackup();
     case "activity": return renderActivity();
     case "terminal": return renderTerminal();
     case "board": return renderBoardView();
@@ -14518,7 +15035,7 @@ function renderOrchestrator() {
         <div class="mini-card">
           <h4>Definition of Done</h4>
           ${sw?.dod
-            ? `<div class="grid" style="gap:5px">${sw.dod.criteria.map((c, i) => `<div style="display:flex;gap:7px;align-items:flex-start"><span class="dod-mark ${c.status}" style="width:17px;height:17px;font-size:10px">${dodMark(c.status)}</span><span style="font-size:11.5px;flex:1">${esc(c.text.slice(0, 110))}</span></div>`).join("")}</div>
+            ? `<div class="grid" style="gap:5px">${sw.dod.criteria.map((c, i) => `<div style="display:flex;gap:7px;align-items:flex-start"><span class="dod-mark ${esc(c.status)}" style="width:17px;height:17px;font-size:10px">${dodMark(c.status)}</span><span style="font-size:11.5px;flex:1">${esc(c.text.slice(0, 110))}</span></div>`).join("")}</div>
                <button class="btn small" style="margin-top:9px;width:100%" data-nav="dod">Full report</button>`
             : `<p class="subtle">The orchestrator declares this before it starts working. If it forgets, the harness writes one and verifies against it anyway — a run here cannot finish without one.</p>`}
         </div>
@@ -14534,14 +15051,14 @@ function renderOrchestrator() {
         <div class="mini-card">
           <h4>Recent artifacts</h4>
           <div class="grid" style="gap:6px">
-            ${state.artifacts.slice(0, 5).map(a => `<div class="rowitem" style="padding:7px 9px"><span class="ico">${I.file}</span><div class="info"><b class="nowrap">${esc(a.name)}</b><p>${esc(a.language)} · ${bytes(a.content.length)}</p></div><button class="btn tiny" data-open-artifact="${a.id}">open</button></div>`).join("") || `<p class="subtle">Code blocks become real files automatically.</p>`}
+            ${state.artifacts.slice(0, 5).map(a => `<div class="rowitem" style="padding:7px 9px"><span class="ico">${I.file}</span><div class="info"><b class="nowrap">${esc(a.name)}</b><p>${esc(a.language)} · ${bytes(a.content.length)}</p></div><button class="btn tiny" data-open-artifact="${esc(a.id)}">open</button></div>`).join("") || `<p class="subtle">Code blocks become real files automatically.</p>`}
           </div>
         </div>
 
         <div class="mini-card">
           <h4>Sessions</h4>
           <div class="grid" style="gap:6px">
-            ${state.sessions.slice(0, 6).map(x => `<div class="rowitem" style="padding:7px 9px"><span class="ico">${I.messageSquare}</span><div class="info"><b class="nowrap">${esc(x.title)}</b><p>${x.messages.length} msgs · ${fmtTime(x.updated)}</p></div><button class="btn tiny" data-open-session="${x.id}">open</button></div>`).join("")}
+            ${state.sessions.slice(0, 6).map(x => `<div class="rowitem" style="padding:7px 9px"><span class="ico">${I.messageSquare}</span><div class="info"><b class="nowrap">${esc(x.title)}</b><p>${x.messages.length} msgs · ${fmtTime(x.updated)}</p></div><button class="btn tiny" data-open-session="${esc(x.id)}">open</button></div>`).join("")}
           </div>
         </div>
       </aside>
@@ -14640,7 +15157,7 @@ function streamPaint(m) {
   chatJumpPaint(); if (CHATX.find.open) chatFindRun();
   return true;
 }
-function runLine() { return `hop ${RUN.hop}${state.layout === "simple" ? "" : "/" + state.settings.maxHops} · ${RUN.metrics.agents} agents · ${esc(costText(RUN.metrics))}` }
+function runLine() { return `hop ${RUN.hop}${state.layout === "simple" ? "" : "/" + esc(state.settings.maxHops)} · ${RUN.metrics.agents} agents · ${esc(costText(RUN.metrics))}` }
 function messageHtml(m) {
   const busy = RUN.active, mid = esc(m.id);
   if (m.role === "user") {
@@ -14709,7 +15226,7 @@ function renderSwarmView() {
       <div class="metric"><b>${done}</b><span>Returned</span></div>
       <div class="metric"><b>${sw.agents.filter(a => a.status === "failed" && !a.stoodDown).length}</b><span>Failed</span></div>
       <div class="metric"><b>${sw.toolLog.length}</b><span>Tool calls</span></div>
-      <div class="metric"><b>${sw.hops || 0}</b><span>Hops</span></div>
+      <div class="metric"><b>${esc(sw.hops || 0)}</b><span>Hops</span></div>
       <div class="metric"><b>${fmtNum(RUN.metrics.tokens)}</b><span>Tokens</span></div>
       <div class="metric"><b>${RUN.metrics.unknownCalls && !RUN.metrics.cost ? "Unknown" : fmtMoney(RUN.metrics.cost)}</b><span>${RUN.metrics.unknownCalls ? `Cost, ${RUN.metrics.unknownCalls} call${RUN.metrics.unknownCalls === 1 ? "" : "s"} (${fmtNum(RUN.metrics.unknownTokens)} tokens) unknown` : "Cost"}</span></div>
       ${RUN.metrics.saved > 0 ? `<div class="metric"><b>${fmtMoney(RUN.metrics.saved)}</b><span>Saved by caching</span></div>` : ""}
@@ -14795,7 +15312,7 @@ function renderAgentCard(a) {
         <button class="btn tiny" data-artifact-agent="${esc(a.id)}">Save as artifact</button>
         <button class="btn tiny" data-goto="audit:agent:${esc(a.id)}" title="Every call, tool and page this agent touched">Activity (${state.events.filter(e => e.refs?.agent === a.id).length})</button>
       </div>
-      ${arts.length || (a.searched || []).length ? `<div class="row" style="margin-top:9px;gap:6px">${arts.map(x => `<a class="xref" data-goto="artifact:${x.id}">${I.file} ${esc(x.name)}</a>`).join("")}${(a.searched || []).slice(0, 6).map(q => `<span class="xref" title="Searched">${I.search} ${esc(q)}</span>`).join("")}</div>` : ""}
+      ${arts.length || (a.searched || []).length ? `<div class="row" style="margin-top:9px;gap:6px">${arts.map(x => `<a class="xref" data-goto="artifact:${esc(x.id)}">${I.file} ${esc(x.name)}</a>`).join("")}${(a.searched || []).slice(0, 6).map(q => `<span class="xref" title="Searched">${I.search} ${esc(q)}</span>`).join("")}</div>` : ""}
     </div>
   </div>`;
 }
@@ -14835,7 +15352,7 @@ function renderDoDView() {
       ${state.swarms.filter(x => x.dod).slice(0, 25).map(x => {
         const met = x.dod.criteria.filter(c => c.status === "met").length;
         const unmet = x.dod.criteria.filter(c => c.status === "unmet").length;
-        return `<tr><td>${fmtTime(x.created)}</td><td style="max-width:360px">${esc(x.objective.slice(0, 120))}</td><td><span class="pill ok">${met}</span></td><td>${unmet ? `<span class="pill bad">${unmet}</span>` : "—"}</td><td class="subtle">${esc(x.dod.declaredBy)}</td><td><button class="btn tiny" data-open-swarm="${x.id}">open</button></td></tr>`;
+        return `<tr><td>${fmtTime(x.created)}</td><td style="max-width:360px">${esc(x.objective.slice(0, 120))}</td><td><span class="pill ok">${met}</span></td><td>${unmet ? `<span class="pill bad">${unmet}</span>` : "—"}</td><td class="subtle">${esc(x.dod.declaredBy)}</td><td><button class="btn tiny" data-open-swarm="${esc(x.id)}">open</button></td></tr>`;
       }).join("")}
       </tbody></table></div>` : ""}
   </div>`;
@@ -14961,10 +15478,10 @@ function renderWorkspace() {
           ${files.map(f => `<div class="rowitem">
             <span class="ico">${String(f.type || "").startsWith("image") ? I.image : I.fileText}</span>
             <div class="info"><b class="nowrap">${esc(f.path || f.name)}</b><p>${esc(f.language)} · ${bytes(f.size)} · ${esc((f.hash || "").slice(0, 10))}</p></div>
-            <button class="btn tiny ${f.selected ? "primary" : ""}" data-pin-file="${f.id}">${f.selected ? "pinned" : "pin"}</button>
-            <button class="btn tiny" data-view-file="${f.id}">view</button>
-            <button class="btn tiny" data-action="file-to-chat" data-file="${f.id}" title="Review this file in chat">→ chat</button>
-            <button class="btn tiny danger" data-del-file="${f.id}" aria-label="Remove ${esc(f.name)}">×</button>
+            <button class="btn tiny ${f.selected ? "primary" : ""}" data-pin-file="${esc(f.id)}">${f.selected ? "pinned" : "pin"}</button>
+            <button class="btn tiny" data-view-file="${esc(f.id)}">view</button>
+            <button class="btn tiny" data-action="file-to-chat" data-file="${esc(f.id)}" title="Review this file in chat">→ chat</button>
+            <button class="btn tiny danger" data-del-file="${esc(f.id)}" aria-label="Remove ${esc(f.name)}">×</button>
           </div>`).join("") || `<div class="empty">Nothing imported yet.</div>`}
         </div>
       </div>
@@ -14978,7 +15495,7 @@ function renderWorkspace() {
           <textarea id="memoryInput" rows="2" placeholder="e.g. Never put provider keys in shared client code."></textarea>
           <div class="row" style="margin-top:9px"><button class="btn small" data-action="add-memory">Remember this</button><button class="btn small danger" data-action="clear-memories">Forget all</button></div>
           <div class="scroll" style="margin-top:11px;max-height:220px">
-            ${state.memories.map(m => `<div class="rowitem"><span class="ico">${I.sparkles}</span><div class="info"><b style="font-weight:500;white-space:normal">${esc(m.text)}</b><p>${esc(m.tag || "general")} · ${fmtTime(m.created)}</p></div><button class="btn tiny danger" data-del-memory="${m.id}" aria-label="Forget this memory">×</button></div>`).join("") || `<div class="empty">No memories yet.</div>`}
+            ${state.memories.map(m => `<div class="rowitem"><span class="ico">${I.sparkles}</span><div class="info"><b style="font-weight:500;white-space:normal">${esc(m.text)}</b><p>${esc(m.tag || "general")} · ${fmtTime(m.created)}</p></div><button class="btn tiny danger" data-del-memory="${esc(m.id)}" aria-label="Forget this memory">×</button></div>`).join("") || `<div class="empty">No memories yet.</div>`}
           </div>
         </div>
       </div>
@@ -14998,13 +15515,13 @@ function renderArtifacts() {
     <div class="chat-layout">
       <div class="panel">
         ${sel ? `
-          <div class="panel-title"><div><h3>${esc(sel.name)}</h3><p>${esc(sel.language)} · v${sel.version} · ${bytes(sel.content.length)} · ${fmtTime(sel.created)}${sel.source ? " · from " + esc(sel.source) : ""}</p></div>
+          <div class="panel-title"><div><h3>${esc(sel.name)}</h3><p>${esc(sel.language)} · v${esc(sel.version)} · ${bytes(sel.content.length)} · ${fmtTime(sel.created)}${sel.source ? " · from " + esc(sel.source) : ""}</p></div>
             <div class="row">${isHtmlArtifact(sel) ? `<button class="btn small" data-action="toggle-artifact-preview">${state.artifactPreview ? "Show source" : "Render it"}</button>` : ""}<button class="btn small" data-action="save-artifact-edit">Save edit</button></div></div>
           ${sel.description ? `<p class="subtle" style="margin-bottom:10px">${esc(sel.description)}</p>` : ""}
           ${state.artifactPreview && isHtmlArtifact(sel)
             ? `<iframe class="preview-frame" style="height:64dvh" sandbox="allow-scripts allow-forms allow-modals" srcdoc="${esc(sel.content)}"></iframe>`
             : `<textarea id="artifactEditor" class="mono" style="min-height:60dvh;line-height:1.55">${esc(sel.content)}</textarea>`}
-          ${sel.history?.length ? `<div class="row" style="margin-top:10px"><span class="subtle">Earlier versions:</span>${sel.history.map(h => `<button class="btn tiny" data-restore-version="${sel.id}:${h.version}">v${h.version}</button>`).join("")}</div>` : ""}
+          ${sel.history?.length ? `<div class="row" style="margin-top:10px"><span class="subtle">Earlier versions:</span>${sel.history.map(h => `<button class="btn tiny" data-restore-version="${esc(sel.id)}:${esc(h.version)}">v${esc(h.version)}</button>`).join("")}</div>` : ""}
         ` : `<div class="empty">No artifacts yet. Ask the orchestrator to build something.</div>`}
       </div>
       <aside class="side-panel">
@@ -15012,8 +15529,8 @@ function renderArtifacts() {
           <div class="scroll" style="max-height:62dvh">
             ${state.artifacts.map(a => `<div class="rowitem ${a.id === sel?.id ? "" : ""}" style="${a.id === sel?.id ? "border-color:var(--accent)" : ""}">
               <span class="ico">${isHtmlArtifact(a) ? I.globe : I.shapes}</span>
-              <div class="info"><b class="nowrap">${esc(a.name)}</b><p>${esc(a.language)} · v${a.version} · ${fmtTime(a.created)}</p></div>
-              <button class="btn tiny" data-open-artifact="${a.id}">open</button>
+              <div class="info"><b class="nowrap">${esc(a.name)}</b><p>${esc(a.language)} · v${esc(a.version)} · ${fmtTime(a.created)}</p></div>
+              <button class="btn tiny" data-open-artifact="${esc(a.id)}">open</button>
             </div>`).join("") || `<p class="subtle">Empty.</p>`}
           </div>
         </div>
@@ -15071,7 +15588,7 @@ function renderHistory() {
     ${insightHistory()}
     <div class="panel">
       <div class="panel-title"><div><h3>Ops lane runs</h3><p>${state.runs.length} recorded.</p></div></div>
-      ${state.runs.length ? `<div class="scroll" style="max-height:400px">${state.runs.slice(0, 50).map(r => `<div class="rowitem"><span class="ico">${OPS.find(o => o.key === r.laneKey)?.icon || I.layers}</span><div class="info"><b>${esc(r.title)}</b><p>${esc((r.input || "").slice(0, 90))} · ${fmtTime(r.created)}</p></div><span class="pill ${r.status === "complete" ? "ok" : r.status === "failed" ? "bad" : ""}">${esc(r.status)}</span><button class="btn tiny" data-open-run="${r.id}">open</button></div>`).join("")}</div>` : `<div class="empty">No lane runs yet.</div>`}
+      ${state.runs.length ? `<div class="scroll" style="max-height:400px">${state.runs.slice(0, 50).map(r => `<div class="rowitem"><span class="ico">${OPS.find(o => o.key === r.laneKey)?.icon || I.layers}</span><div class="info"><b>${esc(r.title)}</b><p>${esc((r.input || "").slice(0, 90))} · ${fmtTime(r.created)}</p></div><span class="pill ${r.status === "complete" ? "ok" : r.status === "failed" ? "bad" : ""}">${esc(r.status)}</span><button class="btn tiny" data-open-run="${esc(r.id)}">open</button></div>`).join("")}</div>` : `<div class="empty">No lane runs yet.</div>`}
       ${state.selectedRun ? (() => { const r = state.runs.find(x => x.id === state.selectedRun); return r ? `<hr class="hr"><div class="panel-title"><div><h3>${esc(r.title)}</h3><p>${esc(r.model)} · ${fmtTime(r.created)}</p></div><button class="btn small" data-action="close-run">Close</button></div>${md(r.output || "")}` : "" })() : ""}
     </div>
   </div>`;
@@ -15105,16 +15622,16 @@ function renderStudio() {
           <div><label>Density</label><select data-skin-set="density">${["compact", "comfortable", "spacious"].map(d => `<option ${k.density === d ? "selected" : ""}>${d}</option>`).join("")}</select></div>
           <div><label>Motion</label><select data-skin-set="motion">${["full", "reduced", "none"].map(d => `<option ${k.motion === d ? "selected" : ""}>${d}</option>`).join("")}</select></div>
           <div><label>Typeface</label><select data-skin-set="font">${Object.keys(FONT_STACKS).map(f => `<option ${k.font === f ? "selected" : ""}>${f}</option>`).join("")}</select></div>
-          <div><label>Max width · ${k.maxw}px</label><input type="range" min="1200" max="2600" step="20" value="${k.maxw}" data-skin-num="maxw"></div>
-          <div><label>Corner radius · ${k.radius}px</label><input type="range" min="0" max="34" value="${k.radius}" data-skin-num="radius"></div>
-          <div><label>Glass blur · ${k.blur}px</label><input type="range" min="0" max="34" value="${k.blur}" data-skin-num="blur"></div>
-          <div><label>Font scale · ${k.fontScale}%</label><input type="range" min="85" max="124" value="${k.fontScale}" data-skin-num="fontScale"></div>
-          <div><label>Border strength · ${k.lineStrength}%</label><input type="range" min="4" max="44" value="${k.lineStrength}" data-skin-num="lineStrength"></div>
+          <div><label>Max width · ${esc(k.maxw)}px</label><input type="range" min="1200" max="2600" step="20" value="${esc(k.maxw)}" data-skin-num="maxw"></div>
+          <div><label>Corner radius · ${esc(k.radius)}px</label><input type="range" min="0" max="34" value="${esc(k.radius)}" data-skin-num="radius"></div>
+          <div><label>Glass blur · ${esc(k.blur)}px</label><input type="range" min="0" max="34" value="${esc(k.blur)}" data-skin-num="blur"></div>
+          <div><label>Font scale · ${esc(k.fontScale)}%</label><input type="range" min="85" max="124" value="${esc(k.fontScale)}" data-skin-num="fontScale"></div>
+          <div><label>Border strength · ${esc(k.lineStrength)}%</label><input type="range" min="4" max="44" value="${esc(k.lineStrength)}" data-skin-num="lineStrength"></div>
           <div><label>Buttons</label><select data-skin-set="buttonStyle">${["glass", "solid", "outline", "neon", "minimal"].map(d => `<option ${k.buttonStyle === d ? "selected" : ""}>${d}</option>`).join("")}</select></div>
           <div><label>Button shape</label><select data-skin-set="buttonShape">${["soft", "pill", "sharp", "square"].map(d => `<option ${k.buttonShape === d ? "selected" : ""}>${d}</option>`).join("")}</select></div>
           <div><label>Wallpaper</label><select data-skin-set="wallpaper">${["none", "aurora", "radar", "paper", "terminal", "flat"].map(d => `<option ${k.wallpaper === d ? "selected" : ""}>${d}</option>`).join("")}</select></div>
           <div><label>Texture</label><select data-skin-set="texture">${["none", "grid", "dots", "scanlines"].map(d => `<option ${k.texture === d ? "selected" : ""}>${d}</option>`).join("")}</select></div>
-          <div><label>Texture strength · ${k.textureOpacity ?? 30}%</label><input type="range" min="0" max="80" value="${k.textureOpacity ?? 30}" data-skin-num="textureOpacity"></div>
+          <div><label>Texture strength · ${esc(k.textureOpacity ?? 30)}%</label><input type="range" min="0" max="80" value="${esc(k.textureOpacity ?? 30)}" data-skin-num="textureOpacity"></div>
           <div><label>Phone navigation bar</label><select data-skin-set="mobileNav">${["bar", "compact", "hidden"].map(d => `<option ${k.mobileNav === d ? "selected" : ""}>${d}</option>`).join("")}</select></div>
         </div>
         <label class="check" style="margin-top:14px"><input type="checkbox" data-skin-set="largeTaps" ${k.largeTaps !== false ? "checked" : ""}>Large tap targets on touch screens</label>
@@ -15160,8 +15677,14 @@ Object.assign(TASK_MODEL_PREF, {
 });
 
 /* ------------------------------------------------------------ persistence */
-async function saveSession(s) { s.updated = ts(); if (s.temporary) return; try { await DB.put("sessions", JSON.parse(JSON.stringify(s))) } catch {} }
-async function saveSettings() { await putKV("settings", state.settings) }
+async function saveSession(s) {
+  s.updated = ts(); if (s.temporary) return;
+  // Another tab saved this chat since we last saw it: take its new messages in first.
+  await DB.update("sessions", s.id, cur => { const b = TABS.base.get(s.id); if (cur && cur.updated !== b?.updated) mergeSession(s, cur, b); return JSON.parse(JSON.stringify(s)) }).catch(() => null);
+  // Ask the browser once not to clear our data when space runs low, when there is something worth keeping.
+  if (s.messages.some(m => m.role === "assistant" && m.content) && !LS.get("swarmos.persistAsked")) { LS.set("swarmos.persistAsked", "1"); try { await navigator.storage?.persist?.() } catch {} }
+}
+async function saveSettings() { await DB.update("kv", "settings", cur => { mergeSettings(cur?.value); return { id: "settings", value: JSON.parse(JSON.stringify(state.settings)), updated: ts() } }).catch(() => null) }
 async function saveSkin() { state.skin.autosave !== false && LS.set("swarmos.skin", JSON.stringify(state.skin)) }
 
 /* ------------------------------------------------------------ skin engine */
@@ -15548,7 +16071,7 @@ function bind() {
       state.draft = `Run the "${lane.title}" workflow as a swarm.\n\n${MODE_PROMPTS[lane.mode] || ""}\n\nSubject:\n${input || lane.placeholder}`;
       go("orchestrator"); toast("Loaded into the orchestrator — press Send."); return;
     }
-    if (d.pinFile) { const f = state.files.find(x => x.id === d.pinFile); if (f) { f.selected = !f.selected; await DB.put("files", f) } return render() }
+    if (d.pinFile) { const f = state.files.find(x => x.id === d.pinFile); if (f) { f.selected = !f.selected; await savePut("files", f) } return render() }
     if (d.viewFile) { state.viewFile = state.files.find(x => x.id === d.viewFile); return render() }
     if (d.delFile) { state.files = state.files.filter(x => x.id !== d.delFile); await DB.del("files", d.delFile); return render() }
     if (d.delMemory) { state.memories = state.memories.filter(x => x.id !== d.delMemory); await DB.del("memories", d.delMemory); return render() }
@@ -15566,7 +16089,14 @@ function bind() {
       const [id, v] = d.restoreVersion.split(":");
       const a = state.artifacts.find(x => x.id === id);
       const h = a?.history?.find(x => String(x.version) === v);
-      if (a && h) { a.content = h.content; await DB.put("artifacts", a); toast("Restored v" + v); render() }
+      if (a && h) {
+        // The version on screen goes to the history first, as with an edit by hand.
+        a.history = [...a.history, { version: a.version, content: a.content, at: a.created }].slice(-8);
+        a.version = (Number(a.version) || 1) + 1; a.content = h.content; a.created = ts();
+        if (isHtmlArtifact(a)) state.livePreview = a.content;
+        if (await savePut("artifacts", a)) toast("Restored v" + v + " as v" + a.version);
+        render();
+      }
       return;
     }
     if (d.sbxUse) { state.sbxId = d.sbxUse; return render() }
@@ -15576,7 +16106,7 @@ function bind() {
     if (d.toggleSkill) { t.closest(".agent-card")?.classList.toggle("open"); return }
     if (d.toggleSkillOn) {
       const sk = (state.skills || []).find(x => x.id === d.toggleSkillOn);
-      if (sk) { sk.enabled = !sk.enabled; await DB.put("skills", sk); render() }
+      if (sk) { sk.enabled = !sk.enabled; await savePut("skills", sk); render() }
       return;
     }
     if (d.delSkill) {
@@ -15634,7 +16164,7 @@ function bind() {
       state.settings.jevRules = rules; await saveSettings(); return render();
     }
     if (el.id === "hiddenSkills") { await importSkillFiles(el.files); el.value = ""; return }
-    if (d.skillScope) { const sk = (state.skills || []).find(x => x.id === d.skillScope); if (sk) { sk.scope = el.value; await DB.put("skills", sk); render() } return }
+    if (d.skillScope) { const sk = (state.skills || []).find(x => x.id === d.skillScope); if (sk) { sk.scope = el.value; await savePut("skills", sk); render() } return }
     if (d.skillSrc) {
       state.skillSources = state.skillSources || [];
       state.skillSources = el.checked ? [...state.skillSources, d.skillSrc] : state.skillSources.filter(x => x !== d.skillSrc);
@@ -15642,7 +16172,7 @@ function bind() {
     }
     if (el.id === "chatFiles") { await attachToChat(el.files); return }
     if (el.id === "hiddenFiles" || el.id === "hiddenFolder") { await importFiles(el.files); el.value = ""; return }
-    if (el.id === "hiddenBundle") { const f = el.files[0]; if (f) await importWorkspace(await f.text()); el.value = ""; return }
+    if (el.id === "hiddenBundle") { const f = el.files[0]; if (f) { const text = await f.text(); el.value = ""; await importWorkspace(text, f.name) } return }
     if (d.tierRef != null) { const i = Number(d.tierRef), t = (state.settings.jevTiers || DEFAULT_TIERS).map((x) => ({ ...x })); if (t[i]) t[i].ref = el.value; state.settings.jevTiers = t; await saveSettings(); return render() }
     if (d.skinSet) { applySkin(readSkinFromUI()); return render() }
     if (d.set) {
@@ -15759,7 +16289,16 @@ async function doAction(action, el) {
 
     case "import-files-click": return $("#hiddenFiles")?.click();
     case "import-folder-click": return $("#hiddenFolder")?.click();
-    case "import-workspace-click": return $("#hiddenBundle")?.click();
+    case "import-workspace-click": {
+      // Its own input: one inside the page is lost when the page is drawn again while the file dialog is open.
+      const pick = document.createElement("input"); pick.type = "file"; pick.accept = ".json,application/json";
+      pick.onchange = async () => { const f = pick.files?.[0]; if (f) await importWorkspace(await f.text(), f.name) };
+      return pick.click();
+    }
+    case "backup-now": { const b = await backupNow("Made by you"); toast(b.skipped ? "No copy was made: " + b.skipped : "Safety copy saved."); return render() }
+    case "backup-restore": return backupRestore(el.dataset.id);
+    case "backup-download": { const b = (await backupList()).find(x => x.id === el.dataset.id); return b ? download("swarm-os-backup-" + routeDay(b.created) + ".json", b.blob) : toast("That copy is gone.") }
+    case "backup-delete": { if (!confirm("Delete this safety copy?")) return; await DB.del("backups", el.dataset.id); state.backups = await backupList(); return render() }
     case "export-workspace": return download("swarm-os-workspace.json", exportWorkspace(false));
     case "clear-files": {
       if (!confirm("Remove every imported file from this browser?")) return;
@@ -15772,12 +16311,12 @@ async function doAction(action, el) {
       const r = await saveMemory(v, { kind: /(prefer|like|always|never)/i.test(v) ? "preference" : "fact", source: "user" });
       toast(r.op === "update" ? "Updated an existing memory." : r.op === "noop" ? "Already remembered." : "Remembered."); if ($("#memoryInput")) $("#memoryInput").value = ""; return render();
     }
-    case "mem-pin": { const m = state.memories.find(x => x.id === el?.dataset.id); if (m) { m.pinned = !m.pinned; await DB.put("memories", m) } return render() }
+    case "mem-pin": { const m = state.memories.find(x => x.id === el?.dataset.id); if (m) { m.pinned = !m.pinned; await savePut("memories", m) } return render() }
     case "mem-kind": { state.memKind = el?.dataset.kind || ""; return render() }
     case "mem-export": { download("swarm-os-memory.json", JSON.stringify({ exported: ts(), core: coreMemory(), memories: state.memories }, null, 2)); return }
     case "dream-now": { const r = await dreamOnce("manual"); toast(r.ok ? `${r.count} idea(s) from ${r.via === "local" ? "the offline heuristic" : refLabel(r.via)}.` : r.error); return render() }
     case "dream-chat": { const m = state.memories.find(x => x.id === el?.dataset.id); if (m) { state.draft = m.text; go("orchestrator"); $("#chatInput")?.focus() } return }
-    case "dream-keep": { const m = state.memories.find(x => x.id === el?.dataset.id); if (m) { m.kind = "fact"; m.source = "dream (kept)"; m.updated = ts(); await DB.put("memories", m) } return render() }
+    case "dream-keep": { const m = state.memories.find(x => x.id === el?.dataset.id); if (m) { m.kind = "fact"; m.source = "dream (kept)"; m.updated = ts(); await savePut("memories", m) } return render() }
     case "dream-clear": { for (const m of state.memories.filter(x => x.kind === "dream")) await DB.del("memories", m.id); state.memories = state.memories.filter(x => x.kind !== "dream"); return render() }
     case "clear-memories": { if (!confirm("Forget every stored memory?")) return; state.memories = []; await DB.clear("memories"); return render() }
 
@@ -15795,9 +16334,10 @@ async function doAction(action, el) {
       const a = selArtifact(), ed = $("#artifactEditor"); if (!a || !ed) return;
       a.history = [...(a.history || []), { version: a.version, content: a.content, at: a.created }].slice(-8);
       a.version++; a.content = ed.value; a.created = ts();
-      await DB.put("artifacts", a);
+      const ok = await savePut("artifacts", a);
       if (isHtmlArtifact(a)) state.livePreview = a.content;
-      toast("Saved as v" + a.version); return render();
+      if (ok) toast("Saved as v" + a.version);
+      return render();
     }
 
     case "export-events": return download("swarm-os-events.json", JSON.stringify(state.events, null, 2));
@@ -16165,7 +16705,7 @@ async function doAction(action, el) {
     case "export-skin": { const j = JSON.stringify(state.skin, null, 2); if ($("#skinBox")) $("#skinBox").value = j; download("swarm-os-theme.json", j); return }
     case "copy-skin-css": { const css = skinCss(); if ($("#skinBox")) $("#skinBox").value = css; return copyText(css) }
     case "import-skin": {
-      try { applySkin({ ...defaultSkin(), ...JSON.parse($("#skinBox").value) }); toast("Theme imported."); render() }
+      try { applySkin(cleanSkin(JSON.parse($("#skinBox").value))); toast("Theme imported."); render() }
       catch (e) { toast("That is not a valid theme JSON.") }
       return;
     }
@@ -16263,10 +16803,10 @@ async function doAction(action, el) {
     case "insight-filter-use": { const x = (state.settings.insightFilters || [])[+el.dataset.i]; if (x) state.auditFilter = { q: x.q, kind: x.kind, level: x.level }; return render() }
     case "insight-filter-del": { state.settings.insightFilters = (state.settings.insightFilters || []).filter((x, i) => i !== +el.dataset.i); await saveSettings(); return render() }
     case "insight-mem-edit": { insightUi().edit = el.dataset.id || ""; render(); $("#insightMemText")?.focus(); return }
-    case "insight-mem-save": { const m = state.memories.find(x => x.id === el.dataset.id), text = ($("#insightMemText")?.value || "").trim(); if (text.length < 6) return toast("A memory needs at least 6 characters."); if (m && text !== m.text) { m.revisions = [...(m.revisions || []), { text: m.text, at: ts() }].slice(-5); m.text = text; m.updated = ts(); await DB.put("memories", m) } insightUi().edit = ""; return render() }
+    case "insight-mem-save": { const m = state.memories.find(x => x.id === el.dataset.id), text = ($("#insightMemText")?.value || "").trim(); if (text.length < 6) return toast("A memory needs at least 6 characters."); if (m && text !== m.text) { m.revisions = [...(m.revisions || []), { text: m.text, at: ts() }].slice(-5); m.text = text; m.updated = ts(); await savePut("memories", m) } insightUi().edit = ""; return render() }
     case "insight-mem-dupes": { const u = insightUi(); u.dupes = u.dupes ? null : {}; return render() }
     case "insight-mem-skip": { (insightUi().dupes ||= {})[el.dataset.id] = 1; return render() }
-    case "insight-mem-merge": { const k = state.memories.find(x => x.id === el.dataset.id), d = state.memories.find(x => x.id === el.dataset.drop); if (k && d) { insightMerge(k, d); await DB.put("memories", k); await DB.del("memories", d.id); toast("Merged. The other wording is kept in this memory's history.") } return render() }
+    case "insight-mem-merge": { const k = state.memories.find(x => x.id === el.dataset.id), d = state.memories.find(x => x.id === el.dataset.drop); if (k && d) { insightMerge(k, d); await savePut("memories", k); await DB.del("memories", d.id); toast("Merged. The other wording is kept in this memory's history.") } return render() }
 
     default: console.warn("Unhandled action:", action);
   }
@@ -17019,20 +17559,8 @@ function selfTest() {
   return { pass, fail, results };
 }
 
-/* -------------------------------------------------------------------- boot */
-async function boot() {
-  await DB.open();
-
-  const savedSkin = LS.get("swarmos.skin", "");
-  if (savedSkin) { try { state.skin = { ...defaultSkin(), ...JSON.parse(savedSkin) } } catch {} }
-  applySkin(state.skin, false);
-
-  const savedSettings = await getKV("settings");
-  if (savedSettings) state.settings = { ...DEFAULT_SETTINGS, ...savedSettings };
-  LS.remove("swarmos.key");                 // retired by the per-provider key store
-  state.keys = (await getKV("keys")) || {};
-  state.searchKeys = (await getKV("searchKeys")) || {};
-
+/* Everything in the record stores into memory: at boot, and when another tab replaced it all. */
+async function loadStores() {
   const [sessions, swarms, runs, files, artifacts, events, memories, skills] = await Promise.all([
     DB.all("sessions"), DB.all("swarms"), DB.all("runs"),
     DB.all("files"), DB.all("artifacts"), DB.all("events"), DB.all("memories"), DB.all("skills")
@@ -17042,16 +17570,50 @@ async function boot() {
   state.pipelines = (await DB.all("pipelines")).sort((a, b) => new Date(b.created || 0) - new Date(a.created || 0)).slice(0, 60);
   state.pipelines.forEach(p => { if (p.status === "running" || p.status === "waiting") { p.status = "interrupted"; p.stages.forEach(x => { if (x.status === "running" || x.status === "waiting") x.status = "failed" }) } });
   state.evalRuns = (await DB.all("evals")).sort((a, b) => new Date(b.created || 0) - new Date(a.created || 0)).slice(0, 40);
-  state.layout = state.settings.layout || "simple";
   const byDate = (a, b) => new Date(b.created || b.updated || 0) - new Date(a.created || a.updated || 0);
+  sessions.forEach(x => TABS.base.set(x.id, sessionBase(x)));
   state.sessions = sessions.sort((a, b) => new Date(b.updated || 0) - new Date(a.updated || 0));
   state.swarms = swarms.sort(byDate);
-  markInterrupted();
   state.runs = runs.sort(byDate);
   state.files = files.sort(byDate);
   state.artifacts = artifacts.sort(byDate);
-  state.events = events.sort(byDate).slice(0, 400);
+  events.sort(byDate);
+  await usageLoad(events);
+  state.events = events.slice(0, AUDIT_CAP);
+  if (events.length > AUDIT_CAP && !DB.fallback) await DB._tx("events", os => events.slice(AUDIT_CAP).forEach(e => os("events").delete(e.id))).catch(() => { });
   state.memories = memories.sort(byDate);
+}
+function usageFrom(events) {
+  const days = {};
+  for (const e of events) if (e.type === "model" && e.provider && e.model && Date.parse(e.created)) usageInto(days, routeDay(e.created), e.provider + ":" + e.model, e.ok === false ? { failed: 1 } : { calls: 1, cost: e.cost, tokens: e.tokens });
+  return days;
+}
+/* The first run with daily totals builds them from the log, before the log is trimmed. */
+async function usageLoad(events) {
+  const had = await getKV("usageDaily"); if (had) { USAGE.days = had; return }
+  const days = usageFrom(events);
+  USAGE.days = (await DB.update("kv", "usageDaily", cur => cur || { id: "usageDaily", value: days, updated: ts() }).catch(() => null))?.value || days;
+}
+
+/* -------------------------------------------------------------------- boot */
+async function boot() {
+  await DB.open();
+
+  const savedSkin = LS.get("swarmos.skin", "");
+  if (savedSkin) { try { state.skin = { ...defaultSkin(), ...JSON.parse(savedSkin) } } catch {} }
+  applySkin(state.skin, false);
+
+  tabsOpen();
+  const savedSettings = await getKV("settings");
+  settingsBase(savedSettings);
+  if (savedSettings) state.settings = { ...DEFAULT_SETTINGS, ...savedSettings };
+  LS.remove("swarmos.key");                 // retired by the per-provider key store
+  state.keys = (await getKV("keys")) || {};
+  state.searchKeys = (await getKV("searchKeys")) || {};
+
+  await loadStores();
+  state.layout = state.settings.layout || "simple";
+  markInterrupted();
   if (state.sessions.length) state.currentSessionId = state.sessions[0].id;
 
   const cached = await getKV("modelsCache");
@@ -17130,6 +17692,7 @@ async function boot() {
   }, 20000);
 
   startDreamLoop();
+  backupLoop();
   startAutomations();
   if (state.settings.mpRoom) mpJoin(state.settings.mpRoom);
   chromeAiProbe().then((st) => { if (st === "available") scheduleRender(0) });
@@ -18247,7 +18810,7 @@ function autoHistory(au, run) {
   return `<h3 style="margin:0 0 8px">${I.history} Run history</h3>
     <div class="auto-runs">${au.runs.map((r) => `<button class="auto-run-row ${r.id === run.id ? "sel" : ""}" data-action="auto-run-pick" data-id="${esc(r.id)}" aria-pressed="${r.id === run.id}"><span class="pill ${tone(r.status)}">${esc(r.status)}</span><span>${fmtTime(r.at)}</span><span class="subtle nowrap">${esc(r.why)}</span><span class="mono">${r.ms != null ? fmtMs(r.ms) : ""}</span></button>`).join("")}</div>
     ${run.error ? `<div class="banner bad"><span>${I.circleX}</span><div>${esc(run.error)}</div></div>` : ""}
-    ${(run.steps || []).map((st, i) => `<details class="wf-stage" style="margin-bottom:6px" ${st.status === "failed" ? "open" : ""}><summary>${AUTO_NODE_TYPES[st.type]?.icon || ""} <b>${esc(st.node)}</b> <span class="pill ${tone(st.status)}">${esc(st.status)}</span>${st.index !== undefined ? ` <span class="pill">item ${st.index + 1}</span>` : ""}${st.branch ? ` <span class="pill">${esc(st.branch)}</span>` : ""}${st.tries > 1 ? ` <span class="pill">${st.tries} tries</span>` : ""} <span class="subtle mono">${st.ms != null ? fmtMs(st.ms) : ""}</span>${st.artifact ? ` <a class="xref" data-goto="artifact:${st.artifact}">Open artifact</a>` : ""}</summary>
+    ${(run.steps || []).map((st, i) => `<details class="wf-stage" style="margin-bottom:6px" ${st.status === "failed" ? "open" : ""}><summary>${AUTO_NODE_TYPES[st.type]?.icon || ""} <b>${esc(st.node)}</b> <span class="pill ${tone(st.status)}">${esc(st.status)}</span>${st.index !== undefined ? ` <span class="pill">item ${st.index + 1}</span>` : ""}${st.branch ? ` <span class="pill">${esc(st.branch)}</span>` : ""}${st.tries > 1 ? ` <span class="pill">${esc(st.tries)} tries</span>` : ""} <span class="subtle mono">${st.ms != null ? fmtMs(st.ms) : ""}</span>${st.artifact ? ` <a class="xref" data-goto="artifact:${esc(st.artifact)}">Open artifact</a>` : ""}</summary>
       ${st.note ? `<p class="subtle">${esc(st.note)}</p>` : ""}${st.error ? `<p class="auto-err">${esc(st.error)}</p>` : ""}${st.type === "trigger" ? "" : `<b class="subtle">Input${st.inCut ? " (shortened)" : ""}</b><pre class="nb-out">${esc(st.input || "(empty)")}</pre>`}<b class="subtle">Output</b><pre class="nb-out">${esc(st.output || "(empty)")}</pre>
       ${st.type !== "trigger" && au.nodes.some((x) => x.id === st.node) && !busy ? `<button class="btn tiny" data-action="auto-rerun" data-run="${esc(run.id)}" data-i="${i}">${I.rotateCw} Run again from this node</button>${st.inCut ? ` <span class="subtle">Uses the shortened input.</span>` : ""}` : ""}</details>`).join("")}`;
 }
@@ -18974,7 +19537,7 @@ function shellToast(msg, opts) {
   if (kind === "error") el.setAttribute("role", "alert");
   el.innerHTML = `<span class="shell-toast-ico">${{ success: I.circleCheck, warn: I.triangleAlert, error: I.circleX, info: I.info }[kind]}</span><span class="shell-toast-text"></span>`;
   el.querySelector(".shell-toast-text").textContent = text;
-  const t = { el, text, kind, ms, timer: 0 };
+  const t = { el, text, kind, ms, timer: 0, sticky: !!o.sticky };
   if (o.action && o.action.label && typeof o.action.run === "function") {
     const b = document.createElement("button");
     b.className = "btn tiny"; b.type = "button"; b.textContent = o.action.label;
@@ -18986,11 +19549,11 @@ function shellToast(msg, opts) {
   x.addEventListener("click", (e) => { e.stopPropagation(); shellToastDrop(t) });
   el.append(x);
   ui.toasts.push(t); host.append(el); host.classList.add("show");
-  while (ui.toasts.length > 4) shellToastDrop(ui.toasts[0]);
+  while (ui.toasts.length > 4) shellToastDrop(ui.toasts.find((x) => !x.sticky) || ui.toasts[0]);
   shellToastArm(t, ms);
   return t;
 }
-function shellToastArm(t, ms) { clearTimeout(t.timer); t.timer = setTimeout(() => shellToastDrop(t), ms) }
+function shellToastArm(t, ms) { clearTimeout(t.timer); if (t.sticky) return; t.timer = setTimeout(() => shellToastDrop(t), ms) }
 function shellToastDrop(t) {
   const ui = shellUi(), i = ui.toasts.indexOf(t); if (i < 0) return;
   clearTimeout(t.timer); ui.toasts.splice(i, 1); t.el.remove();
@@ -19235,7 +19798,7 @@ function chatHook() { if (!CHATX.hook) { CHATX.hook = 1; queueMicrotask(() => { 
 function chatSaveDraft(sid, v) {
   if (v) CHATX.drafts[sid] = v; else delete CHATX.drafts[sid];
   const tmp = new Set(state.sessions.filter(x => x.temporary).map(x => x.id));
-  try { localStorage.setItem("swarm_chat_drafts", JSON.stringify(Object.fromEntries(Object.entries(CHATX.drafts).filter(([k]) => !tmp.has(k)).slice(-40)))) } catch {}
+  LS.set("swarm_chat_drafts", JSON.stringify(Object.fromEntries(Object.entries(CHATX.drafts).filter(([k]) => !tmp.has(k)).slice(-40))));
 }
 function chatAfter() {
   const sid = state.currentSessionId, ta = $("#chatInput"); if (!ta) return;
@@ -19360,15 +19923,22 @@ function insightUi() { return state.insight || (state.insight = { range: "7d", s
 const INSIGHT_RANGES = { "1h": ["Last hour", 36e5], "24h": ["Last 24 hours", 864e5], "7d": ["Last 7 days", 6048e5], "30d": ["Last 30 days", 2592e6], all: ["All time", 0] };
 function insightPct(sorted, p) { return sorted.length ? sorted[Math.min(sorted.length - 1, Math.max(0, Math.ceil(p * sorted.length) - 1))] : null }
 /* Everything the dashboard shows, computed only from logged events and saved runs. */
-function insightStats(range, now = Date.now()) {
+function insightStats(range, now = Date.now(), daily = []) {
   const span = INSIGHT_RANGES[range]?.[1], at = e => Date.parse(e.created) || 0;
   const all = state.events.map(at).filter(Boolean);
+  // "All time" adds up the daily totals: the log itself only keeps the latest events.
+  if (daily.length) all.push(Date.parse(daily[0].day + "T00:00:00"));
   const from = span ? now - span : (all.length ? Math.min(...all) : now - 864e5), width = Math.max(1, now - from);
   const inR = e => { const t = at(e); return t >= from && t <= now };
   const ev = state.events.filter(inR), calls = ev.filter(e => e.type === "model"), N = range === "1h" ? 12 : range === "24h" ? 24 : range === "7d" ? 28 : 30;
   const buckets = Array.from({ length: N }, (_, i) => ({ from: from + width * i / N, to: from + width * (i + 1) / N, cost: 0, tokens: 0, calls: 0 }));
   const prov = {}, tools = {};
-  for (const e of calls) {
+  const day = r => clamp(Date.parse(r.day + "T12:00:00"), from, now), sum = f => daily.reduce((n, r) => n + (Number(r[f]) || 0), 0);
+  for (const r of daily) {
+    const b = buckets[Math.min(N - 1, Math.floor((day(r) - from) / width * N))], p = prov[r.provider] ||= { calls: 0, failed: 0, tokens: 0, cost: 0 };
+    for (const o of [b, p]) { o.cost += r.cost; o.tokens += r.tokens; o.calls += r.calls + r.failed } p.failed += r.failed;
+  }
+  if (!daily.length) for (const e of calls) {
     const b = buckets[Math.min(N - 1, Math.floor((at(e) - from) / width * N))];
     b.cost += Number(e.cost) || 0; b.tokens += Number(e.tokens) || 0; b.calls++;
     const p = prov[e.provider || "unknown"] ||= { calls: 0, failed: 0, tokens: 0, cost: 0 };
@@ -19376,6 +19946,7 @@ function insightStats(range, now = Date.now()) {
   }
   for (const e of ev) if (e.type === "tool" || e.type === "mcp") { const k = e.tool || e.label.split(" → ").pop().split(" — ")[0]; const t = tools[k] ||= { calls: 0, failed: 0 }; t.calls++; if (e.ok === false) t.failed++ }
   const ms = calls.filter(e => e.ok !== false && e.ms != null).map(e => Number(e.ms)).sort((a, b) => a - b), failed = calls.filter(e => e.ok === false).length;
+  if (daily.length) return { from, now, ev, buckets, prov, tools, ms, calls: sum("calls") + sum("failed"), failed: sum("failed"), ok: sum("calls"), cost: sum("cost"), tokens: sum("tokens"), unknown: sum("unknown"), p50: insightPct(ms, .5), p95: insightPct(ms, .95), swarms: state.swarms.filter(inR), runs: state.runs.filter(inR) };
   return { from, now, ev, buckets, prov, tools, ms, calls: calls.length, failed, ok: calls.length - failed, cost: calls.reduce((n, e) => n + (Number(e.cost) || 0), 0), tokens: calls.reduce((n, e) => n + (Number(e.tokens) || 0), 0), p50: insightPct(ms, .5), p95: insightPct(ms, .95), swarms: state.swarms.filter(inR), runs: state.runs.filter(inR) };
 }
 function insightCols(rows, val, tip, label) {
@@ -19387,7 +19958,7 @@ function insightBars(rows, empty) {
   return rows.length ? `<div class="insight-bars">${rows.map(r => `<div class="insight-bar" data-insight-tip="${esc(r.tip)}"><span>${esc(r.name)}</span><svg viewBox="0 0 100 9" preserveAspectRatio="none" aria-hidden="true"><rect width="100" height="9" fill="var(--panel3)"/><rect width="${(r.n / max * 100).toFixed(2)}" height="9" fill="var(--accent)"/></svg><span class="n">${fmtNum(r.n)}${r.failed ? ` <span style="color:var(--red)">${r.failed} failed</span>` : ""}</span></div>`).join("")}</div>` : `<div class="empty">${esc(empty)}</div>`;
 }
 function insightDash() {
-  const ui = insightUi(), d = insightStats(ui.range), when = b => fmtTime(b.from) + " to " + fmtTime(b.to);
+  const ui = insightUi(), d = insightStats(ui.range, Date.now(), ui.range === "all" ? usageDaily() : []), when = b => fmtTime(b.from) + " to " + fmtTime(b.to);
   const axis = `<div class="insight-axis"><span>${esc(fmtTime(d.from))}</span><span>now</span></div>`;
   const card = (title, big, sub, body) => `<section class="panel insight-card"><h3>${title}</h3>${big ? `<div class="insight-big">${big}</div>` : ""}<p class="insight-sub">${sub}</p>${body}</section>`;
   const picker = `<div class="insight-tools"><div class="chips" role="group" aria-label="Time range">${Object.entries(INSIGHT_RANGES).map(([k, v]) => `<button class="chip ${ui.range === k ? "active" : ""}" aria-pressed="${ui.range === k}" data-action="insight-range" data-range="${k}">${v[0]}</button>`).join("")}</div><span class="subtle">${[[d.ev.length, "event"], [d.swarms.length, "swarm"], [d.runs.length, "lane run"]].map(([n, w]) => `${fmtNum(n)} ${w}${n === 1 ? "" : "s"}`).join(", ")}</span></div>`;
@@ -19397,7 +19968,7 @@ function insightDash() {
   const provs = Object.entries(d.prov).sort((a, b) => b[1].calls - a[1].calls), tools = Object.entries(d.tools).sort((a, b) => b[1].calls - a[1].calls), okPct = d.calls ? d.ok / d.calls * 100 : 0;
   const pn = id => id === "unknown" ? "Unknown" : (providerCfg(id)?.label || id);
   return picker + `<div class="insight-cards">
-    ${card("Cost", fmtMoney(d.cost), "Metered cost. Calls on a subscription plan count as $0.", insightCols(d.buckets, b => b.cost, b => `${when(b)}\n${fmtMoney(b.cost)}, ${b.calls} calls`, "Cost over time") + axis)}
+    ${card("Cost", fmtMoney(d.cost), "Metered cost. Calls on a subscription plan count as $0." + (d.unknown ? ` ${fmtNum(d.unknown)} paid ${d.unknown === 1 ? "call" : "calls"} had no known price, so the real sum is higher.` : ""), insightCols(d.buckets, b => b.cost, b => `${when(b)}\n${fmtMoney(b.cost)}, ${b.calls} calls`, "Cost over time") + axis)}
     ${card("Tokens", fmtNum(d.tokens), "Prompt and reply tokens, as reported by each provider.", insightCols(d.buckets, b => b.tokens, b => `${when(b)}\n${fmtNum(b.tokens)} tokens, ${b.calls} calls`, "Tokens over time") + axis)}
     ${card("Success and failure", d.calls ? okPct.toFixed(okPct === 100 ? 0 : 1) + "% succeeded" : "No model calls", `${fmtNum(d.calls)} model calls`, d.calls ? `<svg viewBox="0 0 100 12" preserveAspectRatio="none" style="display:block;width:100%;height:14px" role="img" aria-label="${d.ok} succeeded, ${d.failed} failed"><rect width="${okPct}" height="12" fill="var(--green)"/><rect x="${okPct}" width="${100 - okPct}" height="12" fill="var(--red)"/></svg><div class="insight-key"><span><i style="background:var(--green)"></i>${fmtNum(d.ok)} succeeded</span><span><i style="background:var(--red)"></i>${fmtNum(d.failed)} failed</span></div>` : "")}
     ${card("Response time", d.ms.length ? fmtMs(d.p50) + " typical" : "No timings", d.ms.length ? `Half finish within ${fmtMs(d.p50)}, 95% within ${fmtMs(d.p95)}. Successful calls only.` : "No successful call has a recorded duration.", d.ms.length ? insightCols(lat, b => b.n, b => `${ln(b)}\n${b.n} calls`, "Calls by response time") + `<div class="insight-axis"><span>under 1s</span><span>4 to 8s</span><span>over 32s</span></div>` : "")}
@@ -19466,15 +20037,15 @@ function insightHistory() {
   const line = (label, f, v, low) => { const x = v?.(a), y = v?.(b), w = x == null || y == null || x === y || a.status === "running" || b.status === "running" ? "" : (x < y) === low ? "a" : "b"; return `<tr><th scope="row">${label}</th>${[[a, "a"], [b, "b"]].map(([r, k]) => `<td class="${w === k ? "insight-best" : ""}">${f(r)}${w === k ? " (better)" : ""}</td>`).join("")}</tr>` };
   return `${a && b ? `<section class="panel"><div class="panel-title"><div><h3>Side by side</h3><p>Better values are marked where one run clearly wins.</p></div><button class="btn small" data-action="insight-cmp-clear">${I.x} Close comparison</button></div><table class="data insight-cmp"><thead><tr><th></th><th>Run A</th><th>Run B</th></tr></thead><tbody>
     ${line("Objective", r => esc(r.objective))}${line("Started", r => esc(fmtTime(r.created)))}${line("Outcome", pill)}${line("Criteria", sc, r => r.score, false)}${line("Time", r => r.ms == null ? "Not recorded" : insightDur(r.ms), r => r.ms, true)}${line("Cost", r => fmtMoney(r.cost), r => r.cost, true)}${line("Tokens", r => fmtNum(r.tokens), r => r.tokens, true)}${line("Agents", r => `${r.agents}${r.failed ? `, ${r.failed} failed` : ""}`)}${line("Models", r => esc(r.models.join(", ") || "Not recorded"))}
-    <tr><th scope="row"></th>${[a, b].map(r => `<td><button class="btn tiny" data-open-swarm="${r.id}">Open</button> <button class="btn tiny" data-replay-swarm="${r.id}">Run again</button></td>`).join("")}</tr></tbody></table></section>` : ""}
+    <tr><th scope="row"></th>${[a, b].map(r => `<td><button class="btn tiny" data-open-swarm="${esc(r.id)}">Open</button> <button class="btn tiny" data-replay-swarm="${esc(r.id)}">Run again</button></td>`).join("")}</tr></tbody></table></section>` : ""}
   <div class="panel"><div class="panel-title"><div><h3>Swarm runs</h3><p>${state.swarms.length} recorded. ${ui.cmp.length === 1 ? "Pick one more run to compare." : "Tick two runs to compare them."}</p></div></div>
     <div class="insight-tools"><input id="insightHq" data-insight-in="hq" placeholder="Search objective, model or status" aria-label="Search runs" value="${esc(ui.hq)}"><select id="insightHsort" data-insight-sel="hsort" aria-label="Sort runs">${[["new", "Newest first"], ["old", "Oldest first"], ["cost", "Highest cost"], ["tokens", "Most tokens"], ["time", "Longest"], ["score", "Best score"]].map(([k, l]) => `<option value="${k}" ${ui.hsort === k ? "selected" : ""}>${l}</option>`).join("")}</select></div>
-    ${rows.length ? `<table class="data"><thead><tr><th>Compare</th><th>When</th><th>Objective</th><th>Agents</th><th>Time</th><th>Tokens</th><th>Cost</th><th>Criteria</th><th>Status</th><th></th></tr></thead><tbody>${rows.slice(0, 100).map(r => `<tr><td><input type="checkbox" data-insight-cmp="${r.id}" aria-label="Compare ${esc(r.objective.slice(0, 60))}" ${ui.cmp.includes(r.id) ? "checked" : ""}></td><td>${esc(fmtTime(r.created))}</td><td style="max-width:340px">${esc(r.objective.slice(0, 130))}</td><td>${r.agents}</td><td>${r.ms == null ? "" : insightDur(r.ms)}</td><td>${fmtNum(r.tokens)}</td><td>${fmtMoney(r.cost)}</td><td>${sc(r)}</td><td>${pill(r)}</td><td class="row"><button class="btn tiny" data-open-swarm="${r.id}">Open</button><button class="btn tiny" data-replay-swarm="${r.id}">Run again</button></td></tr>`).join("")}</tbody></table>${rows.length > 100 ? `<p class="subtle">Showing 100 of ${rows.length}. Search to narrow the list.</p>` : ""}` : `<div class="empty">${state.swarms.length ? "No run matches this search." : "No runs yet."}</div>`}</div>`;
+    ${rows.length ? `<table class="data"><thead><tr><th>Compare</th><th>When</th><th>Objective</th><th>Agents</th><th>Time</th><th>Tokens</th><th>Cost</th><th>Criteria</th><th>Status</th><th></th></tr></thead><tbody>${rows.slice(0, 100).map(r => `<tr><td><input type="checkbox" data-insight-cmp="${esc(r.id)}" aria-label="Compare ${esc(r.objective.slice(0, 60))}" ${ui.cmp.includes(r.id) ? "checked" : ""}></td><td>${esc(fmtTime(r.created))}</td><td style="max-width:340px">${esc(r.objective.slice(0, 130))}</td><td>${esc(r.agents)}</td><td>${r.ms == null ? "" : insightDur(r.ms)}</td><td>${fmtNum(r.tokens)}</td><td>${fmtMoney(r.cost)}</td><td>${sc(r)}</td><td>${pill(r)}</td><td class="row"><button class="btn tiny" data-open-swarm="${esc(r.id)}">Open</button><button class="btn tiny" data-replay-swarm="${esc(r.id)}">Run again</button></td></tr>`).join("")}</tbody></table>${rows.length > 100 ? `<p class="subtle">Showing 100 of ${rows.length}. Search to narrow the list.</p>` : ""}` : `<div class="empty">${state.swarms.length ? "No run matches this search." : "No runs yet."}</div>`}</div>`;
 }
 /* Memory: edit in place, confirmed merges, import. */
 function insightMemRow(m) {
-  if (insightUi().edit !== m.id) return memoryRow(m).replace(/(<span class="ico"[^>]*>)(?:<svg.*?<\/svg>|[^<]*)/s, (x, tag) => tag + (I[{ preference: "heart", lesson: "graduationCap", dream: "moon" }[m.kind]] || I.brain)).replace(I.x + "</button>", I.trash2 + " Forget</button>").replace('<div class="row" style="gap:4px;flex:none">', `<div class="row" style="gap:4px;flex:none"><button class="btn tiny" data-action="insight-mem-edit" data-id="${m.id}">${I.pencil} Edit</button>`);
-  return `<div class="rowitem" data-mem="${m.id}" style="display:block"><textarea id="insightMemText" rows="3" maxlength="600" aria-label="Memory text">${esc(m.text)}</textarea><div class="row" style="margin-top:7px"><button class="btn tiny primary" data-action="insight-mem-save" data-id="${m.id}">Save</button><button class="btn tiny" data-action="insight-mem-edit" data-id="">Cancel</button></div></div>`;
+  if (insightUi().edit !== m.id) return memoryRow(m).replace(/(<span class="ico"[^>]*>)(?:<svg.*?<\/svg>|[^<]*)/s, (x, tag) => tag + (I[{ preference: "heart", lesson: "graduationCap", dream: "moon" }[m.kind]] || I.brain)).replace(I.x + "</button>", I.trash2 + " Forget</button>").replace('<div class="row" style="gap:4px;flex:none">', `<div class="row" style="gap:4px;flex:none"><button class="btn tiny" data-action="insight-mem-edit" data-id="${esc(m.id)}">${I.pencil} Edit</button>`);
+  return `<div class="rowitem" data-mem="${esc(m.id)}" style="display:block"><textarea id="insightMemText" rows="3" maxlength="600" aria-label="Memory text">${esc(m.text)}</textarea><div class="row" style="margin-top:7px"><button class="btn tiny primary" data-action="insight-mem-save" data-id="${esc(m.id)}">Save</button><button class="btn tiny" data-action="insight-mem-edit" data-id="">Cancel</button></div></div>`;
 }
 function insightDupePairs(list, min = .5) {
   const out = []; for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++) { const score = similarity(list[i].text, list[j].text); if (score >= min) out.push({ a: list[i], b: list[j], score }) }
@@ -19483,7 +20054,7 @@ function insightDupePairs(list, min = .5) {
 function insightDupes() {
   const ui = insightUi(); if (!ui.dupes) return "";
   const pairs = insightDupePairs(state.memories.filter(m => m.kind !== "dream").slice(0, 400)).filter(p => !ui.dupes[p.a.id + p.b.id]).slice(0, 12);
-  return `<div class="insight-dupe"><div class="row" style="justify-content:space-between"><b>${pairs.length ? "Possible duplicates" : "No duplicates found"}</b><button class="btn tiny" data-action="insight-mem-dupes">Close</button></div></div>${pairs.map(p => `<div class="insight-dupe"><p class="subtle">${Math.round(p.score * 100)}% alike</p><p>${esc(p.a.text)}</p><p>${esc(p.b.text)}</p><div class="row"><button class="btn tiny" data-action="insight-mem-merge" data-id="${p.a.id}" data-drop="${p.b.id}">Keep the first</button><button class="btn tiny" data-action="insight-mem-merge" data-id="${p.b.id}" data-drop="${p.a.id}">Keep the second</button><button class="btn tiny ghost" data-action="insight-mem-skip" data-id="${p.a.id + p.b.id}">Keep both</button></div></div>`).join("")}`;
+  return `<div class="insight-dupe"><div class="row" style="justify-content:space-between"><b>${pairs.length ? "Possible duplicates" : "No duplicates found"}</b><button class="btn tiny" data-action="insight-mem-dupes">Close</button></div></div>${pairs.map(p => `<div class="insight-dupe"><p class="subtle">${Math.round(p.score * 100)}% alike</p><p>${esc(p.a.text)}</p><p>${esc(p.b.text)}</p><div class="row"><button class="btn tiny" data-action="insight-mem-merge" data-id="${esc(p.a.id)}" data-drop="${esc(p.b.id)}">Keep the first</button><button class="btn tiny" data-action="insight-mem-merge" data-id="${esc(p.b.id)}" data-drop="${esc(p.a.id)}">Keep the second</button><button class="btn tiny ghost" data-action="insight-mem-skip" data-id="${esc(p.a.id + p.b.id)}">Keep both</button></div></div>`).join("")}`;
 }
 function insightMerge(keep, drop) {
   keep.revisions = [...(keep.revisions || []), { text: drop.text, at: ts() }].slice(-5); keep.uses = (keep.uses || 0) + (drop.uses || 0); keep.pinned = !!(keep.pinned || drop.pinned); keep.updated = ts();
@@ -19524,7 +20095,7 @@ window.SWARM = {
   ROUTE_STRATEGIES, routeStrategy, routeTask, routeTiers, freeLadder, modelStrength, needsEscalation, cascadeUp, orchModelFor, routeCounts, s1Endpoint,
   CHROMEAI, chromeAiProbe, WEBLLM, callWebLLM, HORDE, callHorde, hordePrompt, plainMessages,
   MP, mpJoin, mpLeave, mpSay, mpHeartbeat, mpBoardSnapshot, mpBroadcast, callPeer, mpCreateInvite, mpAnswerInvite, mpFinishInvite, mpSharedModels, mpPeerModels, mpEncode, mpDecode,
-  state, RUN, render, DB, selfTest, THEME_PALETTES, themeSkin, OSUI, osOpen, createTermSession, kanbanDrop, boardScene, pipelineScene, runAutomation, automations, autoTemplate, vaultResolve, fillTemplate, COMPUTE, TERMUI, DESKTOP, VNCV, desktopCmd, liveConnect, liveDisconnect, liveSetControl, ABROWSER, computeConnect, computeDisconnect, computeExec, computeWriteFiles, computeReadFiles, computeListFiles, computeTool, desktopSetup, desktopShot, desktopAct, abStart, abAct, abStop, handOff, saveProgress, markInterrupted, splitToolImage, imageMessage, isFreeRef, freeCandidates, VIEWS, GROUPS, pulse, auditRows, auditCsv, logEvent, saveMemory, recallMemories, memoryPromptFor, extractMemories, coreMemoryBlock, dreamOnce, runWorkflow, WORKFLOWS, WF, runEvals, parseEvalCases, SKILL_PACKS, browsePack, importFromPack, gotoRef, md, doAction, currentSession, applySkin, compressHistory, boardFromText, localWorkspaceScan, computeRisk, modelCapabilitiesText, auditAndRevise, importRunFile, MCP, mcpConnect, mcpCallTool, mcpToolSchemas, orchestratorTools, domainAllowed, judgePanel, requestPreview, diagnostics, artifactTool, recordSources, msgView, ratingBoard, promptLib, extractMath,
+  state, RUN, render, DB, selfTest, THEME_PALETTES, themeSkin, OSUI, osOpen, createTermSession, kanbanDrop, boardScene, pipelineScene, runAutomation, automations, autoTemplate, vaultResolve, fillTemplate, COMPUTE, TERMUI, DESKTOP, VNCV, desktopCmd, liveConnect, liveDisconnect, liveSetControl, ABROWSER, computeConnect, computeDisconnect, computeExec, computeWriteFiles, computeReadFiles, computeListFiles, computeTool, desktopSetup, desktopShot, desktopAct, abStart, abAct, abStop, handOff, saveProgress, markInterrupted, splitToolImage, imageMessage, isFreeRef, freeCandidates, VIEWS, GROUPS, pulse, auditRows, auditCsv, logEvent, saveMemory, recallMemories, memoryPromptFor, extractMemories, coreMemoryBlock, dreamOnce, runWorkflow, WORKFLOWS, WF, runEvals, parseEvalCases, SKILL_PACKS, browsePack, importFromPack, gotoRef, md, doAction, currentSession, applySkin, compressHistory, boardFromText, localWorkspaceScan, computeRisk, modelCapabilitiesText, auditAndRevise, importRunFile, importClean, exportWorkspace, backupNow, backupDaily, BACKUP, usageDaily, saveSession, saveSettings, MCP, mcpConnect, mcpCallTool, mcpToolSchemas, orchestratorTools, domainAllowed, judgePanel, requestPreview, diagnostics, artifactTool, recordSources, msgView, ratingBoard, promptLib, extractMath,
   callModel, callOR, runAgent, runOrchestrator, dispatchTool,
   TOOL_SCHEMAS, AGENT_TOOLS, ROLES, BLUEPRINTS, OPS,
   PROVIDERS, PROVIDER_IDS, parseRef, makeRef, providerReady, providerBlocker, configuredProviders,
