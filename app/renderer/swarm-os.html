@@ -8496,9 +8496,8 @@ async function extractMemories(userText, answer, sessionId) {
       for (const m of (j?.memories || []).slice(0, 6)) if (m && m.text) found.push({ text: String(m.text), kind: m.kind === "preference" ? "preference" : "fact" });
     } catch (e) { logEvent("memory", "Memory extraction skipped: " + String(e.message || e).slice(0, 120), { level: "warn" }) }
   }
-  const results = [];
-  for (const f of found) results.push(await saveMemory(f.text, { kind: f.kind, source: "extract", sessionId }));
-  return results;
+  // All at once: with a wait for the disk between them, something saved meanwhile could not be compared with the ones still to come.
+  return Promise.all(found.map(f => saveMemory(f.text, { kind: f.kind, source: "extract", sessionId })));
 }
 /* Reflexion: a run that missed its Definition of Done leaves a lesson behind. */
 async function learnFromRun(swarm) {
@@ -20676,7 +20675,7 @@ function chatTick() {
 function chatTray() {
   const sees = modelInputs(state.settings.orchestratorModel).includes("image");
   return `<div class="chat-tray">${state.pendingAttachments.map((a, i) => `<span class="chat-att" title="${esc(a.name)}">${a.dataUrl ? `<img src="${esc(a.dataUrl)}" alt="">` : I.fileText}<span>${esc(a.name)} · ${a.dataUrl && !sees ? "this model may not see images" : !a.dataUrl && !a.text ? "contents not readable" : bytes(a.size)}</span><button data-action="chat-unattach" data-i="${i}" aria-label="Remove ${esc(a.name)}">${I.x}</button></span>`).join("")}${
-    CHATX.queue.filter(q => q.sid === state.currentSessionId).map(q => `<span class="chat-att queued">${I.clock}<span>${q.held ? "Held, you stopped the run" : "Queued"}: ${esc(q.text.slice(0, 90) || q.attachments.length + " file(s)")}</span>${q.held ? `<button data-action="chat-qsend" data-q="${q.id}" style="width:auto;padding:0 8px">Send now</button>` : ""}<button data-action="chat-qdel" data-q="${q.id}" aria-label="Move this queued message back to the box">${I.pencil}</button></span>`).join("")}</div>`;
+    CHATX.queue.filter(q => q.sid === state.currentSessionId).map(q => `<span class="chat-att queued">${I.clock}<span>${q.held ? "Held, you stopped the run" : "Queued"}: ${esc(q.text.slice(0, 90) || q.attachments.length + " file(s)")}</span>${q.held ? `<button data-action="chat-qsend" data-q="${esc(q.id)}" style="width:auto;padding:0 8px">Send now</button>` : ""}<button data-action="chat-qdel" data-q="${esc(q.id)}" aria-label="Move this queued message back to the box">${I.pencil}</button></span>`).join("")}</div>`;
 }
 function chatBar() {
   if (!currentSession().messages.length) return newsLine();
@@ -21094,9 +21093,9 @@ function insightTraceView() {
   const row = ({ s, depth, kids }) => {
     const l = clamp((s.t0 - t0) / w * 100, 0, 100), r = clamp((end(s) - t0) / w * 100, 0, 100), live = s.ms == null, st = live ? "running" : s.ok === false ? "failed" : "ok";
     return `<div class="insight-span ${ui.sel === s.id ? "sel" : ""}" data-insight-tip="${esc(`${s.label}\n${s.kind}, ${st}, ${fmtMs(end(s) - s.t0)}, started at +${fmtMs(s.t0 - t0)}${s.tokens ? `\n${fmtNum(s.tokens)} tokens, ${fmtMoney(s.cost)}` : ""}${s.error ? "\n" + String(s.error).slice(0, 160) : ""}`)}">
-      <div class="nm" style="padding-left:${Math.min(depth, 8) * 13}px">${kids ? `<button class="insight-tw ${ui.shut[s.id] ? "shut" : ""}" data-action="insight-fold" data-id="${s.id}" aria-expanded="${!ui.shut[s.id]}" aria-label="${ui.shut[s.id] ? "Expand" : "Collapse"} ${esc(s.label)}">${I.chevronDown}</button>` : `<span style="width:20px;flex:none"></span>`}<span class="pill ${s.ok === false ? "bad" : ""}">${esc(s.kind)}</span><button class="t" data-action="insight-span" data-id="${s.id}" aria-expanded="${ui.sel === s.id}">${esc(s.label)}</button></div>
+      <div class="nm" style="padding-left:${Math.min(depth, 8) * 13}px">${kids ? `<button class="insight-tw ${ui.shut[s.id] ? "shut" : ""}" data-action="insight-fold" data-id="${esc(s.id)}" aria-expanded="${!ui.shut[s.id]}" aria-label="${ui.shut[s.id] ? "Expand" : "Collapse"} ${esc(s.label)}">${I.chevronDown}</button>` : `<span style="width:20px;flex:none"></span>`}<span class="pill ${s.ok === false ? "bad" : ""}">${esc(s.kind)}</span><button class="t" data-action="insight-span" data-id="${esc(s.id)}" aria-expanded="${ui.sel === s.id}">${esc(s.label)}</button></div>
       <div class="insight-track"><i class="${s.ok === false ? "bad" : live ? "live" : ""}" style="left:${l.toFixed(2)}%;width:${Math.max(0, r - l).toFixed(2)}%"></i></div><span class="ms">${live ? "running" : fmtMs(s.ms)}</span></div>
-      ${ui.sel === s.id ? `<div class="insight-detail"><dl><dt>Status</dt><dd>${st}</dd><dt>Started</dt><dd>${esc(clock(s.start))}</dd><dt>Duration</dt><dd>${live ? "still running" : fmtMs(s.ms)}</dd>${s.meta?.model ? `<dt>Model</dt><dd>${esc(s.meta.model)}</dd>` : ""}${s.meta?.provider ? `<dt>Provider</dt><dd>${esc(s.meta.provider)}</dd>` : ""}${s.tokens ? `<dt>Tokens</dt><dd>${fmtNum(s.tokens)}</dd><dt>Cost</dt><dd>${fmtMoney(s.cost)}</dd>` : ""}${s.error ? `<dt>Error</dt><dd style="color:var(--red)">${esc(s.error)}</dd>` : ""}</dl><button class="btn tiny" data-action="insight-zoom" data-id="${s.id}">${I.search} Zoom to this span</button></div>` : ""}`;
+      ${ui.sel === s.id ? `<div class="insight-detail"><dl><dt>Status</dt><dd>${st}</dd><dt>Started</dt><dd>${esc(clock(s.start))}</dd><dt>Duration</dt><dd>${live ? "still running" : fmtMs(s.ms)}</dd>${s.meta?.model ? `<dt>Model</dt><dd>${esc(s.meta.model)}</dd>` : ""}${s.meta?.provider ? `<dt>Provider</dt><dd>${esc(s.meta.provider)}</dd>` : ""}${s.tokens ? `<dt>Tokens</dt><dd>${fmtNum(s.tokens)}</dd><dt>Cost</dt><dd>${fmtMoney(s.cost)}</dd>` : ""}${s.error ? `<dt>Error</dt><dd style="color:var(--red)">${esc(s.error)}</dd>` : ""}</dl><button class="btn tiny" data-action="insight-zoom" data-id="${esc(s.id)}">${I.search} Zoom to this span</button></div>` : ""}`;
   };
   return `<div class="grid">${hero("Trace", "Every model call, agent, search and CLI spawn in this run, placed on one timeline and nested by who called whom.", `<button class="btn" data-action="export-trace">${I.download} Export trace</button><button class="btn" data-action="clear-trace">${I.trash2} Clear</button>`)}
     <div class="metrics">${[[m.calls, "Model calls"], [m.agents, "Agents"], [m.toolCalls, "Tool calls"], [m.searches, "Searches"], [m.fetches, "Pages read"], [m.cacheHits, "Cache hits"], [fmtNum(m.tokens), "Tokens"], [fmtMoney(m.cost), "Metered cost"]].map(([v, l]) => `<div class="metric"><b>${v}</b><span>${l}</span></div>`).join("")}</div>
