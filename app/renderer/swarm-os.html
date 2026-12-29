@@ -5231,7 +5231,7 @@ async function callModel(messages, opt = {}) {
       // One agent was stopped, or hit its own limit. That is not the provider's fault: no retry, no fallback, no cooldown.
       if (opt.signal?.aborted) throw new Error("Stopped by user");
       lastErr = e;
-      if (e.budget && routeFreeAfter(e, chain)) continue;
+      if (e.budget && routeFreeAfter(chain)) continue;
       routeNote(pid, model, null, e, routeT0);
       const msg = String(e.message || e);
       if (msg.includes("Stopped by user") || msg.includes("Budget ceiling")) throw e;
@@ -5264,6 +5264,17 @@ async function callOne(pid, model, messages, opt) {
   try { return await callSend(pid, model, messages, opt, hold) }
   finally { RUN.holds.delete(hold); endSpan(hold.span, { ok: false, error: "aborted" }) }
 }
+/* Back off before a retry: said once per call, shown while it lasts, and over the moment someone presses Stop. */
+async function callWait(hold, p, ms, opt) {
+  const w = RUN.waiting = { provider: p.label, until: Date.now() + ms };
+  RUN.waits.add(w);
+  if (!hold.told) { hold.told = true; logEvent("fallback", waitText(), { level: "info", ms: Math.round(ms) }) }
+  const tick = setInterval(() => { const el = $("#waitNote"); if (el) el.textContent = waitText() }, 1000);
+  scheduleRender();
+  try { await ctxRace(sleep(ms), [RUN.abort?.signal, opt.signal]) }
+  finally { clearInterval(tick); RUN.waits.delete(w); RUN.waiting = [...RUN.waits].pop() || null; scheduleRender() }
+}
+function waitText() { const w = RUN.waiting; return w ? "Waiting " + Math.max(1, Math.ceil((w.until - Date.now()) / 1000)) + " s for " + w.provider : "" }
 async function callSend(pid, model, messages, opt, hold) {
   const s = state.settings, p = providerCfg(pid);
   if (p.wire === "cli") return callCliAgent(pid, model, messages, opt);
@@ -5325,7 +5336,7 @@ async function callSend(pid, model, messages, opt, hold) {
         if (res.status >= 400 && res.status < 500 && ![408, 409, 425, 429].includes(res.status)) lastErr.final = true;
         if ((res.status === 429 || res.status >= 500) && attempt < 2) {
           const wait = Number(res.headers.get("retry-after")) * 1000 || 800 * Math.pow(2, attempt);
-          await ctxRace(sleep(Math.min(20000, wait)), [RUN.abort?.signal, opt.signal]); continue;
+          await callWait(hold, p, Math.min(20000, wait), opt); continue;
         }
         throw lastErr;
       }
@@ -5358,14 +5369,14 @@ async function callSend(pid, model, messages, opt, hold) {
       if (opt.signal?.aborted) { endSpan(span, { ok: false, error: "stopped" }); throw new Error("Stopped by user") }
       if (timeoutCtl.signal.aborted) {
         lastErr = new Error(p.label + " timed out after " + s.timeoutSec + "s");
-        if (attempt < 2) { await sleep(600); continue }
+        if (attempt < 2) { await callWait(hold, p, 600, opt); continue }
         endSpan(span, { ok: false, error: lastErr.message }); throw lastErr;
       }
       if (e instanceof TypeError && !needsBridge(pid)) {
         lastErr = new Error(p.label + " could not be reached from the browser. If this keeps happening it is probably CORS — route it through the bridge.");
       } else lastErr = e;
       if (e.partial) e.message = p.label + " broke off its answer. " + e.message;
-      if (attempt < 2 && !lastErr.final) { await sleep(800 * Math.pow(2, attempt)); continue }
+      if (attempt < 2 && !lastErr.final) { await callWait(hold, p, 800 * Math.pow(2, attempt), opt); continue }
       endSpan(span, { ok: false, error: String(lastErr.message || lastErr) });
       throw lastErr;
     }
@@ -10704,6 +10715,7 @@ function renderWorkingStrip(sw, busy) {
     <div class="row" style="gap:8px;align-items:center;flex:1;min-width:0">
       ${busy ? `<span class="typing"><i></i><i></i><i></i></span>` : `<span class="pill ok">done</span>`}
       <span class="nowrap" style="font-size:12px">${agents.length ? `${done}/${agents.length} agents` : "thinking"}${sw?.toolLog?.length ? ` · ${sw.toolLog.length} tool calls` : ""}</span>
+      ${busy && RUN.waiting ? `<span class="nowrap subtle" id="waitNote" role="status">${esc(waitText())}</span>` : ""}
       <div class="strip-chips">
         ${agents.slice(-6).map(a => `<span class="strip-chip ${a.status}" title="${esc(ROLES[a.role]?.label || a.role)} · ${esc(a.ref || a.model)} · ${RUNS_LABEL[runsStatus(a)] || esc(a.status)}">${runsIcon(a.role)}</span>`).join("")}
       </div>
@@ -18037,7 +18049,7 @@ function routeBudgetNow(held = budgetHeld()) {
   return { ...routeBudget({ run: RUN.metrics.cost + (RUN.metrics.assumed || 0) + held, runCap: s.stopOnBudget ? s.budgetUsd : 0, day: routeDaySpent() + held, dayCap: s.routeDayBudget }), held };
 }
 /* "Switch to free models": a call that no longer fits beside the others goes to a free model instead of failing. */
-function routeFreeAfter(err, chain) {
+function routeFreeAfter(chain) {
   const alt = state.settings.routeBudgetAction === "free" && pickFreeRef();
   if (!alt) return false;
   chain.push(parseRef(alt)); logEvent("free", "The rest of the limit is set aside for running calls. Using " + alt + " instead.", { level: "info" });

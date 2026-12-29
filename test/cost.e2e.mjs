@@ -36,7 +36,7 @@ before(async () => {
       u = String(u?.url || u);
       if (u.startsWith(location.origin)) return real(u, i);
       let body = null; try { body = JSON.parse(i.body); } catch { /* not JSON */ }
-      reqs.push({ url: u, body });
+      if (body?.messages) reqs.push({ url: u, body });     // model calls only, not the catalogue or the bridge check
       return new Promise((ok, no) => {
         const stop = () => no(new DOMException("aborted", "AbortError"));
         if (i.signal?.aborted) return stop();
