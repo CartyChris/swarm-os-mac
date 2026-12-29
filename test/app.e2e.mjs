@@ -584,6 +584,24 @@ test("code blocks run in a sandbox and show their output", async (t) => {
   assert.doesNotMatch(out, /LEAK/);
 });
 
+test("markdown: code with $& and quotes is the same on screen, in Copy and in Run; pages stay clean", async (t) => {
+  if (skip) return t.skip(skip);
+  const code = "const s = \"$\" + 'a-b'.replace(/a/, '[$&]') + `$'`;\nconsole.log(s);";
+  const r = await page.evaluate(async (code) => {
+    const S = SWARM.state, at = new Date().toISOString(), keep = S.currentSessionId;
+    const s = { id: "sess_md", title: "Markdown", created: at, updated: at, temporary: true, messages: [{ id: "md_u", role: "user", content: "q", created: at },
+      { id: "md_a", role: "assistant", created: at, content: "Try:\n\n```js\n" + code + "\n```\n\n[x](javascript:alert(1)) <img src=x onerror=\"window.__xss=1\"> [y](https://a.b/\"onmouseover=\"window.__xss=1)\n\n1. a\n\n2. b\n\n| a | b |\n|--|--:|\n| 1 | 2 |" }] };
+    S.sessions.unshift(s); S.currentSessionId = s.id; S.view = "orchestrator"; SWARM.render();
+    const b = [...document.querySelectorAll(".msg.assistant .bubble")].pop();
+    let copied = ""; const real = navigator.clipboard?.writeText; Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (x) => { copied = x } } });
+    b.querySelector("[data-copy-code]").click(); b.querySelector("[data-run-code]").click();
+    for (let k = 0; k < 100 && !/finished|failed/.test(b.querySelector(".run-out").textContent); k++) await new Promise((r) => setTimeout(r, 50));
+    return { shown: b.querySelector("pre code").textContent, copied, out: b.querySelector(".run-out pre").textContent, links: [...b.querySelectorAll("a")].map((a) => a.getAttribute("href")), bad: b.querySelectorAll("img,[onmouseover],[onerror]").length + (window.__xss || 0), ol: b.querySelectorAll("ol").length, li: b.querySelectorAll("ol>li").length, right: getComputedStyle(b.querySelectorAll("td")[1]).textAlign };
+  }, code);
+  assert.deepEqual(r, { shown: code, copied: code, out: "$[a]-b$'", links: ["https://a.b/"], bad: 0, ol: 1, li: 2, right: "right" });
+  await page.evaluate(() => { SWARM.state.sessions = SWARM.state.sessions.filter((x) => x.id !== "sess_md"); SWARM.state.currentSessionId = SWARM.state.sessions[0].id; SWARM.render() });
+});
+
 test("typing / opens the prompt library and fills in variables", async (t) => {
   if (skip) return t.skip(skip);
   await page.fill("#chatInput", "");
