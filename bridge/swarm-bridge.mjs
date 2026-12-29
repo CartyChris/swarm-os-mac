@@ -903,7 +903,7 @@ export async function startBridge(opts = {}) {
       wsUrl = launched.wsUrl; proc = launched.proc;
     }
     let b;
-    try { b = await AB.AgentBrowser.connect(wsUrl, { allowLocal: !!p.allowLocal }); }
+    try { b = await AB.AgentBrowser.connect(wsUrl, { allowLocal: !!p.allowLocal, lookup: opts.browserLookup }); }
     catch (e) { if (proc) try { proc.kill("SIGKILL"); } catch { /* gone */ } throw e; }
     BROWSER = { b, proc, mode, remote, started: new Date().toISOString(), waiters: new Set(), url: remote ? AB.redactUrl(wsUrl) : null };
     const me = BROWSER;

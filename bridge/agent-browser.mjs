@@ -78,14 +78,27 @@ export function redactUrl(u) {
 }
 
 /* Is this host something an agent should not open unless you allowed local
-   addresses: loopback, private ranges, link-local, .local/.internal names. */
+   addresses: loopback, private and carrier-grade ranges, link-local,
+   .local/.internal names. The same rules as isPrivateHost in api/bridge.js:
+   change both. */
 export function isPrivateHost(host) {
-  const h = String(host || "").toLowerCase().replace(/^\[|\]$/g, "");
+  let h = String(host || "").toLowerCase().replace(/^\[|\]$/g, "").replace(/%.*$/, "").replace(/\.$/, "");
   if (!h) return true;
-  if (h === "localhost" || h.endsWith(".localhost") || h.endsWith(".local") || h.endsWith(".internal") || h === "0.0.0.0") return true;
-  if (/^\d+\.\d+\.\d+\.\d+$/.test(h)) return /^(10\.|127\.|0\.|169\.254\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.)/.test(h);
-  if (h.includes(":")) return h === "::1" || h === "::" || /^(fc|fd|fe80)/.test(h);
-  return false;
+  if (h === "localhost" || h.endsWith(".localhost") || h.endsWith(".local") || h.endsWith(".internal")) return true;
+  if (h.includes(":")) {
+    try { h = new URL("http://[" + h + "]").hostname.slice(1, -1); } catch { return true; }   // one spelling per address
+    const v4 = h.match(/^(?:::ffff:|::|64:ff9b::)([0-9a-f]{1,4}):([0-9a-f]{1,4})$/);           // an IPv4 address in IPv6 clothes
+    if (!v4) return /^::[0-9a-f]{0,4}$/.test(h) || /^f[cd][0-9a-f]{2}:/.test(h) || /^fe[89ab][0-9a-f]:/.test(h);
+    const [a, b] = [parseInt(v4[1], 16), parseInt(v4[2], 16)];
+    h = [a >> 8, a & 255, b >> 8, b & 255].join(".");
+  }
+  return /^\d+\.\d+\.\d+\.\d+$/.test(h) && /^(10\.|127\.|0\.|169\.254\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.)/.test(h);
+}
+/* A public name can point to a private address, so names are looked up first.
+   A web page has no DNS to ask: there, only the name itself can be checked. */
+async function nodeLookup(host) {
+  if (typeof process === "undefined" || !process.versions?.node) return null;
+  return (await import("node:dns/promises")).lookup(host, { all: true });
 }
 
 /* Runs in the page: number everything an agent could act on, remember the
@@ -156,6 +169,7 @@ export class AgentBrowser {
     this.allowLocal = !!opts.allowLocal;
     this.onFrame = null; this.frame = null; this.frameSeq = 0; this.casting = false;
     this.viewport = { width: opts.width || 1280, height: opts.height || 800 };
+    this.lookup = opts.lookup || nodeLookup; this.looked = new Map();
     this.log = opts.log || (() => {});
     this.closedReason = null;
   }
@@ -171,19 +185,50 @@ export class AgentBrowser {
     await this.cdp.send("Page.enable", {}, s);
     await this.cdp.send("Runtime.enable", {}, s).catch(() => {});
     await this.cdp.send("Emulation.setDeviceMetricsOverride", { width: this.viewport.width, height: this.viewport.height, deviceScaleFactor: 1, mobile: false }, s).catch(() => {});
-    // Every top-level navigation passes through here, redirects included.
-    await this.cdp.send("Fetch.enable", { patterns: [{ urlPattern: "*", resourceType: "Document", requestStage: "Request" }] }, s).catch(() => { this.noFetch = true; });
+    await this._guard(s);
+  }
+  /* Every request a page makes passes through _paused, redirects included, and so
+     do those of its cross-site frames, which are targets of their own. */
+  async _guard(s) {
+    await this.cdp.send("Fetch.enable", { patterns: [{ urlPattern: "*", requestStage: "Request" }] }, s).catch(() => { this.noFetch = true; });
+    await this.cdp.send("Target.setAutoAttach", { autoAttach: true, waitForDebuggerOnStart: true, flatten: true }, s).catch(() => {});
+  }
+  async _paused(p, s) {
+    let why = null;
+    try {
+      const u = new URL(p.request.url);
+      if (/^(file|chrome|chrome-extension|view-source):$/.test(u.protocol)) why = "only http and https pages can be opened";
+      else if (/^https?:$/.test(u.protocol)) await this._checkAddress(u.hostname);
+    } catch (e) { why = String(e.message || e); }
+    if (why && p.resourceType === "Document") { this.lastBlocked = p.request.url; this.blockedWhy = why; }
+    await this.cdp.send(why ? "Fetch.failRequest" : "Fetch.continueRequest", why ? { requestId: p.requestId, errorReason: "BlockedByClient" } : { requestId: p.requestId }, s).catch(() => {});
+  }
+  /* Throws unless every address behind this host is public (or local ones are allowed). */
+  async _checkAddress(host) {
+    if (this.allowLocal) return;
+    const allow = " Allow local addresses in the Browser view if you meant it.";
+    if (isPrivateHost(host)) throw new Error("Local and private addresses are blocked for the agent browser (" + host + ")." + allow);
+    const now = Date.now();
+    let hit = this.looked.get(host);
+    if (!hit || now - hit.at > 10000) {              // short: a name can be pointed elsewhere at any time
+      if (this.looked.size > 500) this.looked.clear();
+      hit = { at: now, answer: Promise.resolve(this.lookup(host)).then((list) => ({ list }), () => ({ failed: true })) };
+      this.looked.set(host, hit);
+    }
+    const { list, failed } = await hit.answer;
+    // Unknown is not public: the browser may resolve what this machine could not.
+    if (failed || (list && !list.length)) throw new Error("Blocked: the address of " + host + " could not be looked up. Check the spelling and the connection.");
+    if (list && list.some((a) => isPrivateHost(a.address))) throw new Error("Blocked: " + host + " points to a private address." + allow);
   }
   _event(m) {
     if (m.method === "__closed") { this.closedReason = this.closedReason || "The browser went away."; return; }
-    if (m.sessionId !== this.session) return;
-    if (m.method === "Fetch.requestPaused") {
-      const p = m.params; let blocked = false;
-      try { const u = new URL(p.request.url); blocked = !this.allowLocal && /^https?:$/.test(u.protocol) && isPrivateHost(u.hostname); if (/^(file|chrome|chrome-extension|view-source):$/.test(u.protocol)) blocked = true; } catch { blocked = false; }
-      if (blocked) { this.lastBlocked = p.request.url; this.cdp.send("Fetch.failRequest", { requestId: p.requestId, errorReason: "BlockedByClient" }, this.session).catch(() => {}); }
-      else this.cdp.send("Fetch.continueRequest", { requestId: p.requestId }, this.session).catch(() => {});
+    if (m.method === "Fetch.requestPaused") { this._paused(m.params, m.sessionId); return; }
+    if (m.method === "Target.attachedToTarget" && m.sessionId) {   // a frame or worker of this page, held until it is guarded
+      const s = m.params.sessionId;
+      this._guard(s).then(() => this.cdp.send("Runtime.runIfWaitingForDebugger", {}, s)).catch(() => {});
       return;
     }
+    if (m.sessionId !== this.session) return;
     if (m.method === "Page.screencastFrame") {
       const p = m.params;
       this.cdp.send("Page.screencastFrameAck", { sessionId: p.sessionId }, this.session).catch(() => {});
@@ -212,10 +257,11 @@ export class AgentBrowser {
   }
   async open(url) {
     const href = this._check(url);
+    if (href !== "about:blank") await this._checkAddress(new URL(href).hostname);
     this.lastBlocked = null;
     const load = this.cdp.waitFor("Page.loadEventFired", this.session, 25000);
     const r = await this.cdp.send("Page.navigate", { url: href }, this.session, 30000);
-    if (r.errorText) throw new Error(this.lastBlocked ? "Blocked: " + this.lastBlocked + " is a local or private address." : "Could not open " + href + ": " + r.errorText);
+    if (r.errorText) throw new Error(this.lastBlocked ? "Blocked: " + this.lastBlocked + ": " + this.blockedWhy : "Could not open " + href + ": " + r.errorText);
     await load;
     return this.info();
   }
