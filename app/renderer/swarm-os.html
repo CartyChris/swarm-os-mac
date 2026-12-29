@@ -6362,16 +6362,18 @@ async function runAgent(spec, swarm, opts = {}) {
         if (res.content) agent.output = res.content;
         if (lim.check()) throw new Error("Stopped at " + lim.hit.text);
         const images = [];
-        for (const call of res.toolCalls) {
+        await toolTurn(res.toolCalls, async call => {
           let args = {}, bad = null;
           try { args = JSON.parse(call.function.arguments || "{}") || {} } catch (e) { bad = { ok: false, error: "The arguments were not valid JSON (" + e.message + "). Nothing ran. Send the call again." } }
-          const sp = splitToolImage(bad || await lim.race(ctxRace(runAgentTool(call.function.name, args, ctx), [runsAgentSignal(agent), lim.signal, run.abort?.signal], () => ctxDropApprovals(agent.id))));
+          return { args, got: bad || await lim.race(ctxRace(runAgentTool(call.function.name, args, ctx), [runsAgentSignal(agent), lim.signal, run.abort?.signal], () => ctxDropApprovals(agent.id))) };
+        }, (call, { args, got }) => {
+          const sp = splitToolImage(got);
           if (sp.image) images.push(sp.image);
           const out = sp.out, text = ctxToolText(out, Math.min(60000, ctxChars(ref, .35)), call.function.name, swarm?.id);
           agent.toolCalls.push({ name: call.function.name, args, ok: out?.ok !== false, at: ts(), gist: text.slice(0, 300) });
           messages.push({ role: "tool", tool_call_id: call.id, name: call.function.name, content: outsideText(call.function.name, out, text) });
           scheduleRender();
-        }
+        });
         const im = imageMessage(images, agent.ref); if (im) messages.push(im);
         // What others found or sent while this agent worked reaches it before its next step.
         const fresh = s.blackboard ? (swarm?.blackboard || []).slice(boardSeen).filter(x => x.agentId !== agent.id).slice(-8) : []; boardSeen = swarm?.blackboard?.length || 0;
@@ -11187,6 +11189,25 @@ function retrieveWorkspace(query, budget = 14000) {
    TOOL EXECUTION — where a tool call becomes real work.
    ========================================================================== */
 
+/* One turn's calls. Neighbours that only read go together, and so do neighbours that only start agents; anything
+   that writes or has to ask first keeps its place. keep() gets every result in the order they were asked for. */
+const READ_CALL = /^(fetch_url|web_search|memory_search|(recall|read|search)_\w+)$/;
+function toolLane(name) {
+  if (state.settings.approveTools && (state.settings.approveList || []).includes(name)) return "";
+  return name === "spawn_agent" ? "agents" : READ_CALL.test(name) ? "read" : "";
+}
+async function toolTurn(calls, run, keep, signal) {
+  for (let i = 0, j; i < calls.length && !signal?.aborted; i = j) {
+    const lane = toolLane(calls[i].function?.name);
+    for (j = i + 1; lane && j < calls.length && toolLane(calls[j].function?.name) === lane;) j++;
+    const part = calls.slice(i, j), got = []; let next = 0;
+    const work = async () => { while (next < part.length && !signal?.aborted) { const k = next++; try { got[k] = { out: await run(part[k]) } } catch (error) { got[k] = { error } } } };
+    await Promise.all(Array.from({ length: Math.min(part.length, lane === "read" ? 6 : Math.max(1, Number(state.settings.concurrency) || 1)) }, work));
+    part.forEach((c, k) => { if (got[k] && !got[k].error) keep(c, got[k].out) });
+    const bad = got.find((x) => x?.error); if (bad) throw bad.error;
+  }
+}
+
 async function executeToolCall(call, swarm) {
   const name = call.function?.name;
   let args = {};
@@ -11268,7 +11289,7 @@ async function dispatchTool(name, args, swarm) {
     case "spawn_agent": {
       if (!swarm) return { ok: false, error: "No active run." };
       if (engineRoom(swarm) < 1) return { ok: false, error: "Agent ceiling of " + state.settings.maxAgentsPerRun + " reached for this run." };
-      const a = await runAgent(args, swarm);
+      const hold = engineHold(swarm, 1), a = await runAgent(args, swarm, { hold }).finally(() => hold.end());   // its place is taken now, so agents started together stay under the ceiling
       return a.status === "done"
         ? { ok: true, role: a.role, model: a.model, ms: a.ms, tokens: a.tokens, cost: a.cost, stopped_early: a.limitHit ? "Stopped at " + a.limitHit.text : undefined, output: a.output }
         : { ok: false, role: a.role, model: a.model, error: a.error || "Agent produced nothing.", partial_output: agentPartial(a) };
@@ -11623,15 +11644,14 @@ async function runOrchestrator(userText, attachments = [], { resume } = {}) {
         if (res.content) assistant.content = res.content;
 
         const images = [];
-        for (const call of res.toolCalls) {
-          const sp = splitToolImage(await executeToolCall(call, swarm));
+        await toolTurn(res.toolCalls, call => executeToolCall(call, swarm), (call, got) => {
+          const sp = splitToolImage(got);
           if (sp.image) images.push(sp.image);
           messages.push({
             role: "tool", tool_call_id: call.id, name: call.function.name,
             content: outsideText(call.function.name, sp.out, ctxToolText(sp.out, Math.min(120000, ctxChars(orchRef, .4)), call.function.name, swarm.id))
           });
-          if (RUN.abort.signal.aborted) break;
-        }
+        }, RUN.abort.signal);
         { const im = imageMessage(images, orchRef); if (im) messages.push(im) }
         checkpointSwarm(swarm); checkpointSession(session);
         if (RUN.abort.signal.aborted) { stoppedReason = "stopped"; break }

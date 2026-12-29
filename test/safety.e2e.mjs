@@ -247,7 +247,7 @@ T("Stop ends a running command on the real terminal, for the run and for one age
 T("a reload in the middle of a run keeps the question, the partial answer and the agents; Resume and Dismiss work", async () => {
   const p = await open();
   await p.evaluate(async () => {
-    const st = SWARM.state; st.layout = "simple"; st.settings.stream = true; await SWARM.DB.put("kv", { id: "settings", value: JSON.parse(JSON.stringify(st.settings)) }); await SWARM.DB.put("kv", { id: "keys", value: { openrouter: "k" } });
+    const st = SWARM.state; st.layout = "simple"; st.settings.stream = true; await SWARM.doAction("new-session"); await SWARM.DB.put("kv", { id: "settings", value: JSON.parse(JSON.stringify(st.settings)) }); await SWARM.DB.put("kv", { id: "keys", value: { openrouter: "k" } });
     let n = 0;
     H = (u, b) => {
       if (isAgent(b)) return /TASK-A/.test(JSON.stringify(b.messages)) ? txt("RESULT-ALPHA from the first agent", 0.5) : sse("half of B", new Promise(() => { }));
