@@ -5126,7 +5126,7 @@ async function bridgeHello(quiet = true) {
   const url = (state.settings.bridgeUrl || "").replace(/\/+$/, "");
   if (!url) { state.bridge = { ...state.bridge, connected: false, error: "No bridge URL set." }; return state.bridge }
   try {
-    const res = await fetch(url + "/v1/hello" + (quiet ? "" : "?rescan=1"), { headers: bridgeHeaders() });
+    const res = await fetch(url + "/v1/hello" + (quiet ? "" : "?rescan=1"), { headers: bridgeHeaders(), redirect: "error" });
     if (!res.ok) throw new Error("HTTP " + res.status + (res.status === 401 ? " — the pairing token does not match." : ""));
     const j = await res.json();
     state.bridge = {
@@ -9030,7 +9030,7 @@ function jspiSupported() { return typeof WebAssembly !== "undefined" && "Suspend
 async function bridgePost(pathname, body) {
   const base = (state.settings.bridgeUrl || "").replace(/\/+$/, "");
   if (!state.bridge.connected) throw new Error("The bridge is not connected. Open the Mac app, or run the bridge on this computer.");
-  const r = await fetch(base + pathname, { method: "POST", headers: bridgeHeaders(), body: JSON.stringify(body || {}) });
+  const r = await fetch(base + pathname, { method: "POST", redirect: "error", headers: bridgeHeaders(), body: JSON.stringify(body || {}) });
   const j = await r.json().catch(() => ({ ok: false, error: "The bridge sent an unreadable reply (" + r.status + ")." }));
   if (!r.ok || j.ok === false) throw new Error(j.error || "Bridge error " + r.status);
   return j;
@@ -9626,15 +9626,19 @@ function checkpointSession(s) {
   _ckpt.set(s.id, { ...c, timer: setTimeout(() => { _ckpt.set(s.id, { at: Date.now() }); if (s.messages.at(-1)?.streaming) saveSession(s) }, Math.max(0, 2000 - (Date.now() - (c.at || 0)))) });
 }
 /* The page is going away: write down what is still being worked on. A browser may drop a database write
-   that starts this late, so the newest answer also goes to localStorage, which is written at once. */
+   that starts this late, so the last question, its answer and the run also go to localStorage, which is written at once. */
 addEventListener("pagehide", () => {
   if (!RUN.active) return;
+  for (const sw of state.swarms) if (sw.status === "running") saveSwarm(sw);      // first: it also brings the run's totals up to date
   for (const s of state.sessions) {
     const m = s.messages.at(-1); if (!m?.streaming || s.temporary) continue;
-    LS.set("swarmos.lastWords", JSON.stringify({ sid: s.id, id: m.id, content: m.content })); saveSession(s);
+    const words = { sid: s.id, id: m.id, content: m.content, title: s.title, created: s.created, tail: s.messages.slice(-2) }, run = state.swarms.find((x) => x.id === m.swarmId);
+    // localStorage is small: when the whole run does not fit, its last checkpoint has to do.
+    for (const w of [{ ...words, run }, words, { ...words, tail: [] }]) try { localStorage.setItem("swarmos.lastWords", JSON.stringify(w)); break } catch { }
+    saveSession(s);
   }
-  for (const sw of state.swarms) if (sw.status === "running") saveSwarm(sw);
 });
+addEventListener("pageshow", (e) => { if (e.persisted) LS.remove("swarmos.lastWords") });      // the page came back alive, with everything still in memory
 function checkpointSwarm(sw) {
   if (!sw) return;
   const last = _ckpt.get(sw.id) || 0;
@@ -9697,8 +9701,15 @@ async function handOff(agent, sw, reason, opts = {}) {
 /* At boot, anything that was running when the app closed is marked, kept, and resumable. */
 function markInterrupted() {
   let last = null; try { last = JSON.parse(LS.get("swarmos.lastWords", "null")) } catch { }
-  const cut = last && state.sessions?.find((s) => s.id === last.sid), msg = cut?.messages.find((m) => m.id === last.id);
-  if (msg?.streaming) { msg.content = String(last.content || ""); DB.put("sessions", JSON.parse(JSON.stringify(cut))).catch(() => { }) }
+  let cut = last && state.sessions?.find((s) => s.id === last.sid);
+  if (last?.tail?.length) {                                      // what the database never got: the chat, its last two messages, the run
+    if (!cut) state.sessions.unshift(cut = { id: last.sid, title: last.title, created: last.created, updated: ts(), messages: [] });
+    for (const m of last.tail) if (!cut.messages.some((x) => x.id === m.id)) cut.messages.push(m);
+    const at = last.run ? state.swarms.findIndex((x) => x.id === last.run.id) : -1;
+    if (last.run && at < 0) state.swarms.unshift(last.run); else if (at >= 0 && state.swarms[at].status === "running") state.swarms[at] = last.run;
+  }
+  const msg = cut?.messages.find((m) => m.id === last.id);
+  if (msg?.streaming) { msg.content = String(last.content || ""); state.sessions = [cut, ...state.sessions.filter((s) => s !== cut)]; DB.put("sessions", JSON.parse(JSON.stringify(cut))).catch(() => { }) }
   LS.remove("swarmos.lastWords");
   // Kept in memory until the chat is next saved: another tab may still be writing this run.
   for (const s of state.sessions || []) for (const m of s.messages || []) if (m.streaming) { m.streaming = m.revising = false; m.interrupted = true }
@@ -9803,7 +9814,7 @@ function renderBrowserView() {
       ${ABROWSER.running ? `<div class="row" style="margin-top:10px;gap:6px"><input id="abUrl" placeholder="https://…" value="${esc(ABROWSER.info?.url || "")}" style="flex:1;min-width:200px"><button class="btn small primary" data-action="ab-open">Go</button><button class="btn small" data-action="ab-back" aria-label="Back">${I.arrowLeft}</button><span class="pill info">${esc(ABROWSER.kind || "")}</span></div>` : ""}
     </div>
     ${deskPilotHtml("browser", "web")}
-    ${ABROWSER.running ? `<div class="browser-live"><img id="browserFrame" alt="Live view of the agent browser" ${f ? `src="data:image/jpeg;base64,${f.data}"` : ""} data-action="ab-click"><p class="subtle">${esc(ABROWSER.info?.title || "")} ${f ? "· frame " + f.seq : "· waiting for the first frame…"}</p></div>` : `<div class="empty">Not running. Agents start it themselves when they use the browser tool.</div>`}
+    ${ABROWSER.running ? `<div class="browser-live"><img id="browserFrame" alt="Live view of the agent browser" ${f ? `src="data:image/jpeg;base64,${esc(f.data)}"` : ""} data-action="ab-click"><p class="subtle">${esc(ABROWSER.info?.title || "")} ${f ? "· frame " + f.seq : "· waiting for the first frame…"}</p></div>` : `<div class="empty">Not running. Agents start it themselves when they use the browser tool.</div>`}
     ${ABROWSER.lastSnap ? `<details class="panel"><summary style="cursor:pointer"><b>Last snapshot</b> · ${ABROWSER.lastSnap.elements?.length || 0} elements</summary><div class="pack-list" style="margin-top:8px">${(ABROWSER.lastSnap.elements || []).slice(0, 80).map((e) => `<span class="xref" title="${esc(e.href || "")}">[${e.i}] ${esc(e.tag)} ${esc(e.name || "")}</span>`).join("")}</div></details>` : ""}
   </div>`;
 }
@@ -9813,7 +9824,7 @@ function renderDesktop() {
       `<button class="btn primary" data-action="os-desktop" title="The whole XFCE desktop, live">${I.monitor} Full desktop</button><button class="btn" data-action="desk-setup">${DESKTOP.ready ? "Refresh" : "Start desktop"}</button><button class="btn" data-action="desk-app" data-cmd="xfce4-terminal || xterm">Terminal app</button><button class="btn" data-action="desk-app" data-cmd="swarm-browser || firefox || chromium || chromium-browser || google-chrome">Browser app</button><button class="btn" data-nav="terminal">Terminal</button>`)}
     ${!computeReady() ? `<div class="banner warn">${I.triangleAlert}<div>No Linux connected yet. Start desktop connects the best available one (this computer needs Linux; on a Mac use the cloud sandbox).</div></div>` : ""}
     ${deskPilotHtml("desktop", "desk")}
-    <div class="browser-live">${DESKTOP.shot ? `<img id="desktopFrame" alt="The agent desktop" src="${DESKTOP.shot}" data-action="desk-click">` : `<div class="empty">No screenshot yet.</div>`}
+    <div class="browser-live">${DESKTOP.shot ? `<img id="desktopFrame" alt="The agent desktop" src="${esc(DESKTOP.shot)}" data-action="desk-click">` : `<div class="empty">No screenshot yet.</div>`}
       <div class="row" style="gap:6px;margin-top:8px"><input id="deskText" placeholder="Type into the desktop…" style="flex:1;min-width:180px"><button class="btn small" data-action="desk-type">Type</button>${["Return", "Tab", "Escape", "ctrl+l", "alt+Tab"].map((k) => `<button class="btn tiny" data-action="desk-key" data-k="${k}">${k}</button>`).join("")}<button class="btn tiny" data-action="desk-shot" aria-label="Take a screenshot">${I.camera}</button></div></div>
   </div>`;
 }
@@ -12797,7 +12808,7 @@ function dockUpdate(force) {
 
   // Versions.
   const hist = e?.artifact ? [...(e.artifact.history || []).map(h => h.version), e.artifact.version].sort((a, b) => b - a) : [];
-  const vHtml = e?.status === "writing" ? `<option>writing…</option>` : hist.length ? hist.map((v, i) => `<option value="${i === 0 ? "latest" : v}" ${(LIVE.version == null ? i === 0 : LIVE.version === v) ? "selected" : ""}>v${v}${i === 0 ? " · latest" : ""}</option>`).join("") : `<option>v1</option>`;
+  const vHtml = e?.status === "writing" ? `<option>writing…</option>` : hist.length ? hist.map((v, i) => `<option value="${i === 0 ? "latest" : esc(v)}" ${(LIVE.version == null ? i === 0 : LIVE.version === v) ? "selected" : ""}>v${esc(v)}${i === 0 ? " · latest" : ""}</option>`).join("") : `<option>v1</option>`;
   if (d.versions.innerHTML !== vHtml) d.versions.innerHTML = vHtml;
   d.versions.disabled = hist.length < 2;
 
@@ -15083,7 +15094,8 @@ function msgKey(m) {
   if (m.role === "user") return [m.content, m.created, (m.attachments || []).map(a => a.name).join("\n")];
   const v = msgView(m), sw = state.swarms.find(x => x.id === v.swarmId), s = currentSession(), last = s.messages[s.messages.length - 1] === m, j = x => x ? JSON.stringify(x) : "";
   return [m.role, m.created, m.content, v.content, v.model, v.created, v.index, v.total, v.old, m.rating, m.reasoning, j(m.audit), j(v.dod), j(v.dodReport), j(m.dodReport), j(m.followUps),
-    sw?.agents.length, sw?.toolLog.length, sw?.metrics?.tokens, sw?.metrics?.cost, (v.artifactIds || []).map(id => { const a = state.artifacts.find(x => x.id === id); return a ? a.name + "\n" + a.version : "" }).join("\n"),
+    sw?.agents.length, sw?.toolLog.map(t => [t.name, t.ok, t.summary, t.ms].join("\n")).join("\n\n"), sw?.metrics?.tokens, sw?.metrics?.cachedTokens, sw?.metrics && costText(sw.metrics),
+    m.interrupted && last && !RUN.active ? renderInterrupted(m, sw) : "", (v.artifactIds || []).map(id => { const a = state.artifacts.find(x => x.id === id); return a ? a.name + "\n" + a.version : "" }).join("\n"),
     last, last && RUN.active, s.title, SPEAKING === m.id, CHATX.expanded.has(m.id), CHATX.find.open, KATEX.state, state.settings.artifactCards, state.settings.followUps];
 }
 function renderMessage(m) {
@@ -15392,7 +15404,7 @@ function renderArena() {
       <div class="panel-title"><div><h3>Results</h3><p>${a.status === "running" ? "Running…" : "Complete"}${a.winner ? ` · highest score: <b>${esc(modelLabel(a.winner))}</b>` : ""}</p></div>
         <button class="btn small" data-action="export-arena">Export</button></div>
       <div class="cols2">
-        ${a.entries.map(e => `<div class="agent-card ${e.status} open">
+        ${a.entries.map(e => `<div class="agent-card ${esc(e.status)} open">
           <header>
             <div style="flex:1;min-width:0"><h4 class="nowrap">${esc(modelLabel(e.model))}</h4><p class="mono nowrap">${esc(e.model)}</p></div>
             <div class="row" style="gap:5px;flex:0 0 auto">
