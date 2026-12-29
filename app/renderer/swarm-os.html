@@ -304,7 +304,7 @@ input[type=checkbox]{width:auto;accent-color:var(--accent);cursor:pointer}
 .msg.tool .bubble{border-style:dashed;background:transparent}
 .bubble h2{font-size:16px;margin:14px 0 6px;letter-spacing:-.02em}
 .bubble h3{font-size:14px;margin:12px 0 5px;color:var(--accent)}
-.bubble>*:first-child{margin-top:0}
+.bubble>:first-child,.bubble>div:first-child>:first-child{margin-top:0}.bubble>:last-child,.bubble>div:last-child>:last-child{margin-bottom:0}
 .bubble ul,.bubble ol{margin:6px 0;padding-left:20px}
 .bubble ol{padding-left:26px}.bubble li>:is(ul,ol){margin:2px 0}.bubble li>p{margin:4px 0}
 .bubble li{margin:2px 0}
@@ -493,7 +493,9 @@ body[data-layout=simple] .mobile-nav{display:none!important}
 .simple-foot{margin:8px 4px 0;font-size:11px;color:var(--faint);text-align:center}
 .working-strip{display:flex;align-items:center;gap:10px;min-width:0;margin:0 18px;padding:9px 13px;border:1px solid var(--line);
   border-radius:99px;background:var(--panel);font-size:12px;backdrop-filter:blur(var(--blur))}
-.simple .working-strip{margin:0 var(--simple-gutter)}
+.simple .working-strip{margin:0 var(--simple-gutter)}.working-strip+.simple-wrap{margin-top:10px}
+/* Several long requests scroll in their own box, so the last Allow never ends up behind the composer. */
+.simple>.simple-wrap{max-height:50dvh;overflow-y:auto}
 .strip-chips{display:flex;gap:4px}
 .strip-chip{width:21px;height:21px;border-radius:50%;display:grid;place-items:center;font-size:10px;
   border:1px solid var(--line);background:var(--panel3)}
@@ -508,7 +510,7 @@ body[data-layout=simple] .msg{max-width:100%}
 }
 /* The window can be wide while the chat is narrow (an open artifact dock), so these follow the chat's own width. */
 @container simple (max-width:640px){.simple-model{max-width:140px}.simple-input{flex-wrap:wrap}.simple-input textarea{flex:1 1 100%}.simple-actions{width:100%;justify-content:flex-end}}
-@container simple (max-width:460px){.simple-bar .simple-name,.simple-bar .simple-none{display:none}.simple-model{max-width:110px}}
+@container simple (max-width:460px){.simple-bar .simple-name,.simple-bar .simple-none{display:none}.simple-model{max-width:110px}.simple-bar .row{flex-wrap:nowrap;min-width:0}.simple-bar .row>:not(select){flex:none}.simple-bar .row:last-child{flex:0 1 auto}}
 /* A classic scrollbar takes its width off one side; reserve it on both so messages and composer line up. */
 @media(min-width:701px){.simple-main{scrollbar-gutter:stable both-edges;padding-inline:calc(var(--simple-gutter) - var(--bar-w,0px))}}
 @media print{.side,.topbar,.composer,.mobile-nav,.toast,.simple-bar,.simple-composer{display:none!important}.shell{grid-template-columns:1fr}}
@@ -986,7 +988,7 @@ input:focus-visible,select:focus-visible,textarea:focus-visible{outline:none}
 .shell-empty-actions{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;margin-top:10px}
 
 /* ---- toasts ---- */
-#toast.toast{left:auto;right:max(18px,env(safe-area-inset-right));bottom:calc(18px + env(safe-area-inset-bottom));transform:none;display:grid;gap:8px;justify-items:end;
+#toast.toast{left:auto;right:max(18px,env(safe-area-inset-right));bottom:calc(18px + var(--lift,0px) + env(safe-area-inset-bottom));transform:none;display:grid;gap:8px;justify-items:end;
   width:min(380px,calc(100vw - 24px));max-width:none;padding:0;border:0;background:none;box-shadow:none;border-radius:0;backdrop-filter:none;opacity:1;pointer-events:none;z-index:260}
 .shell-toast{display:flex;align-items:flex-start;gap:10px;max-width:100%;padding:10px 8px 10px 12px;border-radius:12px;pointer-events:auto;text-align:left;
   background:color-mix(in srgb,var(--bg2) 94%,var(--text) 6%);color:var(--text);border:1px solid var(--line2);box-shadow:0 12px 34px rgba(0,0,0,.28);font-size:13px;line-height:1.45;animation:shellIn .2s var(--shell-ease)}
@@ -1053,7 +1055,7 @@ input:focus-visible,select:focus-visible,textarea:focus-visible{outline:none}
 /* ---- phones ---- */
 @media (max-width:940px){
   .stage{padding-left:max(12px,env(safe-area-inset-left));padding-right:max(12px,env(safe-area-inset-right))}
-  #toast.toast{right:12px;left:12px;width:auto;justify-items:stretch;bottom:calc(78px + env(safe-area-inset-bottom))}
+  #toast.toast{right:12px;left:12px;width:auto;justify-items:stretch;bottom:calc(max(78px,var(--lift,0px)) + env(safe-area-inset-bottom))}
   .subtabs button{min-height:40px}
   .gnav button,.side-link{min-height:44px}
 }
@@ -7271,6 +7273,8 @@ async function pullSkillsFromBridge() {
 function renderApprovalBar() {
   const q = state.approvalQueue;
   if (!q.length) return "";
+  const top = $(".simple-wrap")?.scrollTop;
+  if (top) queueMicrotask(() => { const el = $(".simple-wrap"); if (el) el.scrollTop = top });
   return `<div class="banner warn approvals">
     <span>${I.pause}</span>
     <div style="flex:1;min-width:0">
@@ -9655,7 +9659,7 @@ function askHuman(tool, args, who, agentId) {
 }
 async function computeTool(name, a = {}, ctx = {}) {
   if (!ctx.approved && computeNeedsApproval(name, a)) {
-    const ap = await askHuman(name, a, (ctx.label || "The orchestrator") + " · " + computeLabel(), ctx.who?.agentId);
+    const ap = await askHuman(name, a, (ctx.label || "The orchestrator") + " · " + (COMPUTE.kind ? computeLabel() : name === "browser" ? "agent browser" : COMPUTE_KINDS.local.label), ctx.who?.agentId);
     if (!ap.approved) return { ok: false, refused: true, error: "The user declined this. Continue without it and say so." };
     if (ctx.signal?.aborted) return { ok: false, error: STOPPED_BY_YOU };
   }
@@ -9808,7 +9812,7 @@ function markInterrupted() {
 
 function renderInterrupted(m, sw) {
   const all = (sw?.agents || []).filter((a) => !a.resumeOf), done = all.filter((a) => a.status === "done").length;
-  return `<div class="banner warn run-interrupted"><div style="flex:1;min-width:0">This run was interrupted.${all.length ? ` ${done} of ${all.length} agent${all.length === 1 ? "" : "s"} had finished.` : ""}</div><button class="btn small primary" data-action="run-resume" data-msg="${esc(m.id)}">Resume</button><button class="btn small" data-action="run-dismiss" data-msg="${esc(m.id)}">Dismiss</button></div>`;
+  return `<div class="banner warn run-interrupted" style="align-items:center"><div style="flex:1;min-width:0">This run was interrupted.${all.length ? ` ${done} of ${all.length} agent${all.length === 1 ? "" : "s"} had finished.` : ""}</div><button class="btn small primary" data-action="run-resume" data-msg="${esc(m.id)}">Resume</button><button class="btn small" data-action="run-dismiss" data-msg="${esc(m.id)}">Dismiss</button></div>`;
 }
 /* The orchestrator is handed its own run, the way one agent hands over to another: every agent counts as its helper. */
 function resumeBrief(m, sw, question) {
@@ -11317,13 +11321,18 @@ function renderSimple() {
 
 /* A quiet strip that shows the swarm working without turning the simple layout
    into a dashboard. Clicking through opens the full map. */
+const toolCount = (sw) => sw.toolLog.length + (sw.toolLog.length === 1 ? " tool call" : " tool calls");
+function stripText() {
+  if (state.approvalQueue.length) return "Waiting for your answer";
+  return RUN.toolNow ? "Running " + esc(RUN.toolNow) : currentSession().messages.some(m => m.streaming && m.content) ? "Writing" : "Thinking";
+}
 function renderWorkingStrip(sw, busy) {
   const agents = sw?.agents || [];
   const done = agents.filter(a => a.status === "done").length;
   return `<div class="working-strip">
     <div class="row" style="gap:8px;align-items:center;flex:1;min-width:0">
       ${busy ? `<span class="typing"><i></i><i></i><i></i></span>` : `<span class="pill ok">done</span>`}
-      <span class="nowrap" style="font-size:12px">${agents.length ? `${done}/${agents.length} agents` : "thinking"}${sw?.toolLog?.length ? ` · ${sw.toolLog.length} tool calls` : ""}</span>
+      <span class="nowrap" style="font-size:12px">${agents.length ? `${done}/${agents.length} agents` : stripText()}${sw?.toolLog?.length ? ` · ${toolCount(sw)}` : ""}</span>
       ${busy && RUN.waiting ? `<span class="nowrap subtle" id="waitNote" role="status">${esc(waitText())}</span>` : ""}
       <div class="strip-chips">
         ${agents.slice(-6).map(a => `<span class="strip-chip ${esc(a.status)}" title="${esc(ROLES[a.role]?.label || a.role)} · ${esc(a.ref || a.model)} · ${RUNS_LABEL[runsStatus(a)] || esc(a.status)}">${runsIcon(a.role)}</span>`).join("")}
@@ -11775,8 +11784,9 @@ async function verifyDoD(dod, work) {
       summary: String(j.summary || "")
     };
   } catch (e) {
-    dod.criteria.forEach(c => { if (c.status === "pending") c.note = "Verifier failed: " + (e.message || e) });
-    return { verifiedAt: ts(), verifier: "failed", met: 0, unmet: 0, partial: 0, pending: dod.criteria.length, summary: "Verification could not run: " + (e.message || e) };
+    // Said once, under the list. A reply that was not JSON is no news about the work, and its parser message helps nobody.
+    const why = e instanceof SyntaxError ? "the checking model did not answer in a form the app can read. Another verifier model in Settings may do better." : String(e.message || e);
+    return { verifiedAt: ts(), verifier: "failed", met: 0, unmet: 0, partial: 0, pending: dod.criteria.length, summary: "Nothing was checked: " + why };
   }
 }
 
@@ -11836,8 +11846,10 @@ async function executeToolCall(call, swarm) {
   let result;
   // A command, page or connected tool must not hold a stopped run open. Agents stop by themselves.
   const leaf = COMPUTE_TOOL_NAMES.has(name) || name.startsWith("mcp__") || name === "web_search" || name === "fetch_url";
+  RUN.toolNow = name === "run_command" ? "a command" : name.replace(/^mcp__/, "").replace(/_+/g, " ");
   try { const p = dispatchTool(name, args, swarm); result = await (leaf ? ctxRace(p, [RUN.abort?.signal], () => ctxDropApprovals()) : p) }
   catch (e) { result = { ok: false, error: RUN.abort?.signal.aborted ? STOPPED_BY_YOU : String(e && e.message || e) } }
+  RUN.toolNow = "";
   entry.ms = Math.round(performance.now() - t0);
   entry.ok = result?.ok !== false;
   entry.summary = toolSummary(name, args, result);
@@ -12298,7 +12310,7 @@ async function runOrchestrator(userText, attachments = [], { resume } = {}) {
 
   if (stoppedReason === "budget") finalText = (assistant.content || "") + "\n\n---\n\n**Budget ceiling reached** at " + fmtMoney(RUN.metrics.cost) + ". Raise the ceiling in Settings, or turn off *Stop on budget*, then continue.";
   if (stoppedReason === "hops") finalText = (assistant.content || "") + "\n\n---\n\n**Hop limit reached** (" + s.maxHops + " orchestration rounds). The swarm did work but never produced a final answer — raise *Max hops* in Settings or narrow the request.";
-  if (stoppedReason === "stopped") finalText = (assistant.content || "") + "\n\n---\n\n**Stopped.** Partial work above; the swarm's agents are on the Swarm tab.";
+  if (stoppedReason === "stopped") finalText = (assistant.content ? assistant.content + "\n\n---\n\n**Stopped.** The answer above is not finished." : "**Stopped** before there was an answer.") + (swarm.agents.length ? " What the agents did so far is on the Swarm map." : "");
 
   assistant.content = finalText || assistant.content || "_No response text was returned._";
   if (s.critiqueRevise && !stoppedReason && assistant.content.length > 200) {
@@ -12364,7 +12376,7 @@ async function runOrchestrator(userText, attachments = [], { resume } = {}) {
 }
 
 function stopRun() {
-  if (RUN.abort) { RUN.abort.abort(); ctxDropApprovals(); toast("Stopping after the current request…"); }
+  if (RUN.abort) { RUN.abort.abort(); ctxDropApprovals(); toast("Stopping."); }
   else toast("Nothing is running.");
 }
 
@@ -15622,8 +15634,8 @@ function messageHtml(m) {
   const act = (a, t, label, extra = "") => `<button data-action="${a}" data-msg="${mid}" title="${t}" aria-label="${t}" ${extra}>${label}</button>`;
   return `<div class="msg assistant" data-mid="${mid}">
     <div class="msg-meta"><span>Orchestrator</span><span>${esc(v.model || "")}</span><span>${fmtTime(v.created || m.created)}</span>
-      ${sw?.agents.length ? `<span class="pill accent">${sw.agents.length} agents</span>` : ""}
-      ${sw?.toolLog.length ? `<span class="pill info">${sw.toolLog.length} tool calls</span>` : ""}
+      ${sw?.agents.length ? `<span class="pill accent">${sw.agents.length} agent${sw.agents.length === 1 ? "" : "s"}</span>` : ""}
+      ${sw?.toolLog.length ? `<span class="pill info">${toolCount(sw)}</span>` : ""}
       ${m.streaming ? `<span class="typing"><i></i><i></i><i></i></span>` : sw?.metrics?.tokens ? `<span>${fmtNum(sw.metrics.tokens)} tokens</span>${sw.metrics.cachedTokens ? `<span>${fmtNum(sw.metrics.cachedTokens)} cached</span>` : ""}<span>${esc(costText(sw.metrics))}</span>` : ""}
     </div>
     <div class="bubble">
@@ -18536,7 +18548,7 @@ async function boot() {
       await applyFreeLineup(true);
       state.settings.freeAutoSetup = false;
       await saveSettings();
-      setTimeout(() => toast("No paid keys found — running free on " + refLabel(state.settings.orchestratorModel) + ". See Free AI for options."), 400);
+      setTimeout(() => { const r = parseRef(state.settings.orchestratorModel); toast("No paid key found, so it runs for free on " + (modelLabel(r.model) || r.model) + " from " + providerCfg(r.provider).label + ". See Free AI for more.") }, 400);
     }
   }
 
@@ -20432,6 +20444,7 @@ function shellToast(msg, opts) {
   x.className = "shell-toast-x"; x.type = "button"; x.setAttribute("aria-label", "Dismiss"); x.innerHTML = I.x;
   x.addEventListener("click", (e) => { e.stopPropagation(); shellToastDrop(t) });
   el.append(x);
+  host.style.setProperty("--lift", ($(".simple-composer")?.offsetHeight || 0) + "px");   // never over the Send button
   ui.toasts.push(t); host.append(el); host.classList.add("show");
   while (ui.toasts.length > 4) shellToastDrop(ui.toasts.find((x) => !x.sticky) || ui.toasts[0]);
   shellToastArm(t, ms);
@@ -20811,7 +20824,7 @@ function setupKeyForm() {
 }
 function setupLast() {
   const s = state.settings, keys = Object.values(state.keys).some(Boolean);
-  return `<div class="setup" data-setup><h2>Almost done.</h2>
+  return `<div class="setup" data-setup><h2 tabindex="-1" style="outline:0">Almost done.</h2>
     ${SETUP.note ? `<div class="banner ok" role="status"><span>${I.circleCheck}</span><div>${esc(SETUP.note)}</div></div>` : ""}
     <label class="check"><input type="checkbox" data-action-change="free-toggle" ${s.freeMode ? "checked" : ""}><span><b>Free mode</b><br>Only use models that cost nothing. They can be slower and run out for the day. Turn it off to use paid models too.</span></label>
     <div class="setup-day"><label for="setupDay">Most to spend in a day ($)</label><input id="setupDay" type="number" min="0" step="0.25" inputmode="decimal" value="${esc(s.routeDayBudget || 0)}" data-set-num="routeDayBudget"></div><p>${s.routeBudgetAction === "free" ? "After that, only free models are used that day." : "Work stops when a day reaches this amount."} 0 means no daily limit.</p>
@@ -20846,6 +20859,7 @@ async function setupDoneWith(note) {
   setupForget(); Object.assign(SETUP, { step: "last", note });
   state.settings.setupDone = true; await saveSettings(); render();
   const box = $("[data-setup]")?.closest(".messages,.simple-main,.shell-sheet-body"); if (box) box.scrollTop = 0;
+  $("[data-setup] h2")?.focus({ preventScroll: true });   // the form that had the focus is gone
 }
 /* Is this key good? Asks the provider's own model list, or its key page where it has one, and nothing that is billed. The key
    goes to that provider's own address only, never follows a redirect, and no answer text is shown, since it may repeat the key.
@@ -20915,7 +20929,7 @@ async function setupSave(pid, key, r) {
   if (id) for (const k of FREE_SLOTS) if (!setupSlotOk(s[k])) s[k] = makeRef(pid, id);
   loadModels(true, pid);
   await logEvent("api", p.label + " key saved in setup", { level: "info" });
-  await setupDoneWith(r.kind === "ok" ? p.label + ": " + r.text : p.label + " is saved, but the key is not proven yet. Send a message to find out.");
+  await setupDoneWith(r.kind === "ok" ? p.label + ": " + r.text.replace(/^T/, "t") : p.label + " is saved, but the key is not proven yet. Send a message to find out.");
 }
 document.addEventListener("submit", e => { if (e.target.matches?.("[data-setup-form]")) { e.preventDefault(); setupCheck() } });
 
