@@ -12304,12 +12304,37 @@ function notifyApproval(tool, label) {
   if (/^You\b/.test(l)) return;                                  // your own click in the tool scratchpad
   notifyUser("needs-you", "The swarm needs you", (own || Object.values(ROLES).find(r => l.startsWith(r.label + " ("))?.label || "An agent") + " wants to " + (Object.hasOwn(NOTIFY_ASKS, tool) ? NOTIFY_ASKS[tool] : "use a tool"));
 }
-/* The Mac app's Dock badge. Every change to a run or an approval ends in a render. */
+/* The Mac app's Dock badge, menu bar line and window title. Every change to a run or an approval ends in a render. */
 let _shellBusy = "";
 function shellBusy() {
   if (!NATIVE?.setBusy) return;
-  const b = { active: !!RUN.active, waiting: state.approvalQueue.length + (WF.gate ? 1 : 0) }, k = b.active + "/" + b.waiting;
+  const m = RUN.metrics, b = { active: !!RUN.active, waiting: state.approvalQueue.length + (WF.gate ? 1 : 0), agents: 0, cost: 0, unknown: false };
+  if (b.active) {
+    for (const sw of state.swarms) if (sw.status === "running") b.agents += (sw.agents || []).filter(a => a.status === "running").length;
+    b.cost = m.cost < .01 ? m.cost : Math.round(m.cost * 100) / 100; b.unknown = !!m.unknownCalls;
+  }
+  const title = state.sessions.find(s => s.id === state.currentSessionId)?.title || "", k = Object.values(b).join("/");
+  document.title = title && title !== "New session" ? title.slice(0, 80) + " - " + APP : APP;
   if (k !== _shellBusy) { _shellBusy = k; NATIVE.setBusy(b) }
+}
+/* What the Mac app's menus, its shortcut and files opened with it ask for. Files wait for one another, so there is one question at a time. */
+let _shellFiles = Promise.resolve();
+function shellCommand(c) {
+  switch (c?.name) {
+    case "new-chat": return newSession();
+    case "quick-ask": return shellQuickAsk();
+    case "stop": return RUN.active ? stopRun() : undefined;
+    case "import": return doAction("import-workspace-click");
+    case "export": return doAction("export-workspace");
+    case "file": return _shellFiles = _shellFiles.then(() => importOpened(c.file)).catch(e => toast("Could not import: " + e.message, { kind: "error" }));
+  }
+}
+function shellQuickAsk() {
+  if (state.cmdkOpen) closeCmdk();
+  if (DLG.kind === "dock") dockClose();
+  state.chatsOpen = state.sideDrawer = false;
+  if (!RUN.active && currentSession().messages.length) newSession(); else if (!$("#chatInput")) go("orchestrator"); else render();
+  $("#chatInput")?.focus();
 }
 function beep() {
   try {
@@ -14468,7 +14493,7 @@ const DATA_WORDS = { sessions: ["chat", "chats"], swarms: ["swarm run", "swarm r
 function dataCounts(n) { return DATA_STORES.filter(k => n[k]).map(k => fmtInt(n[k]) + " " + DATA_WORDS[k][n[k] === 1 ? 0 : 1]).join(", ") }
 const fmtInt = n => Number(n || 0).toLocaleString("en-US");
 /* Shows what is in the file and asks what to do with it. Resolves to "merge", "replace" or null. */
-function askImport(clean, name) {
+function askImport(clean, name, one = false) {
   return new Promise(resolve => {
     const n = Object.fromEntries(DATA_STORES.map(k => [k, clean.stores[k].length])), here = Object.fromEntries(DATA_STORES.map(k => [k, (state[STORE_STATE[k] || k] || []).length]));
     const on = clean.stores.skills.filter(s => s.enabled).length, el = document.createElement("dialog"); let answer = null;
@@ -14476,9 +14501,9 @@ function askImport(clean, name) {
     const draw = sure => {
       el.innerHTML = sure ? `<h3>Replace everything?</h3><p>This removes what is here now: ${esc(dataCounts(here) || "nothing yet")}. A safety copy is kept first, under Settings, Backup.</p>
         <div class="row"><button class="btn danger" value="replace">Replace everything</button><button class="btn" value="back">Back</button></div>`
-        : `<h3>Import ${esc(name)}</h3><p>${esc(dataCounts(n) || "Settings only")}. Merge with what is here?</p>
-        <p class="subtle">A file never changes your keys, addresses, approvals or spending limits. Its automations and MCP servers arrive switched off.${on ? ` ${on} of its skills ${on === 1 ? "is" : "are"} switched on and will guide your agents.` : ""}${clean.dropped ? ` ${fmtInt(clean.dropped)} damaged or repeated ${clean.dropped === 1 ? "entry is" : "entries are"} left out.` : ""}</p>
-        <div class="row"><button class="btn primary" value="merge" autofocus>Merge</button><button class="btn" value="sure">Replace everything</button><button class="btn ghost" value="">Cancel</button></div>`;
+        : `<h3>Import ${esc(name)}</h3><p>${esc(dataCounts(n) || "Settings only")}. ${one ? "Add it to" : "Merge with"} what is here?</p>
+        <p class="subtle">A file never changes your keys, addresses, approvals or spending limits.${one ? "" : " Its automations and MCP servers arrive switched off."}${on ? ` ${on} of its skills ${on === 1 ? "is" : "are"} switched on and will guide your agents.` : ""}${clean.dropped ? ` ${fmtInt(clean.dropped)} damaged or repeated ${clean.dropped === 1 ? "entry is" : "entries are"} left out.` : ""}</p>
+        <div class="row"><button class="btn primary" value="merge" autofocus>${one ? "Add" : "Merge"}</button>${one ? "" : `<button class="btn" value="sure">Replace everything</button>`}<button class="btn ghost" value="">Cancel</button></div>`;
     };
     el.addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return; if (b.value === "sure" || b.value === "back") return draw(b.value === "sure"); answer = b.value || null; el.close() });
     el.addEventListener("close", () => { el.remove(); resolve(answer) });
@@ -14490,6 +14515,22 @@ async function importWorkspace(json, name = "a workspace") {
   try { clean = importClean(JSON.parse(json)) } catch (e) { toast(e instanceof SyntaxError ? "That is not valid JSON." : e.message, { kind: "error" }); return }
   const mode = await askImport(clean, name); if (!mode) return;
   return applyWorkspace(clean, mode);
+}
+/* A file opened with the Mac app: a workspace, a run, or any text file as a workspace file. Always asks first, in the same question as an import. */
+async function importOpened(file) {
+  const name = String(file?.name || "file").slice(0, 200), text = String(file?.content ?? "");
+  let j = null; if (/\.json$/i.test(name)) try { j = JSON.parse(text) } catch { }
+  const list = k => Array.isArray(j?.[k]);
+  if (/^swarm-os/.test(j?.format) || list("sessions") || list("swarms")) return importWorkspace(text, name);
+  let one;
+  if (list("agents") && j.objective) one = { swarms: [j] };
+  else {
+    const rec = await readFileRecord(new File([text], name, { type: "text/plain" }));
+    if (state.files.some(x => x.hash && x.hash === rec.hash && x.name === name)) return toast(name + " is in your files already.");
+    one = { files: [{ ...rec, text, summary: text.slice(0, 400) }] };       // the reader stops at 3 MB, the shell at 5
+  }
+  const clean = importClean(one);
+  if (await askImport(clean, name, true)) return applyWorkspace(clean, "merge");
 }
 /* Merge keeps every record that is here already; replace swaps everything. Both are one step: it all lands or nothing does. */
 async function applyWorkspace(clean, mode, trusted = false) {
@@ -17697,6 +17738,7 @@ async function boot() {
   if (state.settings.mpRoom) mpJoin(state.settings.mpRoom);
   chromeAiProbe().then((st) => { if (st === "available") scheduleRender(0) });
   addEventListener("pagehide", () => { if (MP.room || MP.rtc.size) mpBroadcast({ t: "bye" }) });
+  NATIVE?.onCommand?.(shellCommand);
   await logEvent("boot", APP + " " + APP_VERSION + " ready", { level: "info", storage: DB.fallback ? "localStorage" : "IndexedDB" });
   console.log(`%c${APP} ${APP_VERSION}`, "font-weight:700", "— orchestrator + swarm harness ready.");
 }
@@ -20092,6 +20134,7 @@ else boot();
 
 /* Exposed for debugging from the console and for the self-test harness. */
 window.SWARM = {
+  shellBusy,
   ROUTE_STRATEGIES, routeStrategy, routeTask, routeTiers, freeLadder, modelStrength, needsEscalation, cascadeUp, orchModelFor, routeCounts, s1Endpoint,
   CHROMEAI, chromeAiProbe, WEBLLM, callWebLLM, HORDE, callHorde, hordePrompt, plainMessages,
   MP, mpJoin, mpLeave, mpSay, mpHeartbeat, mpBoardSnapshot, mpBroadcast, callPeer, mpCreateInvite, mpAnswerInvite, mpFinishInvite, mpSharedModels, mpPeerModels, mpEncode, mpDecode,

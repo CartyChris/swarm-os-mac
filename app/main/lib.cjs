@@ -127,4 +127,78 @@ function busyDisplay({ active, waiting }, focused, platform = process.platform) 
   return { badge: focused ? 0 : waiting, progress: platform === "darwin" ? null : active ? 2 : -1 };
 }
 
-module.exports = { leavePrompt, closeWithin, crashCounter, crashPrompt, scrub, createLog, errorLine, sameOrigin, isAppFrame, navPolicy, allowPermission, cleanNotice, cleanBusy, busyDisplay };
+/* ------------------------------------------------- the menu bar and the Dock */
+/* What the page says about a run, for the status line: counts and one amount, nothing it could write a sentence with. */
+function cleanStatus(b) {
+  const cost = Number(b && b.cost);
+  return { ...cleanBusy(b), agents: Math.max(0, Math.min(999, Math.trunc(Number(b && b.agents)) || 0)), cost: cost > 0 && cost < 1e6 ? cost : 0, unknown: !!(b && b.unknown) };
+}
+function trayState({ active, waiting, agents, cost, unknown }) {
+  const known = cost > 0 && cost < 0.01 ? "under $0.01" : "$" + cost.toFixed(2);
+  const spent = !active ? "" : ", " + (!unknown ? known : cost ? known + " + unknown" : "cost unknown");
+  if (waiting) return { state: "needsYou", text: waiting + (waiting === 1 ? " approval" : " approvals") + " waiting for you" + spent };
+  if (!active) return { state: "idle", text: "Nothing is running" };
+  return { state: "working", text: (agents ? agents + (agents === 1 ? " agent working" : " agents working") : "Working") + spent };
+}
+
+/* Zoom levels are Chromium's: 0 is 100 %, each whole step is 20 %. */
+const zoomLevel = (n) => Math.max(-3, Math.min(5, Number(n) || 0));
+
+/* The page may not be listening yet. Keeps the newest command and the first eight files. */
+const MAX_FILES = 8;
+function queueCommand(queue, cmd) {
+  if (cmd.name !== "file") return [cmd, ...queue.filter((c) => c.name === "file")];
+  return queue.filter((c) => c.name === "file").length < MAX_FILES ? [...queue, cmd] : queue;
+}
+
+const QUICK_ASK_KEYS = [
+  ["CommandOrControl+Alt+Space", "Option-Command-Space"], ["Control+Alt+Space", "Control-Option-Space"],
+  ["Shift+CommandOrControl+Space", "Shift-Command-Space"], ["CommandOrControl+Alt+J", "Option-Command-J"]
+];
+
+/* ----------------------------------------------------------- opened files */
+const MAX_OPEN = 5 * 1024 * 1024;
+/* { name, content } or { name, error }. Never the path: the page has no use for it. */
+async function readTextFile(file, { fs = nodeFs.promises } = {}) {
+  const name = line(path.basename(String(file)), 200) || "file";
+  try {
+    const st = await fs.stat(file);
+    if (!st.isFile()) return { name, error: "It is not a file." };
+    if (st.size > MAX_OPEN) return { name, error: "It is larger than 5 MB. File > Import Workspace... takes larger ones." };
+    const bytes = (await fs.readFile(file)).subarray(0, MAX_OPEN);
+    let content = null; try { content = new TextDecoder("utf-8", { fatal: true }).decode(bytes); } catch { /* not UTF-8 */ }
+    return content === null || content.includes("\0") ? { name, error: "It is not a plain text file." } : { name, content };
+  } catch { return { name, error: "It could not be read." }; }
+}
+
+/* ---------------------------------------------------------------- updates */
+const RELEASES = "https://github.com/CartyChris/swarm-os-mac/releases";
+const UPDATE_URL = "https://api.github.com/repos/CartyChris/swarm-os-mac/releases/latest";
+const parseVersion = (v) => {
+  const m = typeof v === "string" && /^v?(\d{1,6})\.(\d{1,6})\.(\d{1,6})(-[0-9A-Za-z.-]{1,60})?(?:\+[0-9A-Za-z.-]{1,60})?$/.exec(v);
+  return m ? { nums: [+m[1], +m[2], +m[3]], pre: m[4] || "" } : null;
+};
+/* 1, 0 or -1, or null when either is not a version. Two pre-releases of one version count as equal. */
+function compareVersions(a, b) {
+  const x = parseVersion(a), y = parseVersion(b); if (!x || !y) return null;
+  for (let i = 0; i < 3; i++) if (x.nums[i] !== y.nums[i]) return x.nums[i] > y.nums[i] ? 1 : -1;
+  return Math.sign(!x.pre - !y.pre);
+}
+/* Reads GitHub's answer. The address to open is built here from a checked version, never taken from the answer. */
+function updateAnswer(status, body, current) {
+  if (status === 404) return { kind: "none" };
+  const tag = body && body.tag_name, order = status === 200 ? compareVersions(tag, current) : null;
+  if (order === null) return { kind: "error" };
+  if (order < 1 || parseVersion(tag).pre || body.prerelease || body.draft) return { kind: "newest" };
+  return { kind: "newer", version: tag.replace(/^v/, ""), url: RELEASES + "/tag/" + encodeURIComponent(tag) };
+}
+function updatePrompt(a, current) {
+  if (a.kind === "newer") return { type: "info", buttons: ["Download", "Release Notes", "Later"], defaultId: 0, cancelId: 2, noLink: true, message: "Version " + a.version + " is available", detail: "You have " + current + ". Both buttons open its release page in your browser. Nothing is installed by itself." };
+  const [message, detail] = a.kind === "newest" ? ["You have the newest version", "SWARM OS " + current] : a.kind === "none" ? ["No release has been published yet", "You have " + current + "."] : ["Could not check for updates", "GitHub did not answer as expected. Check your connection and try again later."];
+  return { type: "info", buttons: ["OK"], defaultId: 0, noLink: true, message, detail };
+}
+/* A time in the future is from a clock that was wrong, so it does not hold the check back. */
+const dayPassed = (last, now = Date.now()) => !(last > 0 && last <= now && now - last < 864e5);
+
+module.exports = { leavePrompt, closeWithin, crashCounter, crashPrompt, scrub, createLog, errorLine, sameOrigin, isAppFrame, navPolicy, allowPermission, cleanNotice, cleanBusy, busyDisplay,
+  cleanStatus, trayState, zoomLevel, queueCommand, QUICK_ASK_KEYS, readTextFile, UPDATE_URL, compareVersions, updateAnswer, updatePrompt, dayPassed };
