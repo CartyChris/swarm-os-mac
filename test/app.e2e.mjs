@@ -1378,8 +1378,26 @@ test("full desktop: XFCE streams live over VNC through pfterm, view only until y
 });
 
 /* ---- agents passing work on ---- */
+/* A second model server on this computer, "LM Studio": work given to one local model is only ever handed to another one here.
+   The bridge says it is there and answers for it; `online` counts what went to a public service instead. */
+async function secondLocal(answer) {
+  const models = ["backup"], hello = (u) => u.pathname === "/v1/hello" && u.origin === bridge.url, proxy = (u) => u.pathname === "/v1/proxy" && u.origin === bridge.url, pub = (u) => u.hostname === "gen.pollinations.ai";
+  const out = { online: 0 };
+  await page.route(pub, (r) => { out.online++; return r.fulfill({ status: 200, contentType: "application/json", headers: { "Access-Control-Allow-Origin": "*" }, body: JSON.stringify({ choices: [{ index: 0, message: { role: "assistant", content: "WENT ONLINE" }, finish_reason: "stop" }] }) }); });
+  await page.route(proxy, (r) => {
+    const p = r.request().postDataJSON();
+    return p.target === "http://127.0.0.1:1234/v1/chat/completions" ? r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ choices: [{ index: 0, message: { role: "assistant", content: answer(JSON.stringify(p)) }, finish_reason: "stop" }] }) }) : r.fallback();
+  });
+  // The app looks for local servers again every 20 seconds, so the bridge has to keep saying so.
+  await page.route(hello, async (r) => { const res = await r.fetch(), j = await res.json(); j.localServers.push({ provider: "lmstudio", name: "LM Studio", url: "http://127.0.0.1:1234/v1", models }); return r.fulfill({ response: res, json: j }); });
+  await page.evaluate(() => SWARM.bridgeHello(true));
+  assert.ok(await page.evaluate(() => SWARM.state.bridge.localServers.some((l) => l.provider === "lmstudio")));
+  out.off = async () => { await page.unroute(hello); await page.unroute(proxy); await page.unroute(pub); await page.evaluate(() => SWARM.bridgeHello(true)); };
+  return out;
+}
+let online = 0;     // requests the last handover sent to a public service
 async function handover(fn, arg) {
-  await page.route("https://gen.pollinations.ai/v1/chat/completions", (r) => r.fulfill({ status: 200, contentType: "application/json", headers: { "Access-Control-Allow-Origin": "*" }, body: JSON.stringify({ choices: [{ index: 0, message: { role: "assistant", content: "BACKUP GOT " + (String(r.request().postData()).match(/MARK-[A-Z]+/g) || []).join(" ") }, finish_reason: "stop" }] }) }));
+  const local = await secondLocal((sent) => "BACKUP GOT " + (sent.match(/MARK-[A-Z]+/g) || []).join(" "));
   try {
     return await page.evaluate(async ({ body, arg }) => {
       const s = SWARM.state.settings, keep = { ...s };
@@ -1389,7 +1407,7 @@ async function handover(fn, arg) {
       const own = !SWARM.RUN.active; SWARM.RUN.abort = null;
       try { return await (0, eval)("(" + body + ")")(sw, s, arg) } finally { for (const k of Object.keys(s)) delete s[k]; Object.assign(s, keep); if (own) SWARM.RUN.abort = null }
     }, { body: fn.toString(), arg });
-  } finally { await page.unroute("https://gen.pollinations.ai/v1/chat/completions"); }
+  } finally { await local.off(); online = local.online; }
 }
 
 test("context: a brief too long for the model is pruned to its real window and still answered", async (t) => {
@@ -1413,6 +1431,7 @@ test("handoff: an empty answer, a missing model and used-up tool rounds never en
   assert.deepEqual([r[0].status, r[0].by, r[1].status, r[1].by], ["done", true, "done", true], JSON.stringify(r));
   assert.match(r[0].output, /BACKUP GOT MARK-TASK/); assert.match(r[1].output, /BACKUP GOT MARK-TASK/);
   assert.equal(r[2].output, "WRAPPED UP with its steps"); assert.equal(r[2].by, false);
+  assert.equal(online, 0, "work given to a model on this computer went online, with public services on");
 });
 
 test("handoff: when the orchestrator's own model dies mid-run, another one gets its results and finishes", async (t) => {
@@ -1632,7 +1651,7 @@ test("Linux in this browser (unkernel): boots, runs commands, exchanges files", 
 
 test("never lose work: an agent that hits a usage limit hands off and another model finishes it", async (t) => {
   if (skip) return t.skip(skip);
-  await page.route("https://gen.pollinations.ai/v1/chat/completions", (r) => r.fulfill({ status: 200, contentType: "application/json", headers: { "Access-Control-Allow-Origin": "*" }, body: JSON.stringify({ choices: [{ index: 0, message: { role: "assistant", content: "Continuing from the partial work: DONE BY BACKUP" }, finish_reason: "stop" }] }) }));
+  const local = await secondLocal(() => "Continuing from the partial work: DONE BY BACKUP"); t.after(() => local.off());
   const r = await page.evaluate(async () => {
     const sw = SWARM.state.swarms[0] || null;
     SWARM.RUN.abort = null;   // not inside a run: no stale stop signal
@@ -1650,7 +1669,6 @@ test("never lose work: an agent that hits a usage limit hands off and another mo
   const m = await page.evaluate(() => { const sw = SWARM.state.swarms[0] || (SWARM.state.swarms.unshift({ id: "swarm_e2e", agents: [], objective: "e2e", created: new Date().toISOString() }), SWARM.state.swarms[0]); sw.agents.push({ id: "agent_x", role: "coder", status: "running", output: "half done", task: "t" }); SWARM.markInterrupted(); const a = sw.agents.find((x) => x.id === "agent_x"); sw.agents = sw.agents.filter((x) => x.id !== "agent_x"); return a; });
   assert.equal(m.status, "interrupted");
   assert.equal(m.output, "half done");
-  await page.unroute("https://gen.pollinations.ai/v1/chat/completions");
 });
 
 test("multiplayer: windows in a room lend each other models; WebRTC pairs another machine by two codes", async (t) => {
