@@ -4,6 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>SWARM OS — Agentic Super Harness</title>
+<meta name="swarm-os" content="app">
+<meta name="swarm-build" content="">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#05070d">
 <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
@@ -92,7 +94,7 @@ a{color:var(--blue)}
 /* ---------- layout: shell = side menu + (top bar, stage) ---------- */
 :root{--side-w:220px;--top-h:52px}
 html[data-side=collapsed]{--side-w:62px}
-.shell{min-height:100dvh;display:grid;grid-template-columns:var(--side-w) minmax(0,1fr);transition:grid-template-columns .18s ease}
+.shell{min-height:100dvh;display:grid;grid-template-columns:var(--side-w) minmax(0,1fr)}
 .main{min-width:0;display:flex;flex-direction:column}
 .stage{padding:var(--pad);max-width:var(--maxw);margin:0 auto;width:100%;display:grid;grid-template-columns:minmax(0,1fr);gap:var(--gap);align-content:start;min-width:0}
 .side{position:sticky;top:0;height:100dvh;display:flex;flex-direction:column;gap:8px;padding:10px 9px;border-right:1px solid var(--line);
@@ -553,6 +555,8 @@ body.dock-resizing .dock-frame{pointer-events:none}
 @media (max-width:899px){.dock{left:0;width:auto}.dock-pill{bottom:84px}}
 
 /* ---- chats drawer, message actions, runner, slash menu */
+.sr-only{position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+:is(.dock,.chats-drawer,.side):focus-visible{outline:none}
 .chats-scrim{position:fixed;inset:0;z-index:74;background:rgba(0,0,0,.35)}
 .chats-drawer{position:fixed;top:0;left:0;bottom:0;width:min(340px,88vw);z-index:75;display:flex;flex-direction:column;background:var(--panel2);border-right:1px solid var(--line2);box-shadow:18px 0 60px rgba(0,0,0,.4);backdrop-filter:blur(var(--blur))}
 .chats-head{display:flex;justify-content:space-between;align-items:center;padding:14px 12px 10px;font-size:15px}
@@ -577,6 +581,7 @@ body.dock-resizing .dock-frame{pointer-events:none}
 .msg:hover .msg-actions,.msg-actions:focus-within{opacity:1}
 @media (hover:none){.msg-actions{opacity:.85}}
 .msg.user .msg-actions{justify-content:flex-end}
+html[data-run] .msg-actions.idle-only,html[data-run] .msg-actions .idle-only{display:none}
 .msg-actions button{background:none;border:0;color:var(--muted);cursor:pointer;font-size:13px;padding:4px 6px;border-radius:7px;line-height:1}
 .msg-actions button:hover:not(:disabled){color:var(--text);background:var(--panel3)}
 .msg-actions button.on{color:var(--accent);background:color-mix(in srgb,var(--accent) 16%,transparent)}
@@ -1098,6 +1103,7 @@ html[data-glass] .board-col{box-shadow:0 1px 2px rgba(0,0,0,.08)}
   </div>
 </div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
+<div class="sr-only" id="srStatus" role="status" aria-live="polite"></div>
 <script type="text/plain" id="bridgeSource">
 #!/usr/bin/env node
 /*
@@ -7897,7 +7903,7 @@ function memoryRow(m) {
       ${sess ? ` · <a class="xref" data-goto="session:${sess.id}">${I.messageSquare} ${esc(sess.title.slice(0, 26))}</a>` : ""}</p></div>
     <div class="row" style="gap:4px;flex:none">
       ${m.kind === "dream" ? `<button class="btn tiny" data-action="dream-chat" data-id="${m.id}" title="Put it in the chat box">→ chat</button><button class="btn tiny" data-action="dream-keep" data-id="${m.id}" title="Keep as a normal memory">keep</button>` : `<button class="btn tiny ${m.pinned ? "primary" : ""}" data-action="mem-pin" data-id="${m.id}" title="Pinned memories are always recalled">${m.pinned ? "pinned" : "pin"}</button>`}
-      <button class="btn tiny ghost" data-del-memory="${m.id}" title="Forget">${I.x}</button>
+      <button class="btn tiny ghost" data-del-memory="${m.id}" title="Forget" aria-label="Forget this memory">${I.x}</button>
     </div>
   </div>`;
 }
@@ -10544,7 +10550,7 @@ function renderSimple() {
       </div>
       <p class="simple-foot">
         <span id="chatMeter"></span>
-        ${busy ? `hop ${RUN.hop} · ${RUN.metrics.agents} agents · ${fmtMoney(RUN.metrics.cost)}` : `${ready.length} provider${ready.length === 1 ? "" : "s"} · ${(state.skills || []).filter(x => x.enabled).length} skill${(state.skills || []).filter(x => x.enabled).length === 1 ? "" : "s"} active`}
+        ${busy ? `<span data-run-line>${runLine()}</span>` : `${ready.length} provider${ready.length === 1 ? "" : "s"} · ${(state.skills || []).filter(x => x.enabled).length} skill${(state.skills || []).filter(x => x.enabled).length === 1 ? "" : "s"} active`}
         ${jevReady() ? ` · <span title="Jev is routing, judging and gating this run">Jev on</span>` : ""}
       </p>
     </footer>
@@ -11448,7 +11454,7 @@ async function runOrchestrator(userText, attachments = []) {
             assistant.content = full; state.livePreview = extractLiveHtml(full) || state.livePreview;
             liveFromText("msg:" + assistant.id, full, { source: "Orchestrator", sessionId: session.id, swarmId: swarm.id, base: session.title });
           }
-          scheduleRender(120);
+          scheduleStream(assistant);
         },
         onToolDelta: calls => liveFromToolCalls("msg:" + assistant.id + ":h" + RUN.hop, calls, { source: "Orchestrator", sessionId: session.id, swarmId: swarm.id })
       });
@@ -11960,7 +11966,7 @@ function dockMount() {
       <pre class="dock-code" data-role="code"><code></code></pre>
       <div class="dock-empty" data-role="empty">Nothing here yet. Ask for an app, a game, a page, a diagram or a document and it appears here as it is written.</div>
     </div>`;
-  document.body.appendChild(root);
+  document.body.appendChild(root); nameControls(root);
   const pill = document.createElement("button");
   pill.id = "dockPill"; pill.className = "dock-pill"; pill.hidden = true;
   pill.addEventListener("click", () => dockOpen(true));
@@ -11998,7 +12004,6 @@ function dockMount() {
     LIVE.active = b.dataset.dockOpen; LIVE.version = null; LIVE.follow = false; LIVE.pickedAt = Date.now(); LIVE.lastSrc = "";
     dockOpen(true);
   }, true);
-  document.addEventListener("keydown", e => { if (e.key === "Escape" && LIVE.full) { LIVE.full = false; dockSchedule(true) } });
   return LIVE.dom;
 }
 function dockOpen(user) {
@@ -12049,6 +12054,7 @@ function dockUpdate(force) {
   d.root.hidden = !shown;
   d.root.classList.toggle("full", LIVE.full || (shown && narrow));
   d.pill.hidden = shown || !list.length;
+  dialogSync();
   if (!d.pill.hidden) d.pill.innerHTML = writing.length ? `<span class="dot busy"></span> Writing ${esc(writing[0].name)}` : `${I.shapes} Artifacts · ${list.length}`;
   if (!shown) return;
   if (e) LIVE.active = e.name;
@@ -12471,9 +12477,9 @@ function renderChatsDrawer() {
         <button class="chat-open" data-open-session="${s.id}" title="${esc(s.title)}">${s.temporary ? "Temporary: " : ""}${esc(s.title || "Untitled")}</button>
         <span class="chat-acts">
           <button title="Rename" data-action="chat-rename" data-sid="${s.id}" aria-label="Rename">${I.pencil}</button>
-          <button title="${s.pinned ? "Unpin" : "Pin"}" data-action="chat-pin" data-sid="${s.id}">${s.pinned ? I.pin : I.star}</button>
+          <button title="${s.pinned ? "Unpin" : "Pin"}" data-action="chat-pin" data-sid="${s.id}" aria-label="${s.pinned ? "Unpin" : "Pin"}">${s.pinned ? I.pin : I.star}</button>
           <button title="Export" data-action="chat-export" data-sid="${s.id}" aria-label="Export">${I.download}</button>
-          <button title="${s.archived ? "Unarchive" : "Archive"}" data-action="chat-archive" data-sid="${s.id}">${s.archived ? I.archiveRestore : I.archive}</button>
+          <button title="${s.archived ? "Unarchive" : "Archive"}" data-action="chat-archive" data-sid="${s.id}" aria-label="${s.archived ? "Unarchive" : "Archive"}">${s.archived ? I.archiveRestore : I.archive}</button>
           <button title="Delete" data-action="chat-delete" data-sid="${s.id}" aria-label="Delete">${I.trash2}</button>
         </span></div>${state.exportingId === s.id ? `<div class="chat-export">Export as <button data-action="chat-export-fmt" data-sid="${s.id}" data-fmt="md">Markdown</button><button data-action="chat-export-fmt" data-sid="${s.id}" data-fmt="json">JSON</button><button data-action="chat-export-fmt" data-sid="${s.id}" data-fmt="html">Web page (share)</button></div>` : ""}`;
   const groups = sessionGroups(state.chatQuery);
@@ -13652,11 +13658,92 @@ function toggleSide() {
   render();
 }
 
+/* Remember which control had the focus by what it does, so its replacement can have it back. */
+function focusMark(el) {
+  if (!el || el === document.body) return null;
+  if (!$("#app")?.contains(el)) return { el };
+  const tag = el.tagName, key = x => x.id + "|" + JSON.stringify(x.dataset), k = key(el);
+  return { el, tag, key, k, n: $$(tag, $("#app")).filter(x => key(x) === k).indexOf(el) };
+}
+function focusBack(f) {
+  if (!f) return false;
+  const el = f.el.isConnected || !f.tag ? f.el : $$(f.tag, $("#app")).filter(x => f.key(x) === f.k)[f.n];
+  if (el && el !== document.activeElement) el.focus({ preventScroll: true });
+  return !!el && el === document.activeElement;
+}
+/* The chats drawer, the phone menu and an artifact that fills the screen are dialogs: the focus goes in, stays in, and returns to what opened them. */
+const DLG = { kind: "", el: null, opener: null };
+function dialogSync() {
+  const dock = LIVE.dom?.root, full = !!dock && !dock.hidden && dock.classList.contains("full");
+  const el = full ? dock : state.chatsOpen ? $(".chats-drawer") : state.sideDrawer && state.layout !== "simple" && matchMedia("(max-width: 940px)").matches ? $(".side") : null;
+  const kind = !el ? "" : full ? "dock" : state.chatsOpen ? "chats" : "menu", was = DLG.kind, left = DLG.el;
+  if (dock && !full && dock.hasAttribute("aria-modal")) ["role", "aria-modal", "tabindex"].forEach(n => dock.removeAttribute(n));
+  if (el) { el.setAttribute("role", "dialog"); el.setAttribute("aria-modal", "true"); el.tabIndex = -1 }
+  if (kind && !was) DLG.opener = focusMark(document.activeElement);
+  DLG.kind = kind; DLG.el = el;
+  const on = document.activeElement;
+  if (el) { if (!el.contains(on) && !dialogOver(on)) el.focus({ preventScroll: true }) }
+  else if (was) {
+    const o = DLG.opener; DLG.opener = null;
+    if ((on === document.body || left?.contains(on) || on.closest(".side")) && !focusBack(o)) $({ chats: '[data-action="chats-toggle"]', menu: '[data-action="side-open"]', dock: "#dockPill" }[was])?.focus({ preventScroll: true });
+  }
+}
+/* Things that may sit on top of a dialog and take the focus from it. */
+function dialogOver(el) { return state.cmdkOpen || !!$("#shellKeys") || !!el?.closest?.("#toast,.slash-pop") }
+document.addEventListener("focusin", e => { if (DLG.el?.isConnected && !DLG.el.contains(e.target) && !dialogOver(e.target)) DLG.el.focus({ preventScroll: true }) });
+document.addEventListener("keydown", e => {
+  if (e.key !== "Tab" || !DLG.el || dialogOver(e.target)) return;
+  const f = $$('a[href],button:not(:disabled),input:not(:disabled),select:not(:disabled),textarea:not(:disabled),summary,iframe,[tabindex="0"]', DLG.el).filter(x => x.getClientRects().length), i = f.indexOf(document.activeElement);
+  if (!f.length) return e.preventDefault();
+  if (e.shiftKey ? i <= 0 : i === f.length - 1 || !DLG.el.contains(document.activeElement)) { e.preventDefault(); f[e.shiftKey ? f.length - 1 : 0].focus() }
+}, true);
+document.addEventListener("keydown", e => {
+  if (e.key !== "Escape" || e.defaultPrevented || !DLG.kind || dialogOver(e.target)) return;
+  e.preventDefault(); e.stopImmediatePropagation();          // closes the dialog, and does not also stop the run
+  if (DLG.kind === "dock") { if (LIVE.full && window.innerWidth >= 900) { LIVE.full = false; dockSchedule(true) } else dockClose() }
+  else { state.chatsOpen = DLG.kind === "chats" ? false : state.chatsOpen; if (DLG.kind === "menu") state.sideDrawer = false; state.exportingId = null; render() }
+});
+/* Every field gets a spoken name from the label you can see next to it, and a button that is only an icon gets its tooltip. */
+function nameControls(root) {
+  const text = x => String(x || "").split(" · ")[0].replace(/\s+/g, " ").trim(), field = "input,select,textarea";
+  for (const el of $$("input:not([type=hidden]):not([hidden]),select,textarea", root)) {
+    if (el.hasAttribute("aria-label") || el.hasAttribute("aria-labelledby") || text(el.labels?.[0]?.textContent)) continue;
+    let name = el.id === "chatInput" ? "Message" : "";
+    for (let n = el, up = 0; !name && n && n !== root && up < 4; n = n.parentElement, up++)
+      for (let p = n.previousElementSibling; p; p = p.previousElementSibling) {
+        if (p.tagName === "LABEL") { if (!p.control) name = text(p.textContent); break }
+        if (p.matches(field) || p.querySelector(field)) break;
+      }
+    name = name || el.title || el.placeholder || text(el.closest(".panel,.mini-card,.rowitem,section")?.querySelector("h3,h4,b")?.textContent) || String(Object.values(el.dataset)[0] || el.id || "Field").replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase();
+    el.setAttribute("aria-label", name.slice(0, 140));
+  }
+  for (const b of $$("button[title]:not([aria-label])", root)) if (!/[\p{L}\p{N}]/u.test(b.textContent)) b.setAttribute("aria-label", b.title);
+}
+/* Screen readers hear that an answer started and that it is ready, never its words as they arrive. */
+let _saying = null;
+function sayRun() {
+  const ms = currentSession()?.messages || [], m = ms[ms.length - 1];
+  if (RUN.active && m?.streaming && _saying !== m) { _saying = m; $("#srStatus").textContent = "Answering" }
+  else if (_saying && !_saying.streaming) { _saying = null; $("#srStatus").textContent = "Answer ready" }
+}
+/* The hosted web app: once a newer build is live, say so once. Reloading is up to the user, and nothing is said during a run. */
+const VERSION = { at: 0, told: "" };
+async function versionCheck() {
+  const mine = $('meta[name="swarm-build"]')?.content;
+  if (!HOSTED || !mine || RUN.active || Date.now() - VERSION.at < 600000) return;
+  VERSION.at = Date.now();
+  const live = await fetch("version.json", { cache: "no-store" }).then(r => r.ok ? r.json() : null).then(j => String(j?.build || "")).catch(() => "");
+  if (!/^[0-9a-f]{12}$/.test(live) || live === mine || live === VERSION.told) return;
+  if (RUN.active) { VERSION.at = 0; return }
+  VERSION.told = live;
+  toast("A new version is ready.", { kind: "info", ms: 60000, action: { label: "Reload", run: () => location.reload() } });
+}
 function render() {
   const d = document.documentElement;
   d.dataset.theme = state.skin.base || state.settings.theme;
   d.dataset.density = state.skin.density || "comfortable";
   d.dataset.motion = state.skin.motion || "full";
+  d.toggleAttribute("data-run", !!RUN.active);
 
   const draft = $("#chatInput")?.value;
   if (draft !== undefined) state.draft = draft;
@@ -13668,10 +13755,12 @@ function render() {
   const ae = document.activeElement;
   const keep = ae && ae.id && $("#app")?.contains(ae) && /^(INPUT|TEXTAREA)$/.test(ae.tagName) && ae.type !== "file"
     ? { id: ae.id, s: ae.selectionStart, e: ae.selectionEnd, v: ae.value, t: ae.type } : null;
+  const back = !keep && focusMark(ae);
+  MSGS.nodes = new Map($$("#messages>[data-mid]").map(n => [n.dataset.mid, n]));
 
   if (state.layout === "simple") {
     document.body.dataset.layout = "simple";
-    $("#app").innerHTML = renderSimple() + renderChatsDrawer();
+    appHtml(renderSimple() + renderChatsDrawer());
     $("#mobileNav").innerHTML = ""; state._navHtml = "";
   } else {
     document.body.dataset.layout = "advanced";
@@ -13680,8 +13769,8 @@ function render() {
     state.groupLast = { ...(state.groupLast || {}), [g.id]: state.view };
     PULSE.unseen[g.id] = 0;
     d.dataset.side = sideMode();
-    $("#app").innerHTML = `<div class="shell">${renderRail()}<div class="main">${renderTopbar(g)}<div class="stage" id="stage">${renderView()}</div></div></div>`
-      + (state.sideDrawer ? `<div class="side-scrim" data-action="side-toggle"></div>` : "") + renderChatsDrawer();
+    appHtml(`<div class="shell">${renderRail()}<div class="main">${renderTopbar(g)}<div class="stage" id="stage">${renderView()}</div></div></div>`
+      + (state.sideDrawer ? `<div class="side-scrim" data-action="side-toggle"></div>` : "") + renderChatsDrawer());
     // Rewrite the bottom bar only when it changes: replacing a button between
     // finger-down and finger-up turns the tap into a click on the bar itself.
     const navHtml = GROUPS.slice(0, 4).map(x =>
@@ -13691,6 +13780,7 @@ function render() {
   }
 
   if (state.draft !== undefined && $("#chatInput")) $("#chatInput").value = state.draft;
+  if (back) focusBack(back);
   if (keep) {
     const n = document.getElementById(keep.id);
     if (n && n !== document.activeElement && /^(INPUT|TEXTAREA)$/.test(n.tagName)) {
@@ -13699,7 +13789,9 @@ function render() {
       try { if (keep.s != null) n.setSelectionRange(keep.s, keep.e) } catch {}
     }
   }
+  nameControls($("#app"));
   afterRender(wasAtBottom);
+  dialogSync(); sayRun();
   paintLive();
 }
 
@@ -13854,7 +13946,7 @@ function renderOrchestrator() {
           <textarea id="chatInput" rows="3" placeholder="Ask for something real. &quot;Audit the files I imported for auth bugs and give me patches.&quot; · &quot;Research the current state of X and tell me what&#39;s actually settled.&quot; · &quot;/ops vuln&quot; to jump straight to a lane."></textarea>
           <div class="composer-row">
             ${busy
-              ? `<button class="btn danger" data-action="stop">Stop</button><button class="btn" data-action="send" title="Sends when this run ends">Queue</button><span class="typing"><i></i><i></i><i></i></span><span class="subtle">hop ${RUN.hop}/${state.settings.maxHops} · ${RUN.metrics.agents} agents · ${fmtMoney(RUN.metrics.cost)}</span>`
+              ? `<button class="btn danger" data-action="stop">Stop</button><button class="btn" data-action="send" title="Sends when this run ends">Queue</button><span class="typing"><i></i><i></i><i></i></span><span class="subtle" data-run-line>${runLine()}</span>`
               : `<button class="btn primary" data-action="send">Send to orchestrator</button>`}
             <label class="btn small" style="width:auto;margin:0">Attach<input id="chatFiles" type="file" multiple hidden></label>
             <button class="btn small" data-action="toggle-workspace" title="Let agents read your imported files">${state.settings.includeWorkspace ? I.check + " " : ""}Workspace context</button>
@@ -13922,22 +14014,106 @@ function emptyChat() {
   </div></div>`;
 }
 
+/* A finished message is rendered once and kept until something it shows changes.
+   While render() rebuilds the page, a message that is already on screen is not
+   even parsed again: a marker stands in for it and the node itself stays. */
+const MSGS = { cache: new Map(), nodes: null, timer: 0, previewAt: 0, paint: streamPaint };
+function msgKey(m) {
+  if (m.streaming || state.editingMsgId === m.id) return null;
+  if (m.role === "user") return [m.content, m.created, (m.attachments || []).map(a => a.name).join("\n")];
+  const v = msgView(m), sw = state.swarms.find(x => x.id === v.swarmId), s = currentSession(), last = s.messages[s.messages.length - 1] === m, j = x => x ? JSON.stringify(x) : "";
+  return [m.role, m.created, m.content, v.content, v.model, v.created, v.index, v.total, v.old, m.rating, m.reasoning, j(m.audit), j(v.dod), j(v.dodReport), j(m.dodReport), j(m.followUps),
+    sw?.agents.length, sw?.toolLog.length, sw?.metrics?.tokens, sw?.metrics?.cost, (v.artifactIds || []).map(id => { const a = state.artifacts.find(x => x.id === id); return a ? a.name + "\n" + a.version : "" }).join("\n"),
+    last, last && RUN.active, s.title, SPEAKING === m.id, CHATX.expanded.has(m.id), CHATX.find.open, KATEX.state, state.settings.artifactCards, state.settings.followUps];
+}
 function renderMessage(m) {
-  const busy = RUN.active;
+  const k = msgKey(m);
+  let hit = k && MSGS.cache.get(m.id);
+  if (hit && (hit.k.length !== k.length || k.some((v, i) => v !== hit.k[i]))) hit = null;
+  if (hit && MSGS.nodes?.get(m.id)?._msg === hit) return `<i data-keep="${esc(m.id)}"></i>`;
+  if (!hit) { hit = { k, html: messageHtml(m) }; if (k) MSGS.cache.set(m.id, hit); else MSGS.cache.delete(m.id) }
+  return hit.html;
+}
+/* Put new page HTML in place. The chat list and the boxes around it stay attached, because laying a long chat out again is what costs time; everything beside them is replaced. */
+function appHtml(html) {
+  const app = $("#app"), old = $("#messages"), t = document.createElement("template"); t.innerHTML = html;
+  const neu = t.content.querySelector("#messages"), path = (n, top) => { const p = []; for (; n && n !== top; n = n.parentNode) p.unshift(n); return p };
+  const a = path(old, app), b = path(neu, t.content), used = new Set();
+  const want = neu ? [...neu.childNodes].map(n => {
+    const kept = n.dataset?.keep != null, live = MSGS.nodes.get(kept ? n.dataset.keep : n.dataset?.mid);
+    if (!live || used.has(live)) return kept ? live.cloneNode(true) : n;
+    used.add(live); if (!kept) morph(live, n);
+    return live;
+  }) : [];
+  if (a.length && a.length === b.length && a.every((n, i) => n.nodeName === b[i].nodeName)) {
+    a.forEach((n, i) => {
+      const rest = [...b[i].parentNode.childNodes], at = rest.indexOf(b[i]);
+      for (const x of [...n.parentNode.childNodes]) if (x !== n) x.remove();
+      n.before(...rest.slice(0, at)); n.after(...rest.slice(at + 1)); morphAttrs(n, b[i]);
+    });
+    const stay = new Set(want);
+    for (const x of [...old.childNodes]) if (!stay.has(x)) x.remove();
+    let x = old.firstChild;
+    for (const n of want) if (n === x) x = x.nextSibling; else old.insertBefore(n, x);
+  } else { neu?.replaceChildren(...want); app.replaceChildren(t.content) }
+  const on = $$("#messages>[data-mid]");
+  on.forEach(n => { n._msg = MSGS.cache.get(n.dataset.mid) });
+  if (MSGS.cache.size > on.length + 600) { const ids = new Set(on.map(n => n.dataset.mid)); for (const id of MSGS.cache.keys()) if (!ids.has(id)) MSGS.cache.delete(id) }
+  MSGS.nodes = null;
+}
+function morphAttrs(a, b) {
+  for (const { name, value } of b.attributes) if (a.getAttribute(name) !== value) a.setAttribute(name, value);
+  for (const name of a.getAttributeNames()) if (name !== "open" && !b.hasAttribute(name)) a.removeAttribute(name);
+}
+/* Make live nodes match fresh ones, touching only what differs, so a selection, an open <details> or a scrolled code box stays as it is. */
+function morph(a, b) {
+  if (!a.attributes) { if (a.data !== b.data) { if (b.data.startsWith(a.data)) a.appendData(b.data.slice(a.data.length)); else a.data = b.data } return }
+  if (a.dataset.runOut && a.dataset.runOut === b.dataset.runOut) return;
+  morphAttrs(a, b);
+  let x = a.firstChild;
+  for (const y of [...b.childNodes]) {
+    if (!x) { a.append(y); continue }
+    const next = x.nextSibling;
+    if (x.nodeName === y.nodeName) morph(x, y); else x.replaceWith(y);
+    x = next;
+  }
+  while (x) { const next = x.nextSibling; x.remove(); x = next }
+}
+/* New words of a reply repaint that reply and the status lines, not the page. Views without the chat still get the full render. */
+function scheduleStream(m) {
+  if (_renderPending || MSGS.timer) return;
+  MSGS.timer = setTimeout(() => { MSGS.timer = 0; if (!MSGS.paint(m)) render() }, 120);
+}
+function streamPaint(m) {
+  const node = m.streaming && $(`#messages>[data-mid="${safeCss(m.id)}"]`); if (!node) return false;
+  const frame = $(".side-panel .preview-frame");
+  if (state.livePreview && $(".side-panel") && !frame) return false;   // the first preview adds a card
+  const t = document.createElement("template"); t.innerHTML = messageHtml(m);
+  morph(node, t.content.firstElementChild);
+  if (frame && Date.now() - MSGS.previewAt > 1500 && frame.srcdoc !== state.livePreview) { MSGS.previewAt = Date.now(); frame.srcdoc = state.livePreview }
+  const st = runStatus().text, put = (q, x) => $$(q).forEach(el => { if (el.textContent !== x) el.textContent = x });
+  put(".side-status .side-label,.top-status .nowrap", st); put("[data-run-line]", runLine());
+  const sc = chatScroller(); if (sc && CHATX.top == null) sc.scrollTo({ top: sc.scrollHeight, behavior: "instant" });
+  chatJumpPaint(); if (CHATX.find.open) chatFindRun();
+  return true;
+}
+function runLine() { return `hop ${RUN.hop}${state.layout === "simple" ? "" : "/" + state.settings.maxHops} · ${RUN.metrics.agents} agents · ${fmtMoney(RUN.metrics.cost)}` }
+function messageHtml(m) {
+  const busy = RUN.active, mid = esc(m.id);
   if (m.role === "user") {
-    if (state.editingMsgId === m.id) return `<div class="msg user editing"><div class="msg-meta"><span>Edit — sending replaces everything after this message</span></div>
-      <div class="bubble"><textarea class="edit-box" id="editBox" data-edit-msg="${m.id}" rows="4">${esc(state.editDraft ?? chatSplit(m.content).text)}</textarea>
-      <div class="row" style="gap:6px;margin-top:8px;justify-content:flex-end"><button class="btn tiny" data-action="msg-edit-cancel">Cancel</button><button class="btn tiny primary" data-action="msg-edit-save" data-msg="${m.id}">Save &amp; send</button></div></div></div>`;
-    return `<div class="msg user"><div class="msg-meta"><span>${fmtTime(m.created)}</span><span>You</span></div>
+    if (state.editingMsgId === m.id) return `<div class="msg user editing" data-mid="${mid}"><div class="msg-meta"><span>Edit — sending replaces everything after this message</span></div>
+      <div class="bubble"><textarea class="edit-box" id="editBox" data-edit-msg="${mid}" rows="4">${esc(state.editDraft ?? chatSplit(m.content).text)}</textarea>
+      <div class="row" style="gap:6px;margin-top:8px;justify-content:flex-end"><button class="btn tiny" data-action="msg-edit-cancel">Cancel</button><button class="btn tiny primary" data-action="msg-edit-save" data-msg="${mid}">Save &amp; send</button></div></div></div>`;
+    return `<div class="msg user" data-mid="${mid}"><div class="msg-meta"><span>${fmtTime(m.created)}</span><span>You</span></div>
       <div class="bubble">${md(chatSplit(m.content).text)}${chatSplit(m.content).ctx ? `<details class="chat-ctx"><summary>Context sent with this message, about ${fmtNum(chatTokens(chatSplit(m.content).ctx))} tokens</summary><pre>${esc(chatSplit(m.content).ctx.trim())}</pre></details>` : ""}${m.attachments?.length ? `<div class="chips" style="margin-top:8px">${m.attachments.map(a => `<span class="chip">${I.paperclip} ${esc(a.name)}</span>`).join("")}</div>` : ""}</div>
-      ${busy ? "" : `<div class="msg-actions"><button data-action="msg-edit" data-msg="${m.id}" title="Edit and resend" aria-label="Edit and resend">${I.pencil}</button><button data-action="msg-copy" data-msg="${m.id}" title="Copy" aria-label="Copy">${I.copy}</button><button data-action="msg-delete" data-msg="${m.id}" title="Delete" aria-label="Delete">${I.trash2}</button></div>`}</div>`;
+      <div class="msg-actions idle-only"><button data-action="msg-edit" data-msg="${mid}" title="Edit and resend" aria-label="Edit and resend">${I.pencil}</button><button data-action="msg-copy" data-msg="${mid}" title="Copy" aria-label="Copy">${I.copy}</button><button data-action="msg-delete" data-msg="${mid}" title="Delete" aria-label="Delete">${I.trash2}</button></div></div>`;
   }
   const v = msgView(m);
   const sw = state.swarms.find(x => x.id === v.swarmId);
   const arts = (v.artifactIds || []).map(id => state.artifacts.find(a => a.id === id)).filter(Boolean);
   const isLast = currentSession().messages[currentSession().messages.length - 1] === m;
-  const act = (a, t, label, extra = "") => `<button data-action="${a}" data-msg="${m.id}" title="${t}" aria-label="${t}" ${extra}>${label}</button>`;
-  return `<div class="msg assistant">
+  const act = (a, t, label, extra = "") => `<button data-action="${a}" data-msg="${mid}" title="${t}" aria-label="${t}" ${extra}>${label}</button>`;
+  return `<div class="msg assistant" data-mid="${mid}">
     <div class="msg-meta"><span>Orchestrator</span><span>${esc(v.model || "")}</span><span>${fmtTime(v.created || m.created)}</span>
       ${sw?.agents.length ? `<span class="pill accent">${sw.agents.length} agents</span>` : ""}
       ${sw?.toolLog.length ? `<span class="pill info">${sw.toolLog.length} tool calls</span>` : ""}
@@ -13945,7 +14121,7 @@ function renderMessage(m) {
     </div>
     <div class="bubble">
       ${m.reasoning && state.settings.showThinking && m.streaming ? `<details style="margin-bottom:10px"><summary class="subtle" style="cursor:pointer">thinking…</summary><pre class="mono" style="white-space:pre-wrap;font-size:11px;color:var(--muted);max-height:180px;overflow:auto">${esc(m.reasoning.slice(-2500))}</pre></details>` : ""}
-      ${(() => { const long = !m.streaming && !isLast && (v.content || "").length > 5000 && !CHATX.find.open, shut = long && !CHATX.expanded.has(m.id); return `<div class="${shut ? "chat-long" : ""}">${renderRich(v.content || "…", m.streaming)}</div>${long ? `<button class="btn tiny" style="margin-top:8px" data-action="chat-more" data-msg="${m.id}">${shut ? "Show the whole reply" : "Collapse"}</button>` : ""}` })()}
+      ${(() => { const long = !m.streaming && !isLast && (v.content || "").length > 5000 && !CHATX.find.open, shut = long && !CHATX.expanded.has(m.id); return `<div class="${shut ? "chat-long" : ""}">${renderRich(v.content || "…", m.streaming)}</div>${long ? `<button class="btn tiny" style="margin-top:8px" data-action="chat-more" data-msg="${mid}">${shut ? "Show the whole reply" : "Collapse"}</button>` : ""}` })()}
       ${sw?.toolLog.length ? renderToolTrace(sw) : ""}
       ${m.audit && !v.old ? `<details class="audit" style="margin-top:10px"><summary class="subtle" style="cursor:pointer">${m.audit.error ? "Review could not run" : m.audit.revised ? "Revised after an independent review · " + m.audit.defects.length + " defect(s)" : "Independent review · " + (m.audit.defects.length ? m.audit.defects.length + " minor note(s)" : "no defects found")}</summary>${m.audit.error ? `<p class="subtle">${esc(m.audit.error)}</p>` : `<ul class="subtle" style="margin:6px 0 0;padding-left:18px">${(m.audit.defects || []).map(d => `<li><span class="pill ${d.severity === "high" ? "bad" : d.severity === "medium" ? "warn" : ""}">${esc(d.severity)}</span> ${esc(d.issue)}</li>`).join("")}</ul>`}</details>` : ""}
       ${v.dod ? renderDoD(v.dod, v.dodReport) : ""}
@@ -13958,7 +14134,7 @@ function renderMessage(m) {
       ${isLast && !busy ? act("msg-regen", "Regenerate (keeps this version)", I.refreshCw) + act("msg-continue", "Continue", I.stepForward) : ""}
       ${act("msg-rate", "Good response", I.thumbsUp, `data-dir="1" class="${m.rating > 0 ? "on" : ""}"`)}
       ${act("msg-rate", "Bad response", I.thumbsDown, `data-dir="-1" class="${m.rating < 0 ? "on" : ""}"`)}
-      ${busy ? "" : act("msg-delete", "Delete", I.trash2)}
+      ${act("msg-delete", "Delete", I.trash2, `class="idle-only"`)}
     </div>`}
     ${isLast && !busy && !m.streaming && !v.old && (m.followUps?.length || state.settings.followUps) ? `<div class="followups">${(m.followUps?.length ? m.followUps : chatFollowUps(m)).map(q => `<button class="chip" data-action="msg-followup" data-text="${esc(q)}">${esc(q)}</button>`).join("")}</div>` : ""}
   </div>`;
@@ -14243,7 +14419,7 @@ function renderWorkspace() {
             <button class="btn tiny ${f.selected ? "primary" : ""}" data-pin-file="${f.id}">${f.selected ? "pinned" : "pin"}</button>
             <button class="btn tiny" data-view-file="${f.id}">view</button>
             <button class="btn tiny" data-action="file-to-chat" data-file="${f.id}" title="Review this file in chat">→ chat</button>
-            <button class="btn tiny danger" data-del-file="${f.id}">×</button>
+            <button class="btn tiny danger" data-del-file="${f.id}" aria-label="Remove ${esc(f.name)}">×</button>
           </div>`).join("") || `<div class="empty">Nothing imported yet.</div>`}
         </div>
       </div>
@@ -14257,7 +14433,7 @@ function renderWorkspace() {
           <textarea id="memoryInput" rows="2" placeholder="e.g. Never put provider keys in shared client code."></textarea>
           <div class="row" style="margin-top:9px"><button class="btn small" data-action="add-memory">Remember this</button><button class="btn small danger" data-action="clear-memories">Forget all</button></div>
           <div class="scroll" style="margin-top:11px;max-height:220px">
-            ${state.memories.map(m => `<div class="rowitem"><span class="ico">${I.sparkles}</span><div class="info"><b style="font-weight:500;white-space:normal">${esc(m.text)}</b><p>${esc(m.tag || "general")} · ${fmtTime(m.created)}</p></div><button class="btn tiny danger" data-del-memory="${m.id}">×</button></div>`).join("") || `<div class="empty">No memories yet.</div>`}
+            ${state.memories.map(m => `<div class="rowitem"><span class="ico">${I.sparkles}</span><div class="info"><b style="font-weight:500;white-space:normal">${esc(m.text)}</b><p>${esc(m.tag || "general")} · ${fmtTime(m.created)}</p></div><button class="btn tiny danger" data-del-memory="${m.id}" aria-label="Forget this memory">×</button></div>`).join("") || `<div class="empty">No memories yet.</div>`}
           </div>
         </div>
       </div>
@@ -16379,6 +16555,7 @@ async function boot() {
   // Installable web app. Not inside the Mac app (it is already an app) and not
   // from file:// (service workers need http or https).
   if ("serviceWorker" in navigator && /^https?:$/.test(location.protocol) && !NATIVE) navigator.serviceWorker.register("sw.js").catch(() => {});
+  window.addEventListener("focus", versionCheck);
   window.addEventListener("resize", () => dockSchedule(true));
   // How wide this browser's scrollbars are (0 where they float over the page): the simple window lines up by it.
   { const p = document.createElement("div"); p.style.cssText = "position:absolute;visibility:hidden;width:60px;height:60px;overflow-y:auto;scrollbar-gutter:stable both-edges"; document.body.appendChild(p); document.documentElement.style.setProperty("--bar-w", p.clientLeft + "px"); p.remove() }
@@ -18781,6 +18958,8 @@ Object.assign(window.SWARM, {
 
   toast, shellToast, shellEmpty, shellFuzzy, shellRank, shellKeysOpen, shellKeysClose, openCmdk, closeCmdk, shellTyping,
   shellContrast, shellReadable, shellOnAccent, shellApplySkin: applySkin, shellThemeSkin: themeSkin,
+
+  MSGS, md,
 
   CHATX, chatContext, chatMentions, chatCandidates, chatSplit, chatFollowUps, chatFindRun, chatEnqueue, chatTick,
 
