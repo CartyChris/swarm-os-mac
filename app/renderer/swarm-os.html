@@ -5028,13 +5028,43 @@ function recordUsage(pid, model, usage, ms) {
   if (usage) { b.tokens += usage.total_tokens || 0; b.cost += cost }
   const p = m.byProvider[pid] || (m.byProvider[pid] = { calls: 0, tokens: 0, cost: 0, subscription: !!providerCfg(pid).subscription });
   p.calls++; if (usage) { p.tokens += usage.total_tokens || 0; p.cost += cost }
+  if (usage) USAGE_FROM.set(usage, { m, pid, key, cost, ms: ms || 0 });
   routeSpendNote(cost);
   return cost;
 }
+/* An automation runs beside the chat with metrics and a Stop of its own: { metrics, abort }, found by agent id. */
+const RUNS_OWN = new Map(), USAGE_FROM = new WeakMap();
+function usageMove(usage, to) {
+  const u = usage && USAGE_FROM.get(usage); if (!u) return;
+  USAGE_FROM.delete(usage);
+  const pt = usage.prompt_tokens || 0, ct = usage.completion_tokens || 0, add = (o, k, n) => { o[k] = Math.max(0, (o[k] || 0) + n) };
+  for (const [m, d] of [[u.m, -1], [to, 1]]) {
+    add(m, "calls", d); add(m, "promptTokens", d * pt); add(m, "completionTokens", d * ct); add(m, "tokens", d * (usage.total_tokens || pt + ct)); add(m, "cost", d * u.cost);
+    const b = m.byModel[u.key] ||= { provider: u.pid, calls: 0, tokens: 0, cost: 0, ms: 0 }, p = m.byProvider[u.pid] ||= { calls: 0, tokens: 0, cost: 0, subscription: !!providerCfg(u.pid).subscription };
+    for (const x of [b, p]) { add(x, "calls", d); add(x, "tokens", d * (usage.total_tokens || 0)); add(x, "cost", d * u.cost) }
+    add(b, "ms", d * u.ms);
+  }
+}
+/* A model call for such a run. callModel counts into the chat's run and ends with it, so its budget is checked
+   here, its usage is moved over, and a call that only the chat's Stop ended is sent again. opt.signal is this run's. */
+async function ownCall(own, messages, opt) {
+  for (;;) {
+    let ref = opt.ref;
+    const b = routeBudgetNow(own.metrics);
+    if (b.level === "stop") {
+      const free = state.settings.routeBudgetAction === "free" && pickFreeRef();
+      if (!free) throw new Error("Budget ceiling reached. " + routeBudgetText(b) + " Limits are in Swarm, Router.");
+      ref = free;
+    }
+    try { const out = await callModel(messages, { ...opt, ref, ignoreBudget: true }); if (!out.cached) usageMove(out.usage, own.metrics); return out }
+    catch (e) { if (opt.signal?.aborted || !/^Stopped by user/.test(e?.message || "")) throw e }
+    while (RUN.abort?.signal.aborted && !opt.signal?.aborted) await sleep(100);
+  }
+}
 /* True when a limit is used up and the swarm must stop. With "switch to free
    models" chosen, freeGate swaps the model instead and the run carries on. */
-function budgetExceeded() {
-  const b = routeBudgetNow();
+function budgetExceeded(metrics) {
+  const b = routeBudgetNow(metrics);
   if (b.level !== "stop" || routeFreeOnly()) return false;
   if (b.scope === "day" && Date.now() - ROUTE_UI.toldStop > 1e4) { ROUTE_UI.toldStop = Date.now(); toast(routeBudgetText(b)) }   // say which limit it was
   return true;
@@ -5397,7 +5427,7 @@ async function webSearch(query, opts = {}) {
   const n = clamp(Number(opts.max_results || state.settings.webMaxResults) || 5, 1, 15);
   const engine = opts.engine && opts.engine !== "auto" ? opts.engine : activeSearchEngine();
   const span = startSpan("search", engine + ": " + String(query).slice(0, 60), { engine, query: String(query).slice(0, 300), who: opts.who });
-  RUN.metrics.searches++;
+  (opts.run || RUN).metrics.searches++;
   try {
     const raw = await runSearch(engine, siteScoped(engine, query), n, opts.signal);
     const results = raw.filter(r => domainAllowed(r.url));
@@ -5529,7 +5559,7 @@ async function fetchUrl(url, maxChars, who, opts = {}) {
   if (!/^https?:$/.test(u.protocol)) return { ok: false, error: "Only http and https can be fetched." };
   if (!domainAllowed(url)) { logEvent("web", "Blocked by source policy: " + u.host, { level: "warn", url, refs: { ...whoRefs(who), url } }); return { ok: false, error: "Blocked by the web source policy (Providers → Web). Choose a source on an allowed domain." } }
   const span = startSpan("fetch", u.host + u.pathname.slice(0, 40), { url, host: u.host, who });
-  RUN.metrics.fetches++;
+  (opts.run || RUN).metrics.fetches++;
   try {
     if (searchKey("firecrawl")) {
       const r = await fetch("https://api.firecrawl.dev/v1/scrape", { signal: opts.signal, method: "POST",
@@ -6156,12 +6186,12 @@ async function runAgentToolInner(name, args, ctx) {
   if (!ap.approved) return { ok: false, refused: true, error: "The user declined this tool call. Continue without it and say so in your answer." };
   if (needsHuman) ctx = { ...ctx, approved: true };   // asked once is enough
   if (COMPUTE_TOOL_NAMES.has(name)) return computeTool(name, args, ctx);
-  RUN.metrics.toolCalls++;
+  (ctx.run || RUN).metrics.toolCalls++;
   if (UNBLOCK_NAMES.has(name)) return unblockTool(name, args, ctx);
   switch (name) {
     case "recall_context": return ctxRecall(args, ctx.swarm);
     case "web_search": {
-      const r = await webSearch(args.query, { max_results: args.max_results, who: ctx.who, signal: ctx.signal });
+      const r = await webSearch(args.query, { max_results: args.max_results, who: ctx.who, signal: ctx.signal, run: ctx.run });
       if (!r.ok) return { ok: false, error: r.error, hint: "Search is unavailable. Answer from what you know and mark it unverified." };
       ctx.searched.push(args.query);
       recordSources(ctx.swarm, r.results, "search", ctx.role);
@@ -6170,7 +6200,7 @@ async function runAgentToolInner(name, args, ctx) {
     }
     case "memory_search": { const hits = recallMemories(args.query, 6); return { ok: true, memories: hits.map(m => ({ kind: m.kind, text: m.text })) } }
     case "memory_save": return await saveMemory(args.text, { kind: args.kind, source: "agent:" + ctx.role, sessionId: ctx.who?.sessionId });
-    case "fetch_url": { const r = await fetchUrl(args.url, args.max_chars, ctx.who, { signal: ctx.signal }); if (r.ok) recordSources(ctx.swarm, [{ url: args.url, title: r.title }], "fetch", ctx.role); return r }
+    case "fetch_url": { const r = await fetchUrl(args.url, args.max_chars, ctx.who, { signal: ctx.signal, run: ctx.run }); if (r.ok) recordSources(ctx.swarm, [{ url: args.url, title: r.title }], "fetch", ctx.role); return r }
     case "search_workspace": return await dispatchTool("search_workspace", args, ctx.swarm);
     case "read_workspace_file": return await dispatchTool("read_workspace_file", args, ctx.swarm);
     case "create_artifact": {
@@ -6238,14 +6268,18 @@ async function runAgent(spec, swarm, opts = {}) {
   agent.helpersUsed = parent?.helpersUsed || 0;
   agent.background = !!(opts.background || parent?.background);
   agent.tried = opts.tried || [];
-  if (swarm) { swarm.agents.push(agent); RUN.metrics.agents++ }
+  // The run it belongs to: the chat's, or an automation's own. Helpers and take-overs stay in the same one.
+  const run = opts.run || RUNS_OWN.get(opts.parentId || parent?.id) || RUN;
+  if (run !== RUN) RUNS_OWN.set(agent.id, run);
+  if (swarm) swarm.agents.push(agent);
+  if (swarm || run !== RUN) run.metrics.agents++;
   opts.hold?.take();
   scheduleRender();
   const who = { agentId: agent.id, swarmId: swarm?.id || null, sessionId: swarm?.sessionId || state.currentSessionId, role, pipelineId: opts.pipelineId };
   logEvent("agent", "Spawned " + R.label + " on " + ref, { level: "info", model: ref, detail: { task: agent.task, routing: agent.routing }, refs: whoRefs(who) });
 
   const span = startSpan("agent", R.label + " · " + ref, { role, ref, model: ref, task: String(spec.task || "").slice(0, 300), who });
-  const ctx = { swarm, role, model: agent.model, label: R.label + " (" + agent.model + ")", searched: agent.searched, who, agent };
+  const ctx = { swarm, role, model: agent.model, label: R.label + " (" + agent.model + ")", searched: agent.searched, who, agent, run };
 
   /* Context pack */
   const ctxParts = [];
@@ -6268,7 +6302,7 @@ async function runAgent(spec, swarm, opts = {}) {
      and hand the results over in the brief. Being unable to call a tool should
      not mean working blind. */
   if (wantsWeb && !toolsSupported) {
-    const pre = await webSearch(spec.search_query || spec.task.slice(0, 280), { max_results: s.webMaxResults, signal: anySignal([runsAgentSignal(agent), RUN.abort?.signal]) });
+    const pre = await webSearch(spec.search_query || spec.task.slice(0, 280), { max_results: s.webMaxResults, run, signal: anySignal([runsAgentSignal(agent), run.abort?.signal]) });
     if (pre.ok && pre.results.length) {
       agent.searched.push("(pre-fetched) " + (spec.search_query || spec.task.slice(0, 60)));
       ctxParts.push("LIVE WEB RESULTS fetched for you (" + pre.engine + "). Cite these URLs where you use them:\n" +
@@ -6288,12 +6322,12 @@ async function runAgent(spec, swarm, opts = {}) {
   const started = performance.now(), lim = engineLimiter(agent), noteFit = ctxNoted(agent, R.label, whoRefs(who));
   let final = "", boardSeen = swarm?.blackboard?.length || 0;
   CTX_MSGS.set(agent, messages);
-  ctx.signal = anySignal([runsAgentSignal(agent), lim.signal, RUN.abort?.signal]);
+  ctx.signal = anySignal([runsAgentSignal(agent), lim.signal, run.abort?.signal]);
   try {
     // The last round is always for writing the answer: no tools, everything found so far in plain text.
     const maxHops = toolsSupported ? clamp(Number(s.agentMaxHops) || 4, 2, 10) : 1;
     for (let hop = 1; hop <= maxHops; hop++) {
-      if (RUN.abort?.signal.aborted) throw new Error("Stopped by user");
+      if (run.abort?.signal.aborted) throw new Error("Stopped by user");
       const last = hop > 1 && hop === maxHops;
       const res = await lim.race(runsCall(agent, last ? ctxWrapUp(messages, ref, "You have used all your tool rounds. Write your complete final answer now, from what is above. If a part is missing, say which part and why.", swarm?.id) : messages, {
         ref, role, who, signal: lim.signal,
@@ -6331,7 +6365,7 @@ async function runAgent(spec, swarm, opts = {}) {
         for (const call of res.toolCalls) {
           let args = {}, bad = null;
           try { args = JSON.parse(call.function.arguments || "{}") || {} } catch (e) { bad = { ok: false, error: "The arguments were not valid JSON (" + e.message + "). Nothing ran. Send the call again." } }
-          const sp = splitToolImage(bad || await lim.race(ctxRace(runAgentTool(call.function.name, args, ctx), [runsAgentSignal(agent), lim.signal, RUN.abort?.signal], () => ctxDropApprovals(agent.id))));
+          const sp = splitToolImage(bad || await lim.race(ctxRace(runAgentTool(call.function.name, args, ctx), [runsAgentSignal(agent), lim.signal, run.abort?.signal], () => ctxDropApprovals(agent.id))));
           if (sp.image) images.push(sp.image);
           const out = sp.out, text = ctxToolText(out, Math.min(60000, ctxChars(ref, .35)), call.function.name, swarm?.id);
           agent.toolCalls.push({ name: call.function.name, args, ok: out?.ok !== false, at: ts(), gist: text.slice(0, 300) });
@@ -6357,14 +6391,14 @@ async function runAgent(spec, swarm, opts = {}) {
     agent.output = final.trim() ? final : agent.output;
     agent.status = "done";
   } catch (e) {
-    const stopped = !!RUN.abort?.signal.aborted;
+    const stopped = !!run.abort?.signal.aborted;
     if (lim.hit && !stopped) engineKeepPartial(agent, lim.hit, lim.streamed);
     else if (final.trim() && !stopped && !agent.stopRequested) { agent.output = final; agent.status = "done" }
     else {
     agent.status = "failed";
     agent.error = agent.stoodDown ? "Stood down by " + agent.stoodDown.by + ": " + agent.stoodDown.reason + ". What it wrote is kept." : String(e && e.message || e);
     if (!agent.stoodDown) {
-      RUN.metrics.failed++;
+      run.metrics.failed++;
       await logEvent("error", "Agent failed: " + role, { model: agent.ref, error: agent.error, level: "error" });
     }
     await unblockEndHelpers(agent, swarm, "the agent it was helping stopped");
@@ -6381,7 +6415,7 @@ async function runAgent(spec, swarm, opts = {}) {
   agent.finished = ts();
   liveFinish("agent:" + agent.id);
   // Cascade: climb one tier when cheap work fails its check.
-  if (routeStrategy() === "cascade" && agent.routing && !RUN.abort?.signal.aborted && !agent.resumedBy && !agent.limitHit) {
+  if (routeStrategy() === "cascade" && agent.routing && !run.abort?.signal.aborted && !agent.resumedBy && !agent.limitHit) {
     const why = await needsEscalation(agent).catch(() => null);
     if (why) await cascadeUp(agent, swarm, why).catch((e) => logEvent("route", "Cascade failed: " + String(e.message || e).slice(0, 120), { level: "warn" }));
   }
@@ -9426,7 +9460,8 @@ const AUTO_NODE_TYPES = {
   notify: { icon: I.radio, label: "Notify", color: "var(--red)", cfg: { message: "{{input}}" } },
   output: { icon: I.download, label: "Output", color: "var(--red)", cfg: { kind: "artifact", name: "result.md" } }
 };
-const AUTO = { running: new Set(), timer: 0 };
+const AUTO = { running: new Set(), ctl: new Map(), timer: 0 };
+function autoStop(au) { if (!AUTO.running.has(au.id)) return; (AUTO.stop = AUTO.stop || new Set()).add(au.id); AUTO.ctl.get(au.id)?.abort.abort() }
 function automations() { return state.settings.automations || (state.settings.automations = []) }
 function autoTemplate(kind) {
   const n = (id, type, x, y, cfg) => ({ id, type, x, y, cfg: { ...AUTO_NODE_TYPES[type].cfg, ...cfg } });
@@ -9445,23 +9480,25 @@ function autoTemplate(kind) {
 }
 function fillTemplate(text, ctx) {
   return String(text || "").replace(/\{\{\s*(input|item|index|runs|date|time|nodes\.([a-z0-9_]+))((?:\.[\w-]+|\[(?:\d+|\*)\])*)\s*\}\}/gi, (m, k, id, path) => {
-    const v = id ? (ctx.out[id] ?? "") : k === "input" ? ctx.input : k === "item" ? (ctx.item ?? ctx.input) : k === "index" ? String((ctx.index ?? 0) + 1) : k === "runs" ? autoRunsText() : k === "date" ? ts().slice(0, 10) : ts().slice(11, 16);
+    const v = id ? (ctx.out[id] ?? "") : k === "input" ? ctx.input : k === "item" ? (ctx.item ?? ctx.input) : k === "index" ? String((ctx.index ?? 0) + 1) : k === "runs" ? autoRunsText() : new Date().toLocaleString("sv").slice(...(k === "date" ? [0, 10] : [11, 16]));   // local time, as 2026-03-05 02:30
     return path ? autoText(autoPath(v, path)) : v;
   });
 }
 async function runAutomation(au, why = "manual", from = null) {
   if (AUTO.running.has(au.id)) return null;
   const run = { id: uid("arun"), at: ts(), why, steps: [], status: "running" };
+  au.lastRunAt = Date.now();   // the next one is due counting from this start
   au.runs = [run, ...(au.runs || [])].slice(0, 20);
   const problems = autoValidate(au).filter((x) => x.level === "error");
   if (problems.length) {
-    run.status = "failed"; run.ms = 0; run.error = "Not started. " + problems.map((x) => x.text).join(" "); au.lastRunAt = Date.now();
+    run.status = "failed"; run.ms = 0; run.error = "Not started. " + problems.map((x) => x.text).join(" ");
     logEvent("workflow", "Automation not started: " + au.name + ": " + run.error.slice(0, 200), { level: "error" });
     if (why !== "schedule") toast(problems[0].text);
     await saveSettings(); scheduleRender(0); return run;
   }
-  AUTO.running.add(au.id); scheduleRender(0);
-  const ctx = { input: "", out: { ...(from?.out || {}) }, item: from?.item, index: from?.index, why, left: 200 };
+  const own = { metrics: emptyMetrics(), abort: new AbortController() };
+  AUTO.running.add(au.id); AUTO.ctl.set(au.id, own); saveSettings(); scheduleRender(0);
+  const ctx = { run: own, input: "", out: { ...(from?.out || {}) }, item: from?.item, index: from?.index, why, left: 200 };
   const t0 = performance.now();
   logEvent("workflow", "Automation started: " + au.name + " (" + why + ")", { level: "info" });
   try {
@@ -9471,8 +9508,9 @@ async function runAutomation(au, why = "manual", from = null) {
     run.status = e.autoStopped ? "stopped" : "failed"; run.error = String(e.message || e);
     logEvent("workflow", "Automation " + run.status + ": " + au.name + ": " + run.error.slice(0, 140), { level: e.autoStopped ? "warn" : "error" });
   } finally {
-    run.ms = Math.round(performance.now() - t0); au.lastRunAt = Date.now(); autoTrimRuns(au);
-    AUTO.running.delete(au.id); AUTO.stop?.delete(au.id); await saveSettings(); scheduleRender(0);
+    run.ms = Math.round(performance.now() - t0); run.cost = own.metrics.cost; autoTrimRuns(au);
+    for (const [id, x] of RUNS_OWN) if (x === own) RUNS_OWN.delete(id);
+    AUTO.running.delete(au.id); AUTO.ctl.delete(au.id); AUTO.stop?.delete(au.id); await saveSettings(); scheduleRender(0);
   }
   if (run.status === "done") logEvent("workflow", "Automation done: " + au.name + " · " + run.steps.length + " steps", { level: "info", ms: run.ms });
   return run;
@@ -9483,8 +9521,20 @@ function automationTick() {
     const trig = au.nodes.find((x) => x.type === "trigger");
     if (!trig || trig.cfg.mode !== "schedule") continue;
     const every = Math.max(1, Number(trig.cfg.everyMin) || 60) * 60000;
-    if (Date.now() - (au.lastRunAt || 0) >= every && !AUTO.running.has(au.id) && !RUN.active) runAutomation(au, "schedule");
+    // It runs beside the chat, except that there is only one orchestrator to run a swarm step.
+    const busy = AUTO.running.has(au.id) || RUN.active && au.nodes.some((x) => x.type === "swarm");
+    if (Date.now() - (au.lastRunAt || 0) >= every && !busy) autoScheduled(au, every).catch((e) => logEvent("workflow", "Schedule failed: " + au.name + ": " + String(e?.message || e), { level: "warn" }));
   }
+}
+/* Every open tab has this timer. The lock lets one of them run it, and the stored start tells the others it was done. */
+async function autoScheduled(au, every) {
+  const go = async () => {
+    const at = Number(await getKV("autoStart." + au.id)) || 0;
+    if (Date.now() - at < every) { au.lastRunAt = Math.max(au.lastRunAt || 0, at); return null }
+    await putKV("autoStart." + au.id, Date.now());
+    return runAutomation(au, "schedule");
+  };
+  return navigator.locks ? navigator.locks.request("swarmos.auto." + au.id, { ifAvailable: true }, (lock) => lock ? go() : null) : go();
 }
 function startAutomations() {
   if (!AUTO.timer) AUTO.timer = setInterval(automationTick, 30000);
@@ -9519,7 +9569,7 @@ function renderAutomations() {
         <span style="flex:1"></span>
         ${Object.entries(AUTO_NODE_TYPES).filter(([k]) => k !== "trigger").map(([k, t]) => `<button class="btn tiny" data-action="auto-add" data-type="${k}" title="Add a ${esc(t.label)} node">${t.icon} ${t.label}</button>`).join("")}
         <span style="flex:1"></span>
-        <button class="btn small" data-action="auto-export">${I.download} Export</button>${AUTO.running.has(au.id) ? `<button class="btn small" data-action="auto-stop">${I.square} ${AUTO.stop?.has(au.id) ? "Stopping after this step" : "Stop"}</button>` : `<button class="btn primary small" data-action="auto-run">${I.play} Run now</button>`}
+        <button class="btn small" data-action="auto-export">${I.download} Export</button>${AUTO.running.has(au.id) ? `<button class="btn small" data-action="auto-stop">${I.square} ${AUTO.stop?.has(au.id) ? "Stopping" : "Stop"}</button>` : `<button class="btn primary small" data-action="auto-run">${I.play} Run now</button>`}
         <button class="btn ghost small" data-action="auto-del">Delete</button>
       </div>
       <p class="subtle" style="margin:8px 0">${state.autoLink ? `Connecting from <b>${esc(state.autoLink.from)}</b>${state.autoLink.branch ? " (" + state.autoLink.branch + ")" : ""}. Click the node it should feed. <button class="btn tiny" data-action="auto-link-cancel">cancel</button>` : "Drag nodes to arrange them. To link two nodes, press the round button on the first, then click the second."}</p>
@@ -15414,7 +15464,7 @@ async function doAction(action, el) {
 
     case "auto-gallery": state.autoGallery = !state.autoGallery; return render();
     case "auto-use": { const au = autoTemplate(el?.dataset.t); automations().push(au); state.autoSel = au.id; state.autoNode = null; state.autoGallery = false; await saveSettings(); toast("Added " + au.name + ". Check its settings, then run it."); return render() }
-    case "auto-stop": { const au = autoCurrent(); if (au && AUTO.running.has(au.id)) (AUTO.stop = AUTO.stop || new Set()).add(au.id); return render() }
+    case "auto-stop": { const au = autoCurrent(); if (au) autoStop(au); return render() }
     case "auto-pick": state.autoNode = el?.dataset.id; return render();
     case "auto-run-pick": state.autoRunSel = el?.dataset.id; return render();
     case "auto-notes-clear": { const au = autoCurrent(); if (au) { delete au.importNotes; await saveSettings() } return render() }
@@ -16394,7 +16444,7 @@ function engineKeepPartial(agent, hit, streamed = 0) {
   agent.tokens += streamed;            // the cut call never reported its usage; this is the estimate the limit used
   agent.status = out ? "done" : "failed";
   agent.error = out ? null : "Stopped at " + hit.text + " before it wrote anything.";
-  if (!out) RUN.metrics.failed++;
+  if (!out) (RUNS_OWN.get(agent.id) || RUN).metrics.failed++;
   logEvent("agent", (ROLES[agent.role]?.label || agent.role) + " stopped at " + hit.text + (out ? "; its partial output is kept" : " before it wrote anything"), { level: "warn", refs: { agent: agent.id, swarm: agent.swarmId } });
 }
 /* A cut answer can end inside a code block: only whole blocks become artifacts, and the block is closed before the note. */
@@ -16839,7 +16889,7 @@ function ctxRace(p, signals, onStop) {
 }
 /* A question nobody needs answered any more: take it off the list so its agent can end. */
 function ctxDropApprovals(agentId) {
-  const gone = state.approvalQueue.filter(a => agentId ? a.agentId === agentId : !/^Autopilot/.test(a.agent || ""));
+  const gone = state.approvalQueue.filter(a => agentId ? a.agentId === agentId : !/^Autopilot/.test(a.agent || "") && !RUNS_OWN.has(a.agentId));
   if (!gone.length) return;
   state.approvalQueue = state.approvalQueue.filter(a => !gone.includes(a));
   gone.forEach(a => a.resolve({ approved: false })); scheduleRender();
@@ -16996,7 +17046,7 @@ async function unblockTool(name, args, ctx) {
       if (!blocked || !helpers.length) return { ok: false, error: "Say what blocks you in blocked_by and give each helper a task." };
       const room = unblockRoom(sw, me);
       if (room < 1) return { ok: false, error: (engineRoom(sw) < 1 ? "The run is at its agent ceiling." : "You have used all " + unblockCap() + " of your helpers.") + " Finish what you can yourself and say what is left." };
-      if (budgetExceeded()) return { ok: false, error: "The run's budget is used up. Finish with what you have." };
+      if (budgetExceeded(ctx.run?.metrics)) return { ok: false, error: "The run's budget is used up. Finish with what you have." };
       const cut = helpers.length > room; helpers = helpers.slice(0, room);
       me.blockedBy = blocked.slice(0, 300);
       logEvent("unblock", by + " is blocked (" + blocked.slice(0, 100) + ") and started " + helpers.length + " helper" + (helpers.length === 1 ? "" : "s"), { level: "info", refs: { agent: me.id, swarm: sw.id } });
@@ -17021,7 +17071,7 @@ async function unblockTool(name, args, ctx) {
       let helper;
       if (task) {
         if ((t.helperDepth || 0) >= unblockDepth()) return { ok: !!note, error: "A helper cannot have helpers at the depth the user allows." + (note ? " Your note was delivered." : "") };
-        if (unblockRoom(sw, me) < 1 || budgetExceeded()) return { ok: !!note, error: "No room for another agent." + (note ? " Your note was delivered." : "") };
+        if (unblockRoom(sw, me) < 1 || budgetExceeded(ctx.run?.metrics)) return { ok: !!note, error: "No room for another agent." + (note ? " Your note was delivered." : "") };
         const [p] = unblockStart(sw, t, me || {}, [{ role: args.role || "researcher", task, model: args.model }], note || by + " thinks it needs help");
         p.then(a => { if (a?.status === "done" && t.status === "running") (t.inbox = t.inbox || []).push({ from: unblockName(a) + ", a helper", text: a.output }) }).catch(() => { });
         helper = "started; its result goes to " + unblockName(t) + " when it is ready";
@@ -17166,7 +17216,7 @@ function runsAgentSignal(agent) {
 /* Stop must be immediate whatever the provider does: callModel may still be in a
    retry or trying its fallback providers, so its late words are dropped here. */
 function runsCall(agent, messages, opt) {
-  const signal = runsAgentSignal(agent);
+  const own = RUNS_OWN.get(agent.id), signal = own ? anySignal([runsAgentSignal(agent), own.abort.signal]) : runsAgentSignal(agent);
   const stop = new Promise((_, no) => { const f = () => no(new Error("Stopped by user")); if (signal.aborted) f(); else signal.addEventListener("abort", f, { once: true }) });
   stop.catch(() => { });
   if (signal.aborted) return stop;
@@ -17174,7 +17224,8 @@ function runsCall(agent, messages, opt) {
   // Two things can end this call: a person pressing Stop, and the agent's own limits (opt.signal).
   const ctl = new AbortController(), end = () => ctl.abort();
   for (const g of [signal, opt.signal]) if (g) { if (g.aborted) end(); else g.addEventListener("abort", end, { once: true }) }
-  return Promise.race([callModel(messages, { ...opt, signal: ctl.signal, onDelta: quiet(opt.onDelta), onToolDelta: quiet(opt.onToolDelta) }), stop]);
+  const send = own ? (m, o) => ownCall(own, m, o) : callModel;
+  return Promise.race([send(messages, { ...opt, signal: ctl.signal, onDelta: quiet(opt.onDelta), onToolDelta: quiet(opt.onToolDelta) }), stop]);
 }
 async function runsStop(id) {
   const { sw, a } = runsFind(id); if (!a) { toast("That agent is no longer in this run."); return false }
@@ -17567,6 +17618,7 @@ async function autoStep(au, run, ctx, node, input) {
       step.output = autoText(r.out).slice(0, 8000); ctx.out[node.id] = r.out; scheduleRender(0);
       return r;
     } catch (e) {
+      if (AUTO.stop?.has(au.id)) e = autoStopError();
       step.error = String(e.message || e); step.ms = Math.round(performance.now() - t0);
       if (e.autoStopped) { step.status = "stopped"; throw e }
       if (n < tries) { const wait = Math.min(300, (Number(c.backoffSec) || 2) * 2 ** (n - 1)); step.note = "Try " + n + " failed. Trying again in " + wait + " s."; scheduleRender(0); await autoSleep(au, wait * 1000); continue }
@@ -17583,24 +17635,25 @@ async function autoDo(au, run, ctx, node, input, step) {
   switch (node.type) {
     case "trigger": return { out: "Triggered (" + ctx.why + ") at " + ts() };
     case "agent": {
-      const a = await runAgent({ role: c.role || "researcher", task: fillTemplate(c.prompt, ctx), model: c.model || undefined }, currentSwarm() || null, {});
+      const a = await runAgent({ role: c.role || "researcher", task: fillTemplate(c.prompt, ctx), model: c.model || undefined }, RUN.active ? null : currentSwarm(), { run: ctx.run });   // a chat that is running keeps its board to itself
       if (a.status !== "done") throw new Error("Agent failed: " + (a.error || "no output"));
       return { out: autoReal(a.output) };
     }
     case "swarm": {
       if (RUN.active) throw new Error("A swarm is already running. Try again when it finishes.");
       const known = new Set(state.swarms.map((x) => x.id)), sess = currentSession(), had = sess.messages.length;
-      await runOrchestrator(fillTemplate(c.objective, ctx));
+      const stop = () => stopRun(), sig = ctx.run.abort.signal; sig.addEventListener("abort", stop, { once: true });
+      try { await runOrchestrator(fillTemplate(c.objective, ctx)) } finally { sig.removeEventListener("abort", stop); ctx.run.metrics.cost += RUN.metrics.cost }
       const m = sess.messages.slice(had).reverse().find((x) => x.role === "assistant"), sw = state.swarms.find((x) => x.id === m?.swarmId) || state.swarms.find((x) => !known.has(x.id));
       if (sw) step.swarm = sw.id;
       if (!m?.content || m.error || ["failed", "stopped", "interrupted"].includes(sw?.status)) throw new Error("The swarm did not finish: " + (m?.error?.message || m?.error || sw?.error || sw?.status || "no answer") + ".");
       return { out: autoReal(m.content) };
     }
-    case "command": { const r = await computeExec(autoShell(c.command, ctx), { timeoutSec: c.timeoutSec }); step.exit = r.exitCode; if (r.timedOut) throw new Error("The command timed out."); if (r.exitCode && c.failOnExit) throw new Error("The command ended with exit code " + r.exitCode + ". " + String(r.output || "").slice(-300)); return { out: r.output } }
+    case "command": { const r = await computeExec(autoShell(c.command, ctx), { timeoutSec: c.timeoutSec, signal: ctx.run.abort.signal }); step.exit = r.exitCode; if (r.timedOut) throw new Error("The command timed out."); if (r.exitCode && c.failOnExit) throw new Error("The command ended with exit code " + r.exitCode + ". " + String(r.output || "").slice(-300)); return { out: r.output } }
     case "web": {
       const url = fillTemplate(c.url, ctx); let out;
       if (c.via === "browser") { await abAct("open", { url }); out = (await abAct("text")).text }
-      else { const r = await fetchUrl(url, 20000); if (!r.ok) throw new Error(r.error); out = r.content }
+      else { const r = await fetchUrl(url, 20000, null, { signal: ctx.run.abort.signal, run: ctx.run }); if (!r.ok) throw new Error(r.error); out = r.content }
       return { out: wrapUntrusted(String(out).slice(0, 20000)) };
     }
     case "set": {
@@ -17997,9 +18050,9 @@ function routeSkipResting(tiers) {
     return alt ? { ...t, ref: alt.ref, insteadOf: t.ref } : t;
   });
 }
-function routeBudgetNow() {
+function routeBudgetNow(metrics = RUN.metrics) {
   const s = state.settings;
-  return routeBudget({ run: RUN.metrics.cost, runCap: s.stopOnBudget ? s.budgetUsd : 0, day: ROUTE_H.spend[routeDay(Date.now())] || 0, dayCap: s.routeDayBudget });
+  return routeBudget({ run: metrics.cost, runCap: s.stopOnBudget ? s.budgetUsd : 0, day: ROUTE_H.spend[routeDay(Date.now())] || 0, dayCap: s.routeDayBudget });
 }
 function routeFreeOnly() { return state.settings.routeBudgetAction === "free" && routeBudgetNow().level === "stop" && !!pickFreeRef() }
 function routeSpendNote(cost) {
