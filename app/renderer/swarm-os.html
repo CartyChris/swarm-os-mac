@@ -17214,7 +17214,7 @@ async function doAction(action, el) {
     case "sheet-close": sheetClose(); return render();
     case "news": return newsOpen();
     case "news-dismiss": newsSeen(); return render();
-    case "news-go": return shellGo(el.dataset.view);
+    case "news-go": shellGo(el.dataset.view); if (el.hasAttribute("data-find")) openCmdk(true); return;
     case "about": return aboutOpen();
     case "about-copy": return SHEETS.diag && copyText(diagnosticsText(SHEETS.diag));
     case "side-toggle": return toggleSide();
@@ -20930,21 +20930,21 @@ function sheetHtml() {
 }
 document.addEventListener("click", e => { if (e.target.classList?.contains("app-sheet")) { sheetClose(); render() } });
 
-/* Newest first. Change APP_VERSION or BUILD with it: that is what brings the line back. */
+/* Newest first. Change APP_VERSION or BUILD with it: that is what brings the line back. `find` also opens the search box. */
 const WHATS_NEW = [
-  { title: "Runs survive a reload", text: "If the page closes during a run, the run stays in your history and you can pick it up where it stopped.", view: "runs" },
-  { title: "Honest costs", text: "Unknown prices are shown as unknown, cached tokens are counted, and you can enter a price yourself.", view: "router" },
-  { title: "Safety copies", text: "A daily copy of your chats, runs and settings is kept on this device, and an import shows what it will add first.", view: "backup" },
-  { title: "Automations on their own", text: "Each automation has its own budget and its own Stop, and runs once per schedule even with two tabs open.", view: "automations" },
-  { title: "Notices while you are away", text: "You can be told when a run ends or needs an answer from you.", view: "providers" },
-  { title: "Quicker long chats", text: "Long conversations stay quick, tables and nested lists look right, and a selection stays while a reply is written.", view: "orchestrator" }
+  { title: "Never lose a chat", text: "If the page closes during a run, your question and the answer so far are kept, and Resume in the chat carries on from there.", view: "runs" },
+  { title: "See what you approve", text: "Every waiting request is shown in full, and clicking or typing in a browser now asks first; you can change that in Terminal, Settings.", view: "terminal" },
+  { title: "True costs", text: "The new Usage page shows what you spent on which models and how near your limits are, and an unknown price is never shown as $0.", view: "usage" },
+  { title: "Backup and safe import", text: "Export everything except your keys, go back to a daily copy, and see what a file holds before you import it.", view: "backup" },
+  { title: "Search everything", text: `Press ${MOD}K to find text in chats, artifacts, memories, files and runs, and open it at the match.`, view: "orchestrator", find: true },
+  { title: "Compare versions", text: "See what changed between two versions of an artifact, and download all your artifacts as one file.", view: "artifacts" }
 ];
 const NEWS = { show: false, mark: APP_VERSION + " " + BUILD };
 function newsBoot(first) { const seen = LS.get("swarmos.seen"); if (seen === NEWS.mark) return; if (first && !seen) newsSeen(); else NEWS.show = true }
 function newsSeen() { NEWS.show = false; LS.set("swarmos.seen", NEWS.mark) }
 function newsLine() { return NEWS.show ? `<div class="app-line"><span>Updated.</span><button class="setup-skip" style="padding:0" data-action="news">See what's new</button><button class="icon-btn" data-action="news-dismiss" aria-label="Dismiss the update note">${I.x}</button></div>` : "" }
 function newsOpen() { newsSeen(); sheetOpen("news") }
-function newsBody() { return WHATS_NEW.map(n => `<div class="news-item"><b>${esc(n.title)}</b><p>${esc(n.text)}</p><button class="btn small" data-action="news-go" data-view="${esc(n.view)}" aria-label="Show me: ${esc(n.title)}">Show me</button></div>`).join("") }
+function newsBody() { return WHATS_NEW.map(n => `<div class="news-item"><b>${esc(n.title)}</b><p>${esc(n.text)}</p><button class="btn small" data-action="news-go" data-view="${esc(n.view)}" ${n.find ? "data-find" : ""} aria-label="Show me: ${esc(n.title)}">Show me</button></div>`).join("") }
 
 function aboutOpen() {
   SHEETS.diag = null; sheetOpen("about");

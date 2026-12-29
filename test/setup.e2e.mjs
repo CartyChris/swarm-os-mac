@@ -195,6 +195,17 @@ test("coming back from the OpenRouter sign-in opens the last step", async (t) =>
   await page.click('[data-action="setup-start"]'); assert.equal(await page.locator("[data-setup]").count(), 0);
 });
 
+test("every Show me in what's new leads somewhere: a view, or the open search box", async (t) => {
+  if (skip) return t.skip(skip);
+  const { page, S } = await open(t), items = await S(() => SWARM.WHATS_NEW); assert.equal(items.length, 6); assert.equal(items.filter((n) => n.find).length, 1);
+  for (const n of items) {
+    await S(() => { SWARM.state.layout = "simple"; SWARM.state.view = "orchestrator"; SWARM.newsOpen(); });
+    await page.getByRole("button", { name: "Show me: " + n.title, exact: true }).click();
+    assert.deepEqual(await S(() => [SWARM.state.view, SWARM.state.sheet, !!SWARM.state.cmdkOpen]), [n.view, "", !!n.find], n.title);
+    if (n.find) { assert.equal(await S(() => document.activeElement.id), "cmdkInput"); await page.keyboard.press("Escape"); }
+  }
+});
+
 test("what's new is offered once per version, and never on first use", async (t) => {
   if (skip) return t.skip(skip);
   const { page, S, ready, text } = await open(t); const line = page.locator('[data-action="news-dismiss"]');
