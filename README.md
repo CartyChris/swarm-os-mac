@@ -183,6 +183,9 @@ xattr -dr com.apple.quarantine "/Applications/SWARM OS.app"
 - **Menu switches.** **SWARM OS → Allow CLI Agents** and **Allow Sandboxes** are off by default, and each asks before turning on.
 - **It calls you back.** When a run ends or an agent waits for your approval while the window is in the background, you get a notification, and the Dock icon counts the approvals. Turn it off in **Settings > Providers > Run controls**.
 - **Quit, crashes and logs.** Quitting during a run asks first. If the window crashes or stops responding, you can reload it. **Help > Show Log File** shows starts, bridge restarts and crashes; it never holds prompts, keys or tokens.
+- **Menu bar, Dock and shortcut.** The menu bar item shows whether the swarm is idle, working or needs you, with the number of agents and the cost so far. From it, or from the Dock icon's menu, you can start a chat or stop the run. **SWARM OS > Quick Ask Shortcut** (off until you choose one of four) brings the app forward with the cursor in an empty message box. If macOS already uses Option-Command-Space on your Mac, pick another.
+- **Open a file.** Open a workspace, a run or a text file (up to 5 MB) with the app, for example with `open -a "SWARM OS" notes.md`. The app always asks before it adds anything.
+- **Updates.** **SWARM OS > Check for Updates...** asks GitHub's public release page for the newest version number and sends nothing about you. **Check Daily** (off by default) does it once a day and speaks up only when there is a new version. The app never downloads or installs anything by itself.
 - **Check a download.** Each release lists its checksums in `SHA256SUMS.txt`: `shasum -a 256 -c SHA256SUMS.txt --ignore-missing`.
 
 To ship signed and notarized builds, add these repository secrets: `MAC_CERTS`, `MAC_CERTS_PASSWORD`, `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD` and `APPLE_TEAM_ID`.

@@ -9,5 +9,11 @@ const native = ipcRenderer.sendSync("swarm:native");
 if (native) contextBridge.exposeInMainWorld("swarmNative", Object.freeze({
   ...native,
   notify: ({ kind, title, body } = {}) => ipcRenderer.send("swarm:notify", { kind: String(kind), title: String(title), body: String(body || "") }),
-  setBusy: ({ active, waiting } = {}) => ipcRenderer.send("swarm:busy", { active: !!active, waiting: Number(waiting) || 0 })
+  setBusy: ({ active, waiting, agents, cost, unknown } = {}) => ipcRenderer.send("swarm:busy", { active: !!active, waiting: Number(waiting) || 0, agents: Number(agents) || 0, cost: Number(cost) || 0, unknown: !!unknown }),
+  // Menu commands and opened files. One listener; asking for it tells the shell the page is ready.
+  onCommand: (fn) => {
+    ipcRenderer.removeAllListeners("swarm:command");
+    ipcRenderer.on("swarm:command", (_e, cmd) => fn(cmd));
+    ipcRenderer.send("swarm:ready");
+  }
 }));

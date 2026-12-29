@@ -10,7 +10,7 @@
  *     survives restarts and OpenRouter's OAuth redirect has somewhere to land
  *   - CLI agents and sandboxes are switched on and off from the menu bar
  */
-const { app, BrowserWindow, Menu, Notification, dialog, ipcMain, shell, nativeTheme } = require("electron");
+const { app, BrowserWindow, Menu, Notification, Tray, dialog, globalShortcut, ipcMain, nativeImage, shell, nativeTheme } = require("electron");
 const path = require("node:path");
 const fs = require("node:fs");
 const crypto = require("node:crypto");
@@ -21,6 +21,7 @@ const lib = require("./lib.cjs");
 const REPO_URL = "https://github.com/CartyChris/swarm-os-mac";
 const DEFAULT_PORT = 17787;
 const SMOKE = process.env.SWARM_SMOKE === "1";
+const isMac = process.platform === "darwin";
 
 const primary = SMOKE || app.requestSingleInstanceLock();
 if (!primary) app.quit();
@@ -28,7 +29,8 @@ if (!primary) app.quit();
 /* ------------------------------------------------------------- settings */
 const settingsFile = () => path.join(app.getPath("userData"), "settings.json");
 function loadSettings() {
-  const dflt = { allowCli: false, allowSandbox: false, allowTerminal: false, allowBrowser: false, port: DEFAULT_PORT, bounds: null };
+  const dflt = { allowCli: false, allowSandbox: false, allowTerminal: false, allowBrowser: false, port: DEFAULT_PORT, bounds: null,
+    zoom: 0, showTray: true, quickAsk: false, quickAskKey: lib.QUICK_ASK_KEYS[0][0], checkDaily: false, lastCheck: 0, toldVersion: "" };
   try { return { ...dflt, ...JSON.parse(fs.readFileSync(settingsFile(), "utf8")) }; } catch { return dflt; }
 }
 function saveSettings() {
@@ -161,7 +163,7 @@ function watchWindow(w) {
   });
 
   wc.on("render-process-gone", async (_e, d) => {
-    setBusy(null);
+    pageReady = false; setBusy(null);
     if (restartingPage) { restartingPage = false; return; }
     if (d.reason === "clean-exit" || quitting) return;
     log.write("window process gone: " + d.reason + " (exit code " + d.exitCode + ")");
@@ -189,7 +191,7 @@ function watchWindow(w) {
     wc.reload();
   });
   w.on("responsive", () => { if (hang) hang.abort(); });
-  wc.on("did-finish-load", () => { restartingPage = false; });
+  wc.on("did-finish-load", () => { restartingPage = false; wc.setZoomLevel(lib.zoomLevel(settings.zoom)); });
 }
 
 function createWindow() {
@@ -232,8 +234,8 @@ function createWindow() {
   };
   win.on("resize", persist); win.on("move", persist);
   win.on("focus", showBusy); win.on("blur", showBusy);
-  win.webContents.on("did-navigate", () => setBusy(null));      // a reloaded page has no run until it says so
-  win.on("closed", () => { win = null; closing = false; nav.reset(); setBusy(null); });
+  win.webContents.on("did-navigate", () => { pageReady = false; setBusy(null); });      // a reloaded page has no run until it says so
+  win.on("closed", () => { win = null; pageReady = closing = false; nav.reset(); setBusy(null); });
   win.loadURL(bridge.url + "/");
 }
 
@@ -247,15 +249,16 @@ ipcMain.on("swarm:native", (e) => {
 });
 
 /* ------------------------------------------------------ calling you back */
-let busy = lib.cleanBusy(null);
+let busy = lib.cleanStatus(null);
 const notices = new Set();               // held until closed, or their click handler is garbage collected
 const fromApp = (e) => !!win && e.sender === win.webContents && lib.isAppFrame(e.senderFrame, appUrl());
 
-function setBusy(b) { busy = lib.cleanBusy(b); showBusy(); }
+function setBusy(b) { busy = lib.cleanStatus(b); showBusy(); }
 function showBusy() {
   const open = win && !win.isDestroyed(), d = lib.busyDisplay(busy, !!open && win.isFocused());
   app.setBadgeCount(d.badge);
   if (open && d.progress !== null) win.setProgressBar(d.progress);
+  paintStatus();
 }
 function focusWindow() { if (win) { if (win.isMinimized()) win.restore(); win.show(); win.focus(); } }
 
@@ -269,6 +272,115 @@ ipcMain.on("swarm:notify", (e, raw) => {
   note.on("close", () => notices.delete(note));
   note.show();
 });
+
+/* ----------------------------------------- asking the page to do things
+ * Menus, the shortcut and opened files all end in one message to the page. It
+ * is sent only while the window shows the app's own origin and that page has
+ * said it is listening; until then it waits here.
+ */
+let pageReady = false, outbox = [];
+const commands = { newChat: { name: "new-chat" }, quickAsk: { name: "quick-ask" }, stop: { name: "stop" }, import: { name: "import" }, export: { name: "export" } };
+const listening = () => pageReady && !!win && !win.isDestroyed() && lib.isAppFrame(win.webContents.mainFrame, appUrl());
+
+function tell(cmd) { outbox = lib.queueCommand(outbox, cmd); flush(); }
+function flush() {
+  if (!listening()) return;
+  for (const cmd of outbox.splice(0)) {
+    const send = () => { if (listening()) win.webContents.send("swarm:command", cmd); };
+    // Chromium opens a file dialog only after a click it saw, and a menu click is not one.
+    if (cmd === commands.import) win.webContents.executeJavaScript("0", true).then(send, send); else send();
+  }
+}
+ipcMain.on("swarm:ready", (e) => { if (fromApp(e)) { pageReady = true; flush(); } });
+
+function openWindow() {
+  if (!win) { if (bridge) createWindow(); return; }
+  if (SMOKE) return;
+  if (isMac) app.focus({ steal: true });                        // another app is in front when this comes from the menu bar or the shortcut
+  focusWindow();
+}
+const tellOpen = (cmd) => { openWindow(); tell(cmd); };
+const box = (o) => win ? dialog.showMessageBox(win, o) : dialog.showMessageBox(o);
+
+/* Files dropped on the Dock icon or opened with the app: read here, shown in
+   the page's import question, and added only if the person says so there. */
+async function openFile(file) {
+  const { name, content, error } = await lib.readTextFile(file);
+  await app.whenReady();
+  if (error) return box({ type: "info", buttons: ["OK"], message: "\u201c" + name + "\u201d was not opened", detail: error });
+  tellOpen({ name: "file", file: { name, content } });
+}
+app.on("open-file", (e, file) => { e.preventDefault(); if (primary) openFile(file); });
+
+/* ------------------------------------------------- menu bar item and Dock */
+let tray = null, painted = "";
+const trayImage = (state) => { const i = nativeImage.createFromPath(path.join(__dirname, "tray", state + "Template.png")); i.setTemplateImage(true); return i; };   // finds the @2x one itself
+function paintStatus() {
+  if (!isMac) return;
+  const { state, text } = lib.trayState(busy), key = [state, text, busy.active, settings.showTray].join("|");
+  if (key === painted) return;                                  // replacing a menu closes it under the pointer
+  painted = key;
+  const work = [
+    { label: "New Chat", click: () => tellOpen(commands.newChat) },
+    ...(busy.active ? [{ label: "Stop the Run", click: () => tell(commands.stop) }] : [])
+  ];
+  app.dock.setMenu(Menu.buildFromTemplate(work));
+  if (!settings.showTray) { if (tray) tray.destroy(); tray = null; return; }
+  if (tray) tray.setImage(trayImage(state)); else tray = new Tray(trayImage(state));
+  tray.setToolTip("SWARM OS: " + text);
+  tray.setContextMenu(Menu.buildFromTemplate([
+    { label: text, enabled: false }, { type: "separator" },
+    { label: "Open Swarm OS", click: openWindow }, ...work, { type: "separator" },
+    { label: "Quit", click: () => app.quit() }
+  ]));
+}
+
+/* --------------------------------------------------------------- quick ask */
+let hotkey = "";                                                // the one that is registered now
+function setHotkey(key) {
+  if (hotkey) globalShortcut.unregister(hotkey);
+  hotkey = "";
+  if (!key) return true;
+  let ok = false; try { ok = globalShortcut.register(key, () => tellOpen(commands.quickAsk)); } catch { /* not a key this system knows */ }
+  if (ok) hotkey = key;
+  return ok;
+}
+async function chooseHotkey(key) {
+  const was = hotkey, ok = setHotkey(key);
+  if (!ok) setHotkey(was);
+  settings.quickAsk = !!hotkey; if (hotkey) settings.quickAskKey = hotkey;
+  saveSettings(); buildMenu();
+  if (!ok) await box({ type: "warning", buttons: ["OK"], message: "That shortcut could not be set", detail: "macOS or another app is using it. " + (hotkey ? "The one you had still works." : "Quick ask is off. Choose another one under SWARM OS > Quick Ask Shortcut.") });
+}
+
+/* ----------------------------------------------------------------- updates
+ * One request to GitHub's public release page, with nothing about you or this
+ * Mac in it. It never downloads: the buttons open the page in your browser.
+ */
+let checking = false;
+async function checkUpdates({ quiet = false } = {}) {
+  if (checking) return;
+  checking = true; settings.lastCheck = Date.now(); saveSettings();
+  let answer = { kind: "error" };
+  try {
+    // Node's fetch, not the window's session: no cookies, and a redirect is refused.
+    const r = await fetch(lib.UPDATE_URL, { headers: { "User-Agent": "swarm-os", Accept: "application/vnd.github+json" }, redirect: "error", signal: AbortSignal.timeout(10000) });
+    answer = lib.updateAnswer(r.status, r.status === 200 ? await r.json() : null, app.getVersion());
+  } catch { /* offline, or not JSON */ }
+  checking = false;
+  if (quiet && (answer.kind !== "newer" || answer.version === settings.toldVersion)) return;
+  if (answer.kind === "newer") { settings.toldVersion = answer.version; saveSettings(); }
+  const { response } = await box(lib.updatePrompt(answer, app.getVersion()));
+  if (answer.kind === "newer" && response < 2) shell.openExternal(answer.url);
+}
+function dailyCheck() { if (!SMOKE && settings.checkDaily && !busy.active && lib.dayPassed(settings.lastCheck)) checkUpdates({ quiet: true }); }
+
+/* ---------------------------------------------------------------- zoom */
+function zoom(level) {
+  if (!win) return;
+  settings.zoom = lib.zoomLevel(level); saveSettings();
+  win.webContents.setZoomLevel(settings.zoom);
+}
 
 /* ------------------------------------------------------------------ menu */
 async function toggle(key, label, warning) {
@@ -286,12 +398,23 @@ async function toggle(key, label, warning) {
 }
 
 function buildMenu() {
-  const isMac = process.platform === "darwin";
+  const flip = (key, then) => () => { settings[key] = !settings[key]; saveSettings(); buildMenu(); then(); };
+  const fileItems = [
+    { label: "New Chat", accelerator: "CommandOrControl+N", click: () => tellOpen(commands.newChat) },
+    { type: "separator" },
+    { label: "Import Workspace...", click: () => tellOpen(commands.import) },
+    { label: "Export Backup...", click: () => tellOpen(commands.export) }
+  ];
   const template = [
     ...(isMac ? [{
       label: "SWARM OS",
       submenu: [
         { role: "about" },
+        { label: "Check for Updates...", click: () => checkUpdates() },
+        { label: "Check Daily", type: "checkbox", checked: !!settings.checkDaily, click: flip("checkDaily", dailyCheck) },
+        { type: "separator" },
+        { label: "Show in Menu Bar", type: "checkbox", checked: !!settings.showTray, click: flip("showTray", paintStatus) },
+        { label: "Quick Ask Shortcut", submenu: [["", "Off"], ...lib.QUICK_ASK_KEYS].map(([key, label]) => ({ label, type: "radio", checked: key === hotkey, click: () => chooseHotkey(key) })) },
         { type: "separator" },
         { label: "Allow CLI Agents", type: "checkbox", checked: !!settings.allowCli,
           click: () => toggle("allowCli", "CLI agents", "The swarm will be able to launch the coding CLIs installed on this Mac (Claude Code, Codex, Gemini CLI, Kimi, Continue CLI) with prompts it writes. They run as you, with your subscriptions and your file access. Some run in auto-approve mode.") },
@@ -311,14 +434,19 @@ function buildMenu() {
         { type: "separator" },
         { role: "quit" }
       ]
-    }] : [{ label: "File", submenu: [{ role: "quit" }] }]),
+    }] : []),
+    { label: "File", submenu: [...fileItems, ...(isMac ? [] : [{ type: "separator" }, { role: "quit" }])] },
     { role: "editMenu" },
     {
       label: "View",
       submenu: [
         { role: "reload" }, { role: "forceReload" }, { role: "toggleDevTools" },
         { type: "separator" },
-        { role: "resetZoom" }, { role: "zoomIn" }, { role: "zoomOut" },
+        // Not the built-in zoom items: those cannot be remembered.
+        { label: "Actual Size", accelerator: "CommandOrControl+0", click: () => zoom(0) },
+        { label: "Zoom In", accelerator: "CommandOrControl+Plus", click: () => zoom(settings.zoom + .5) },
+        { label: "Zoom In (=)", accelerator: "CommandOrControl+=", visible: false, click: () => zoom(settings.zoom + .5) },
+        { label: "Zoom Out", accelerator: "CommandOrControl+-", click: () => zoom(settings.zoom - .5) },
         { type: "separator" },
         { role: "togglefullscreen" }
       ]
@@ -367,6 +495,7 @@ async function smoke() {
   })()`).catch((e) => ({ error: String(e && e.message || e) }));
   for (let i = 0; seen && i < 20 && busy.waiting !== 2; i++) await new Promise((res) => setTimeout(res, 100));
   Object.assign(r || {}, { permissions: seen, waiting: busy.waiting, logged: fs.existsSync(log.file) && /bridge started/.test(fs.readFileSync(log.file, "utf8")) });
+  if (r) Object.assign(r, await smokeMenus());
   const ok = !!(r && r.shell && r.waiting === 2 && r.logged && r.permissions.notifications === "granted" && r.permissions.geolocation === "denied" && r.native && r.bridge && r.bridgeNative && r.fail === 0 && r.pass > 40 && r.pass === r.total);
   console.log("SWARM_SMOKE " + JSON.stringify({ ok, platform: process.platform, arch: process.arch, electron: process.versions.electron, ...r }));
   // Leave the way a person would, with a run going: the page objects, the
@@ -377,6 +506,30 @@ async function smoke() {
   app.quit();
 }
 
+/* The parts only a real window can show: a menu command and an opened file
+   reach the page, a menu click counts as one there, and the images load. */
+async function smokeMenus() {
+  const js = (code) => win.webContents.executeJavaScript(code).catch(() => null);
+  const until = async (code) => { for (let i = 0; i < 50; i++) { if (await js(code)) return true; await new Promise((res) => setTimeout(res, 100)); } return false; };
+  const chat = await js("SWARM.state.currentSessionId");
+  tell(commands.newChat);
+  const command = await until("SWARM.state.currentSessionId !== " + JSON.stringify(chat));
+  await win.webContents.executeJavaScript("0", true).catch(() => {});
+  const gesture = await js("navigator.userActivation.isActive");
+  const file = path.join(app.getPath("userData"), "smoke-notes.txt"); fs.writeFileSync(file, "smoke");
+  app.emit("open-file", { preventDefault() {} }, file);
+  const opened = await until("/smoke-notes\\.txt/.test(document.querySelector('dialog.data-ask[open]')?.textContent)");
+  await js("document.querySelector('dialog.data-ask')?.close()");
+  zoom(.5); const zoomed = win.webContents.getZoomLevel() === .5; zoom(0);
+  const out = { command, gesture, opened, zoomed, title: await js("document.title") };
+  if (isMac) Object.assign(out, {
+    menuBar: !!tray && !tray.isDestroyed() && ["idle", "working", "needsYou"].every((x) => !trayImage(x).isEmpty() && trayImage(x).isTemplateImage()),
+    shortcuts: lib.QUICK_ASK_KEYS.filter(([k]) => setHotkey(k)).length   // for the report only: another app may hold one
+  });
+  setHotkey("");
+  return out;
+}
+
 /* ------------------------------------------------------------- lifecycle */
 app.setName("SWARM OS");
 if (primary) openLog();
@@ -385,6 +538,8 @@ app.on("second-instance", focusWindow);
 app.whenReady().then(async () => {
   if (!primary) return;
   settings = loadSettings();
+  settings.zoom = lib.zoomLevel(settings.zoom);
+  if (!lib.QUICK_ASK_KEYS.some(([k]) => k === settings.quickAskKey)) settings.quickAskKey = lib.QUICK_ASK_KEYS[0][0];
   nativeTheme.themeSource = "dark";
   app.setAboutPanelOptions({
     applicationName: "SWARM OS", applicationVersion: app.getVersion(),
@@ -398,13 +553,17 @@ app.whenReady().then(async () => {
     app.exit(1); return;
   }
   buildMenu();
-  createWindow();
+  if (!win) createWindow();                                     // a file opened at launch may have made it
+  paintStatus();
+  if (isMac && !SMOKE && settings.quickAsk) chooseHotkey(settings.quickAskKey);
+  dailyCheck(); setInterval(dailyCheck, 36e5).unref();
   if (SMOKE) win.webContents.once("did-finish-load", () => { smoke(); });
   app.on("activate", () => { if (!win) createWindow(); });
 });
 
 app.on("window-all-closed", () => { if (process.platform !== "darwin") app.quit(); });
 app.on("before-quit", () => { quitting = true; });
+app.on("will-quit", () => { setHotkey(""); });
 /* The bridge goes last. Closing it any earlier would leave a run you chose to
    keep without its models. */
 let stopping = false, exitCode = 0;
