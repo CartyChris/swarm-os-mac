@@ -284,16 +284,16 @@ test("with free mode on and no free model, a metered call is refused, not sent",
   const msg = await page.evaluate(async () => {
     const keep = SWARM.state.bridge;
     SWARM.state.bridge = { ...keep, localServers: [] };
-    SWARM.state.settings.useKeyless = false;
+    SWARM.state.settings.publicFree = false;
     try { await SWARM.callModel([{ role: "user", content: "x" }], { ref: "anthropic:claude-opus-5", stream: false }); return "no error" }
     catch (e) { return String(e.message) }
-    finally { SWARM.state.bridge = keep; SWARM.state.settings.useKeyless = true }
+    finally { SWARM.state.bridge = keep }
   });
   assert.match(msg, /Free mode is on and no free model is reachable/);
   assert.equal(seen.length, 0);
 });
 
-test("with no local model and no keys, free mode falls back to a no-key provider (Pollinations)", async (t) => {
+test("with no local model and no keys, free mode falls back to a public service you turned on (Pollinations)", async (t) => {
   if (skip) return t.skip(skip);
   const hits = [];
   await page.route("https://gen.pollinations.ai/v1/chat/completions", async (r) => {
@@ -302,10 +302,10 @@ test("with no local model and no keys, free mode falls back to a no-key provider
   });
   const out = await page.evaluate(async () => {
     const keep = SWARM.state.bridge;
-    SWARM.state.bridge = { ...keep, localServers: [] };
+    SWARM.state.bridge = { ...keep, localServers: [] }; SWARM.state.settings.publicFree = true;
     try { const r = await SWARM.callModel([{ role: "user", content: "hi" }], { ref: "anthropic:claude-opus-5", stream: false }); return r.content }
     catch (e) { return "ERR " + e.message }
-    finally { SWARM.state.bridge = keep }
+    finally { SWARM.state.bridge = keep; SWARM.state.settings.publicFree = false }
   });
   assert.equal(out, "POLLINATIONS-OK");
   assert.equal(hits.length, 1);
@@ -1360,7 +1360,7 @@ async function handover(fn, arg) {
   try {
     return await page.evaluate(async ({ body, arg }) => {
       const s = SWARM.state.settings, keep = { ...s };
-      Object.assign(s, { fallbackChain: false, useTools: true, agentTools: true, requireDoD: false, jevRouting: false, webSearch: false, memoryExtract: false, critiqueRevise: false });
+      Object.assign(s, { publicFree: true, fallbackChain: false, useTools: true, agentTools: true, requireDoD: false, jevRouting: false, webSearch: false, memoryExtract: false, critiqueRevise: false });
       const sw = { id: "swarm_ho_" + Math.random().toString(36).slice(2), agents: [], toolLog: [], blackboard: [], objective: "hand-over test", created: new Date().toISOString(), status: "running" };
       SWARM.state.swarms.unshift(sw);
       const own = !SWARM.RUN.active; SWARM.RUN.abort = null;
@@ -1613,11 +1613,11 @@ test("never lose work: an agent that hits a usage limit hands off and another mo
   const r = await page.evaluate(async () => {
     const sw = SWARM.state.swarms[0] || null;
     SWARM.RUN.abort = null;   // not inside a run: no stale stop signal
-    const keep = SWARM.state.settings.fallbackChain; SWARM.state.settings.fallbackChain = false;
+    const keep = SWARM.state.settings.fallbackChain; SWARM.state.settings.fallbackChain = false; SWARM.state.settings.publicFree = true;
     try {
       const a = await SWARM.runAgent({ role: "coder", task: "Write a haiku about queues.", model: "ollama:quota-model" }, sw);
       return { status: a.status, output: a.output, resumedBy: a.resumedBy, handoffs: (sw?.handoffs || []).length, error: a.error, events: SWARM.state.events.slice(0, 2).map((e) => JSON.stringify(e).slice(0, 900)) };
-    } finally { SWARM.state.settings.fallbackChain = keep }
+    } finally { SWARM.state.settings.fallbackChain = keep; SWARM.state.settings.publicFree = false }
   });
   assert.equal(r.status, "done", JSON.stringify(r));
   assert.match(r.output, /DONE BY BACKUP/);
@@ -1712,7 +1712,8 @@ test("no key, no server: AI Horde jobs, Chrome built-in AI and WebLLM answer thr
   const hordeSeen = { submit: null, polls: 0, apikey: null };
   await page.route("https://aihorde.net/api/v2/generate/text/async", async (r) => { hordeSeen.submit = JSON.parse(r.request().postData()); hordeSeen.apikey = r.request().headers().apikey; await r.fulfill({ status: 202, contentType: "application/json", headers: { "Access-Control-Allow-Origin": "*" }, body: JSON.stringify({ id: "job-1", kudos: 10 }) }); });
   await page.route("https://aihorde.net/api/v2/generate/text/status/job-1", (r) => { hordeSeen.polls++; const done = hordeSeen.polls >= 2; return r.fulfill({ status: 200, contentType: "application/json", headers: { "Access-Control-Allow-Origin": "*" }, body: JSON.stringify(done ? { done: true, is_possible: true, faulted: false, generations: [{ text: "HORDE ANSWER<|im_end|>junk", model: "koboldcpp/test-7b", worker_name: "w1" }] } : { done: false, is_possible: true, faulted: false, wait_time: 1, queue_position: 0 }) }); });
-  const h = await page.evaluate(async () => { SWARM.RUN.abort = null; SWARM.HORDE.pollMs = 50; const o = await SWARM.callModel([{ role: "system", content: "Be brief." }, { role: "user", content: "hello horde" }], { ref: "aihorde:auto", stream: false, allowFallback: false }); return { content: o.content, model: o.model, cost: o.cost, free: SWARM.isFreeRef("aihorde:auto"), inFree: SWARM.freeCandidates().includes("aihorde:auto") }; });
+  const h = await page.evaluate(async () => { SWARM.RUN.abort = null; SWARM.HORDE.pollMs = 50; SWARM.state.settings.publicFree = true; const o = await SWARM.callModel([{ role: "system", content: "Be brief." }, { role: "user", content: "hello horde" }], { ref: "aihorde:auto", stream: false, allowFallback: false }); return { content: o.content, model: o.model, cost: o.cost, free: SWARM.isFreeRef("aihorde:auto"), inFree: SWARM.freeCandidates().includes("aihorde:auto") }; });
+  await page.evaluate(() => { SWARM.state.settings.publicFree = false; });
   assert.deepEqual(h, { content: "HORDE ANSWER", model: "koboldcpp/test-7b", cost: 0, free: true, inFree: true });
   assert.equal(hordeSeen.apikey, "0000000000");
   assert.match(hordeSeen.submit.prompt, /<\|im_start\|>system\nBe brief\.<\|im_end\|>\n<\|im_start\|>user\nhello horde<\|im_end\|>\n<\|im_start\|>assistant\n$/);

@@ -184,8 +184,8 @@ test("skip always works, says what is missing, and setup can be run again", asyn
 test("someone with a provider never sees the card, but a chat without one shows a line", async (t) => {
   if (skip) return t.skip(skip);
   const { page, S, text } = await open(t);
-  const r = await S(() => { const n = () => { SWARM.render(); return document.querySelectorAll("[data-setup]").length; }, o = [n()]; SWARM.state.keys = { openai: "k" }; o.push(n()); SWARM.state.keys = {}; o.push(n()); SWARM.state.settings.freeMode = true; o.push(n()); SWARM.state.settings.freeMode = false; SWARM.state.settings.orchestratorModel = "aihorde:auto"; o.push(n()); SWARM.state.settings.orchestratorModel = "openrouter:x"; SWARM.currentSession().messages.push({ id: "m1", role: "user", content: "hi", created: new Date().toISOString() }); o.push(n()); return o; });
-  assert.deepEqual(r, [1, 0, 1, 0, 0, 0]); assert.match(await text(".app-line"), /No provider is set up yet/);
+  const r = await S(() => { const n = () => { SWARM.render(); return document.querySelectorAll("[data-setup]").length; }, o = [n()]; SWARM.state.keys = { openai: "k" }; o.push(n()); SWARM.state.keys = {}; o.push(n()); SWARM.state.settings.freeMode = true; o.push(n()); SWARM.state.settings.publicFree = true; o.push(n()); SWARM.state.settings.freeMode = SWARM.state.settings.publicFree = false; SWARM.state.settings.orchestratorModel = "aihorde:auto"; o.push(n()); SWARM.state.settings.orchestratorModel = "openrouter:x"; SWARM.currentSession().messages.push({ id: "m1", role: "user", content: "hi", created: new Date().toISOString() }); o.push(n()); return o; });
+  assert.deepEqual(r, [1, 0, 1, 1, 0, 0, 0], "free mode alone reaches nothing until public services are on"); assert.match(await text(".app-line"), /No provider is set up yet/);
 });
 
 test("coming back from the OpenRouter sign-in opens the last step", async (t) => {
