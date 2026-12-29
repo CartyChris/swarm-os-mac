@@ -4142,7 +4142,9 @@ const state = {
    accidentally serialises an AbortController into IndexedDB. */
 const RUN = {
   active: false, abort: null, startedAt: 0, hop: 0,
-  metrics: emptyMetrics(), cache: new Map(), streamBuf: "", spans: [], spanStack: []
+  metrics: emptyMetrics(), cache: new Map(), streamBuf: "", spans: [], spanStack: [],
+  holds: new Set(),          // money set aside for calls in flight; kept outside metrics, which each run replaces
+  waits: new Set(), waiting: null    // { provider, until } while a call backs off
 };
 function emptyMetrics() {
   return {
@@ -5229,6 +5231,7 @@ async function callModel(messages, opt = {}) {
       // One agent was stopped, or hit its own limit. That is not the provider's fault: no retry, no fallback, no cooldown.
       if (opt.signal?.aborted) throw new Error("Stopped by user");
       lastErr = e;
+      if (e.budget && routeFreeAfter(e, chain)) continue;
       routeNote(pid, model, null, e, routeT0);
       const msg = String(e.message || e);
       if (msg.includes("Stopped by user") || msg.includes("Budget ceiling")) throw e;
@@ -5238,7 +5241,30 @@ async function callModel(messages, opt = {}) {
   throw lastErr || new Error("No provider could serve this call.");
 }
 
+/* Money set aside for calls that have not answered yet. */
+function budgetHeld() { let n = 0; for (const h of RUN.holds) n += h.usd; return n }
+/* Set aside what this call could cost at most, or refuse it when it no longer fits
+   beside the calls already running. A call on its own may start as long as anything
+   is left, as before, so a small limit does not refuse every long answer. No await
+   between the check and the reservation: parallel agents cannot slip past together. */
+function budgetHold(hold, pid, model, tokensIn, maxOut, opt) {
+  if (!budgetLimited() || isFreeRef({ provider: pid, model })) return;
+  const price = callPrice(pid, [model]) || assumedPrice(pid), usd = (tokensIn * price.in + maxOut * price.out) / 1e6;
+  if (!usd) return;
+  const held = budgetHeld();
+  if (!opt.ignoreBudget && (budgetExceeded() || held && routeBudgetNow(held + usd).pct > 1)) {
+    const e = new Error("Budget ceiling reached. " + (held ? "Calls already running may use the rest of the limit (" + fmtMoney(held) + " set aside, this one could cost " + fmtMoney(usd) + ")." : routeBudgetText(routeBudgetNow())) + " Limits are in Swarm, Router.");
+    e.budget = true; throw e;
+  }
+  hold.usd = usd; RUN.holds.add(hold);
+}
+/* Whatever happens to the call, its reservation is released and its span is closed. */
 async function callOne(pid, model, messages, opt) {
+  const hold = { usd: 0, span: null };
+  try { return await callSend(pid, model, messages, opt, hold) }
+  finally { RUN.holds.delete(hold); endSpan(hold.span, { ok: false, error: "aborted" }) }
+}
+async function callSend(pid, model, messages, opt, hold) {
   const s = state.settings, p = providerCfg(pid);
   if (p.wire === "cli") return callCliAgent(pid, model, messages, opt);
   const here = makeRef(pid, model), whole = messages, offered = opt.tools;
@@ -5261,9 +5287,11 @@ async function callOne(pid, model, messages, opt) {
     return { ...RUN.cache.get(key), cached: true };
   }
 
+  budgetHold(hold, pid, model, fit.used, body.max_tokens, opt);
   const url = (p.chat?.startsWith("http") ? p.chat : providerBase(pid) + (p.chat || "/chat/completions"));
   const lastUser = [...messages].reverse().find(m => m.role === "user");
   const span = startSpan("model", pid + " · " + model, { provider: pid, model, url: url.split("?")[0], stream: wantStream, tools: (opt.tools || []).length, messages: messages.length, prompt: typeof lastUser?.content === "string" ? lastUser.content.slice(0, 400) : undefined, who: opt.who });
+  hold.span = span;
   const started = performance.now();
   let lastErr = null;
 
@@ -5317,6 +5345,7 @@ async function callOne(pid, model, messages, opt) {
       out.provider = pid;
       out.ref = makeRef(pid, out.model);
       out.ms = Math.round(performance.now() - started);
+      RUN.holds.delete(hold);            // what it really cost takes the place of the reservation
       const wrote = out.content.length + out.reasoning.length + (out.toolCalls.length ? JSON.stringify(out.toolCalls).length : 0);
       out.cost = recordUsage(pid, out.model, out.usage, out.ms, { asked: model, guess: { prompt_tokens: fit.used, completion_tokens: Math.ceil(wrote / CTX_CHARS) } });
       out.subscription = !!p.subscription;
@@ -18002,9 +18031,17 @@ function routeSkipResting(tiers) {
     return alt ? { ...t, ref: alt.ref, insteadOf: t.ref } : t;
   });
 }
-function routeBudgetNow() {
+/* Counts what running calls have set aside; pass 0 for money already spent. */
+function routeBudgetNow(held = budgetHeld()) {
   const s = state.settings;
-  return routeBudget({ run: RUN.metrics.cost + (RUN.metrics.assumed || 0), runCap: s.stopOnBudget ? s.budgetUsd : 0, day: routeDaySpent(), dayCap: s.routeDayBudget });
+  return { ...routeBudget({ run: RUN.metrics.cost + (RUN.metrics.assumed || 0) + held, runCap: s.stopOnBudget ? s.budgetUsd : 0, day: routeDaySpent() + held, dayCap: s.routeDayBudget }), held };
+}
+/* "Switch to free models": a call that no longer fits beside the others goes to a free model instead of failing. */
+function routeFreeAfter(err, chain) {
+  const alt = state.settings.routeBudgetAction === "free" && pickFreeRef();
+  if (!alt) return false;
+  chain.push(parseRef(alt)); logEvent("free", "The rest of the limit is set aside for running calls. Using " + alt + " instead.", { level: "info" });
+  return true;
 }
 /* Known spending today, plus what calls with no known price count as. */
 function routeDaySpent() { const d = routeDay(Date.now()); return (ROUTE_H.spend[d] || 0) + (ROUTE_H.assumed?.[d] || 0) }
@@ -18014,13 +18051,14 @@ function routeSpendNote(cost, assumed = 0) {
   const day = routeDay(Date.now());
   if (assumed > 0) { const a = ROUTE_H.assumed ||= {}; a[day] = (a[day] || 0) + assumed; for (const k of Object.keys(a).sort().slice(0, -31)) delete a[k]; routeSave() }
   if (cost > 0) { ROUTE_H.spend[day] = (ROUTE_H.spend[day] || 0) + cost; for (const k of Object.keys(ROUTE_H.spend).sort().slice(0, -31)) delete ROUTE_H.spend[k]; routeSave() }
-  const b = routeBudgetNow(), mark = b.scope + b.level + b.cap;
+  const b = routeBudgetNow(0), mark = b.scope + b.level + b.cap;
   if ((b.level !== "warn" && b.level !== "stop") || ROUTE_UI.told === mark) return;
   ROUTE_UI.told = mark;
   toast(routeBudgetText(b)); logEvent("budget", routeBudgetText(b), { level: "warn" });
 }
 function routeBudgetText(b) {
   const what = b.scope === "day" ? "today's limit" : "this run's limit", sum = fmtMoney(b.spent) + " of " + fmtMoney(b.cap);
+  if (b.level === "stop" && b.held && b.spent - b.held < b.cap) return "Calls still running may use the rest of " + what + " (" + fmtMoney(b.held) + " set aside, " + fmtMoney(b.spent - b.held) + " of " + fmtMoney(b.cap) + " spent).";
   if (b.level === "stop") return "You have used all of " + what + " (" + sum + "). " + (routeFreeOnly() ? "Carrying on with free models only." : "New model calls are stopped until you raise it.");
   return b.level === "warn" ? "You have used " + Math.round(b.pct * 100) + "% of " + what + " (" + sum + ")." : "Spending is within your limits.";
 }
@@ -18078,7 +18116,7 @@ async function priceDrop(ref) {
   state.settings.priceOverrides = rest; await saveSettings(); render();
 }
 function routeBudgetPanel() {
-  const s = state.settings, day = routeDaySpent(), now = routeBudgetNow();
+  const s = state.settings, day = routeDaySpent(), now = routeBudgetNow(0);
   const bar = (label, spent, cap) => { const p = cap > 0 ? spent / cap : 0; return `<div class="route-bar"><div class="row"><span>${label}</span><b>${esc(fmtMoney(spent))}${cap > 0 ? " of " + esc(fmtMoney(cap)) : ""}</b></div>${cap > 0 ? `<div class="route-track" role="meter" aria-label="${label}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.min(100, Math.round(p * 100))}"><i class="${p >= 1 ? "bad" : p >= .8 ? "warn" : ""}" style="width:${Math.min(100, p * 100).toFixed(1)}%"></i></div>` : `<p class="subtle">No limit set</p>`}</div>` };
   return `<section class="panel route-budget"><div class="panel-title"><div><h3>Budget guard</h3><p>You get a warning at 80% of a limit. Set a limit to 0 to turn it off.</p></div></div>
     ${now.level === "warn" || now.level === "stop" ? `<div class="banner warn" role="status"><span>${I.triangleAlert}</span><div>${esc(routeBudgetText(now))}</div></div>` : ""}
@@ -18753,7 +18791,7 @@ Object.assign(window.SWARM, {
 
   deskAP, deskPilotRun, deskPilotStop, osOpen, OSUI, deskSnap, deskTile, deskCycle,
 
-  ROUTE_H, ROUTE_UI, routeHealthNew, routeHealthAdd, routeCooling, routeStats, routeBudget, routeErrorKind, routeRetryMs, routeResting, routeBudgetNow, budgetExceeded, modelPrice, costText, runMarkdown, routePreview, routeRows, routeTestAll, routeTestRefs, routeSkipResting,
+  ROUTE_H, ROUTE_UI, routeHealthNew, routeHealthAdd, routeCooling, routeStats, routeBudget, routeErrorKind, routeRetryMs, routeResting, routeBudgetNow, budgetExceeded, budgetHeld, modelPrice, costText, runMarkdown, routePreview, routeRows, routeTestAll, routeTestRefs, routeSkipResting,
 
   toast, shellToast, shellEmpty, shellFuzzy, shellRank, shellKeysOpen, shellKeysClose, openCmdk, closeCmdk, shellTyping,
   shellContrast, shellReadable, shellOnAccent, shellApplySkin: applySkin, shellThemeSkin: themeSkin,

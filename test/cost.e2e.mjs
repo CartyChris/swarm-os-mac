@@ -190,7 +190,7 @@ test("budget: five parallel $0.90 calls under a $1 limit start one, and nothing 
     // One call on its own may start even when its longest possible answer would pass the limit.
     S.state.settings.budgetUsd = .5; H = () => answer({ prompt_tokens: 0, completion_tokens: 10, total_tokens: 10 }); o.alone = (await call({ stream: false }, "openai:dear")).content;
     // A limit per day counts calls in flight too.
-    Object.assign(S.state.settings, { stopOnBudget: false, routeDayBudget: 1 }); reqs.length = 0; H = async () => { await sl(50); return answer({ prompt_tokens: 0, completion_tokens: 10, total_tokens: 10 }); };
+    Object.assign(S.state.settings, { stopOnBudget: false, routeDayBudget: 1 }); S.ROUTE_H.spend = {}; reqs.length = 0; H = async () => { await sl(50); return answer({ prompt_tokens: 0, completion_tokens: 10, total_tokens: 10 }); };
     await Promise.all([1, 2, 3].map(() => call({ stream: false }, "openai:dear"))); o.day = reqs.length;
     S.state.settings.routeDayBudget = 0; reqs.length = 0; await Promise.all([1, 2, 3].map(() => call({ stream: false }, "openai:dear"))); o.noLimit = reqs.length;
     return o;
