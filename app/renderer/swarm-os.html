@@ -5178,7 +5178,7 @@ function freeGate(ref, run) {
   if (isFreeRef(ref) && !routeResting(ref)) return ref;
   const alt = pickFreeRef();
   if (isFreeRef(ref) && (!alt || routeResting(alt))) return ref;
-  if (!alt) throw new Error("Free mode is on and no free model is reachable. Start a local model server (Ollama, LM Studio, llama.cpp …) add a free OpenRouter key, or turn on free public services in Free AI — or turn free mode off.");
+  if (!alt) throw new Error("Free mode is on and no free model is reachable. Start a local model server (Ollama, LM Studio, llama.cpp …), add a free OpenRouter key, or turn on free public services in Free AI — or turn free mode off.");
   return parseRef(alt);
 }
 const FREE_SLOTS = ["orchestratorModel", "defaultAgentModel", "judgeModel", "verifierModel", "skillAuthorModel"];
