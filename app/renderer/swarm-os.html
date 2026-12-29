@@ -5006,8 +5006,8 @@ function pickFreeRef(avoid) {
 }
 /* The one gate. Returns the ref to actually call, or throws a sentence the user
    can act on. Nothing that costs money gets past this while free mode is on. */
-function freeGate(ref) {
-  if (!state.settings.freeMode && !routeFreeOnly()) return ref;
+function freeGate(ref, run) {
+  if (!state.settings.freeMode && !routeFreeOnly(run)) return ref;
   if (isFreeRef(ref) && !routeResting(ref)) return ref;
   const alt = pickFreeRef();
   if (isFreeRef(ref) && (!alt || routeResting(alt))) return ref;
@@ -5462,8 +5462,8 @@ function parseAnthropicResponse(data, fallbackModel) {
 /* --------------------------------------------------------------- accounting */
 /* Returns the cost, or null when it is not known. `asked` is the model id the
    call named; `guess` stands in for the token counts when the provider sent none. */
-function recordUsage(pid, model, usage, ms, { asked, guess } = {}) {
-  const m = RUN.metrics;
+function recordUsage(pid, model, usage, ms, { asked, guess, run = RUN } = {}) {
+  const m = run.metrics;
   m.calls++;
   let cost = 0, unknown = false;
   const price = usage || guess ? callPrice(pid, [asked, model]) : null;
@@ -5495,45 +5495,18 @@ function recordUsage(pid, model, usage, ms, { asked, guess } = {}) {
   if (usage) { b.tokens += usage.total_tokens || 0; b.cost += cost }
   const p = m.byProvider[pid] || (m.byProvider[pid] = { calls: 0, tokens: 0, cost: 0, subscription: !!providerCfg(pid).subscription });
   p.calls++; if (unknown) p.unknown = (p.unknown || 0) + 1; if (usage) { p.tokens += usage.total_tokens || 0; p.cost += cost }
-  if (usage) USAGE_FROM.set(usage, { m, pid, key, cost, ms: ms || 0 });
-  routeSpendNote(cost, assumed);
+  routeSpendNote(cost, assumed, run);
   usageNote(pid, model, usage, unknown ? null : cost);
   return unknown ? null : cost;
 }
-/* An automation runs beside the chat with metrics and a Stop of its own: { metrics, abort }, found by agent id. */
-const RUNS_OWN = new Map(), USAGE_FROM = new WeakMap();
-function usageMove(usage, to) {
-  const u = usage && USAGE_FROM.get(usage); if (!u) return;
-  USAGE_FROM.delete(usage);
-  const pt = usage.prompt_tokens || 0, ct = usage.completion_tokens || 0, add = (o, k, n) => { o[k] = Math.max(0, (o[k] || 0) + n) };
-  for (const [m, d] of [[u.m, -1], [to, 1]]) {
-    add(m, "calls", d); add(m, "promptTokens", d * pt); add(m, "completionTokens", d * ct); add(m, "tokens", d * (usage.total_tokens || pt + ct)); add(m, "cost", d * u.cost);
-    const b = m.byModel[u.key] ||= { provider: u.pid, calls: 0, tokens: 0, cost: 0, ms: 0 }, p = m.byProvider[u.pid] ||= { calls: 0, tokens: 0, cost: 0, subscription: !!providerCfg(u.pid).subscription };
-    for (const x of [b, p]) { add(x, "calls", d); add(x, "tokens", d * (usage.total_tokens || 0)); add(x, "cost", d * u.cost) }
-    add(b, "ms", d * u.ms);
-  }
-}
-/* A model call for such a run. callModel counts into the chat's run and ends with it, so its budget is checked
-   here, its usage is moved over, and a call that only the chat's Stop ended is sent again. opt.signal is this run's. */
-async function ownCall(own, messages, opt) {
-  for (;;) {
-    let ref = opt.ref;
-    const b = routeBudgetNow(undefined, own.metrics);
-    if (b.level === "stop") {
-      const free = state.settings.routeBudgetAction === "free" && pickFreeRef();
-      if (!free) throw new Error("Budget ceiling reached. " + routeBudgetText(b) + " Limits are in Swarm, Router.");
-      ref = free;
-    }
-    try { const out = await callModel(messages, { ...opt, ref, ignoreBudget: true }); if (!out.cached) usageMove(out.usage, own.metrics); return out }
-    catch (e) { if (opt.signal?.aborted || !/^Stopped by user/.test(e?.message || "")) throw e }
-    while (RUN.abort?.signal.aborted && !opt.signal?.aborted) await sleep(100);
-  }
-}
+/* An automation runs beside the chat with metrics and a Stop of its own: { metrics, abort }, found by agent id.
+   Its model calls carry it as opt.run and use it instead of RUN for everything: budget, usage, Stop, cache, waits. */
+const RUNS_OWN = new Map();
 /* True when a limit is used up and the swarm must stop. With "switch to free
    models" chosen, freeGate swaps the model instead and the run carries on. */
-function budgetExceeded(metrics) {
-  const b = routeBudgetNow(metrics);
-  if (b.level !== "stop" || routeFreeOnly()) return false;
+function budgetExceeded(run = RUN) {
+  const b = routeBudgetNow(run);
+  if (b.level !== "stop" || routeFreeOnly(run)) return false;
   if (b.scope === "day" && Date.now() - ROUTE_UI.toldStop > 1e4) { ROUTE_UI.toldStop = Date.now(); toast(routeBudgetText(b)) }   // say which limit it was
   return true;
 }
@@ -5572,9 +5545,9 @@ function endSpan(span, result = {}) {
 function cacheKey(pid, body) { const { stream, ...rest } = body; return pid + "|" + JSON.stringify(rest) }
 
 async function callModel(messages, opt = {}) {
-  const s = state.settings;
-  if (RUN.abort && RUN.abort.signal.aborted) throw new Error("Stopped by user");
-  if (!opt.ignoreBudget && budgetExceeded()) throw new Error("Budget ceiling reached. " + routeBudgetText(routeBudgetNow()) + " Limits are in Swarm, Router.");
+  const s = state.settings, run = opt.run || RUN;
+  if (run.abort?.signal.aborted) throw new Error("Stopped by user");
+  if (!opt.ignoreBudget && budgetExceeded(run)) throw new Error("Budget ceiling reached. " + routeBudgetText(routeBudgetNow(run)) + " Limits are in Swarm, Router.");
 
   let asked = parseRef(opt.ref || opt.model || s.orchestratorModel);
   if (asked.provider === "preset") {
@@ -5584,7 +5557,7 @@ async function callModel(messages, opt = {}) {
     if (pr.temperature !== "" && pr.temperature != null && !isNaN(Number(pr.temperature))) opt = { ...opt, temperature: Number(pr.temperature) };
     asked = parseRef(pr.base);
   }
-  const ref = freeGate(asked);
+  const ref = freeGate(asked, run);
   if (ref !== asked) logEvent("free", "Free mode swapped " + asked.raw + " → " + ref.raw, { level: "info" });
   const chain = [ref];
   if (s.fallbackChain && opt.allowFallback !== false) {
@@ -5633,8 +5606,8 @@ async function callModel(messages, opt = {}) {
   throw lastErr || new Error("No provider could serve this call.");
 }
 
-/* Money set aside for calls that have not answered yet. */
-function budgetHeld() { let n = 0; for (const h of RUN.holds) n += h.usd; return n }
+/* Money set aside for calls that have not answered yet: every run's, or one run's. */
+function budgetHeld(run) { let n = 0; for (const h of RUN.holds) if (!run || h.run === run) n += h.usd; return n }
 /* Set aside what this call could cost at most, or refuse it when it no longer fits
    beside the calls already running. A call on its own may start as long as anything
    is left, as before, so a small limit does not refuse every long answer. No await
@@ -5643,12 +5616,12 @@ function budgetHold(hold, pid, model, tokensIn, maxOut, opt) {
   if (!budgetLimited() || isFreeRef({ provider: pid, model })) return;
   const price = callPrice(pid, [model]) || assumedPrice(pid), usd = (tokensIn * price.in + maxOut * price.out) / 1e6;
   if (!usd) return;
-  const held = budgetHeld();
-  if (!opt.ignoreBudget && (budgetExceeded() || held && routeBudgetNow(held + usd).pct > 1)) {
-    const e = new Error("Budget ceiling reached. " + (held ? "Calls already running may use the rest of the limit (" + fmtMoney(held) + " set aside, this one could cost " + fmtMoney(usd) + ")." : routeBudgetText(routeBudgetNow())) + " Limits are in Swarm, Router.");
+  const run = opt.run || RUN, b = routeBudgetNow(run, { add: usd }), held = b.scope === "day" ? budgetHeld() : budgetHeld(run);
+  if (!opt.ignoreBudget && (budgetExceeded(run) || held && b.pct > 1)) {
+    const e = new Error("Budget ceiling reached. " + (held ? "Calls already running may use the rest of the limit (" + fmtMoney(held) + " set aside, this one could cost " + fmtMoney(usd) + ")." : routeBudgetText(routeBudgetNow(run))) + " Limits are in Swarm, Router.");
     e.budget = true; throw e;
   }
-  hold.usd = usd; RUN.holds.add(hold);
+  hold.usd = usd; hold.run = run; RUN.holds.add(hold);
 }
 /* Whatever happens to the call, its reservation is released and its span is closed. */
 async function callOne(pid, model, messages, opt) {
@@ -5658,17 +5631,17 @@ async function callOne(pid, model, messages, opt) {
 }
 /* Back off before a retry: said once per call, shown while it lasts, and over the moment someone presses Stop. */
 async function callWait(hold, p, ms, opt) {
-  const w = RUN.waiting = { provider: p.label, until: Date.now() + ms };
-  RUN.waits.add(w);
-  if (!hold.told) { hold.told = true; logEvent("fallback", waitText(), { level: "info", ms: Math.round(ms) }) }
+  const run = opt.run || RUN, waits = run.waits ||= new Set(), w = run.waiting = { provider: p.label, until: Date.now() + ms };
+  waits.add(w);
+  if (!hold.told) { hold.told = true; logEvent("fallback", waitText(run), { level: "info", ms: Math.round(ms) }) }
   const tick = setInterval(() => { const el = $("#waitNote"); if (el) el.textContent = waitText() }, 1000);
   scheduleRender();
-  try { await ctxRace(sleep(ms), [RUN.abort?.signal, opt.signal]) }
-  finally { clearInterval(tick); RUN.waits.delete(w); RUN.waiting = [...RUN.waits].pop() || null; scheduleRender() }
+  try { await ctxRace(sleep(ms), [run.abort?.signal, opt.signal]) }
+  finally { clearInterval(tick); waits.delete(w); run.waiting = [...waits].pop() || null; scheduleRender() }
 }
-function waitText() { const w = RUN.waiting; return w ? "Waiting " + Math.max(1, Math.ceil((w.until - Date.now()) / 1000)) + " s for " + w.provider : "" }
+function waitText(run = RUN) { const w = run.waiting; return w ? "Waiting " + Math.max(1, Math.ceil((w.until - Date.now()) / 1000)) + " s for " + w.provider : "" }
 async function callSend(pid, model, messages, opt, hold) {
-  const s = state.settings, p = providerCfg(pid);
+  const s = state.settings, p = providerCfg(pid), run = opt.run || RUN, cache = run.cache ||= new Map();
   if (p.wire === "cli") return callCliAgent(pid, model, messages, opt);
   const here = makeRef(pid, model), whole = messages, offered = opt.tools;
   let fit = null;
@@ -5685,9 +5658,9 @@ async function callSend(pid, model, messages, opt, hold) {
   let body = build(), refits = 0;
 
   const key = cacheKey(pid, body);
-  if (s.cacheResponses && !wantStream && RUN.cache.has(key)) {
-    RUN.metrics.cacheHits++;
-    return { ...RUN.cache.get(key), cached: true };
+  if (s.cacheResponses && !wantStream && cache.has(key)) {
+    run.metrics.cacheHits++;
+    return { ...cache.get(key), cached: true };
   }
 
   budgetHold(hold, pid, model, fit.used, body.max_tokens, opt);
@@ -5704,7 +5677,7 @@ async function callSend(pid, model, messages, opt, hold) {
     try {
       const res = await routedFetch(pid, url, {
         method: "POST", headers: authHeaders(pid), body: JSON.stringify(body),
-        signal: anySignal([RUN.abort && RUN.abort.signal, timeoutCtl.signal, opt.signal])
+        signal: anySignal([run.abort?.signal, timeoutCtl.signal, opt.signal])
       });
       if (!res.ok) {
         const t = await res.text().catch(() => "");
@@ -5736,8 +5709,8 @@ async function callSend(pid, model, messages, opt, hold) {
       // Some providers ignore "stream": true and answer with one JSON body.
       if (wantStream && res.body && !/json/i.test(res.headers.get("content-type") || "")) {
         out = p.wire === "anthropic"
-          ? await consumeAnthropicStream(res, opt.onDelta, RUN.abort && RUN.abort.signal, opt.onToolDelta)
-          : await consumeOpenAIStream(res, opt.onDelta, RUN.abort && RUN.abort.signal, opt.onToolDelta);
+          ? await consumeAnthropicStream(res, opt.onDelta, run.abort?.signal, opt.onToolDelta)
+          : await consumeOpenAIStream(res, opt.onDelta, run.abort?.signal, opt.onToolDelta);
         clearTimeout(timer);
       } else {
         const data = await res.json();
@@ -5750,14 +5723,14 @@ async function callSend(pid, model, messages, opt, hold) {
       out.ms = Math.round(performance.now() - started);
       RUN.holds.delete(hold);            // what it really cost takes the place of the reservation
       const wrote = out.content.length + out.reasoning.length + (out.toolCalls.length ? JSON.stringify(out.toolCalls).length : 0);
-      out.cost = recordUsage(pid, out.model, out.usage, out.ms, { asked: model, guess: { prompt_tokens: fit.used, completion_tokens: Math.ceil(wrote / CTX_CHARS) } });
+      out.cost = recordUsage(pid, out.model, out.usage, out.ms, { asked: model, guess: { prompt_tokens: fit.used, completion_tokens: Math.ceil(wrote / CTX_CHARS) }, run });
       out.subscription = !!p.subscription;
       endSpan(span, { ok: true, tokens: out.usage?.total_tokens || 0, cost: out.cost });
-      if (s.cacheResponses && !wantStream && !out.toolCalls.length) RUN.cache.set(key, out);
+      if (s.cacheResponses && !wantStream && !out.toolCalls.length) cache.set(key, out);
       return out;
     } catch (e) {
       clearTimeout(timer);
-      if (RUN.abort && RUN.abort.signal.aborted) { endSpan(span, { ok: false, error: "aborted" }); throw new Error("Stopped by user") }
+      if (run.abort?.signal.aborted) { endSpan(span, { ok: false, error: "aborted" }); throw new Error("Stopped by user") }
       if (opt.signal?.aborted) { endSpan(span, { ok: false, error: "stopped" }); throw new Error("Stopped by user") }
       if (timeoutCtl.signal.aborted) {
         lastErr = new Error(p.label + " timed out after " + s.timeoutSec + "s");
@@ -6965,7 +6938,7 @@ function messagesToPrompt(messages) {
   return (sys ? sys + "\n\n---\n\n" : "") + rest;
 }
 async function callCliAgent(pid, model, messages, opt) {
-  const p = providerCfg(pid);
+  const p = providerCfg(pid), run = opt.run || RUN;
   if (!state.bridge.connected) throw new Error(p.label + " runs through the bridge, and the bridge is not connected. Open Providers → Bridge.");
   if (!state.bridge.allowCli) throw new Error(p.label + " needs the bridge started with --allow-cli.");
   const base = (state.settings.bridgeUrl || "").replace(/\/+$/, "");
@@ -6974,7 +6947,7 @@ async function callCliAgent(pid, model, messages, opt) {
 
   const res = await fetch(base + "/v1/cli/run", {
     method: "POST", headers: bridgeHeaders(),
-    signal: anySignal([RUN.abort && RUN.abort.signal, opt.signal]),
+    signal: anySignal([run.abort?.signal, opt.signal]),
     body: JSON.stringify({
       cli: p.cli, model: model && model !== p.cli && model !== "default" ? model : undefined,
       prompt: messagesToPrompt(messages),
@@ -6993,7 +6966,7 @@ async function callCliAgent(pid, model, messages, opt) {
   const reader = res.body.getReader(), dec = new TextDecoder();
   let buf = "";
   while (true) {
-    if (RUN.abort?.signal.aborted) { try { await reader.cancel() } catch {} break }
+    if (run.abort?.signal.aborted) { try { await reader.cancel() } catch {} break }
     const { done, value } = await reader.read();
     if (done) break;
     buf += dec.decode(value, { stream: true });
@@ -7011,7 +6984,7 @@ async function callCliAgent(pid, model, messages, opt) {
   const ms = Math.round(performance.now() - started);
   // A CLI on a subscription reports no token usage, so record the call without
   // inventing a cost. Its spend shows up on that plan, not in this run's total.
-  recordUsage(pid, model || p.cli, null, ms);
+  recordUsage(pid, model || p.cli, null, ms, { run });
   endSpan(span, { ok: exitCode === 0, exit: exitCode });
   if (exitCode !== 0 && !content.trim()) {
     throw new Error(p.label + " exited " + exitCode + (stderr ? ": " + stderr.slice(0, 400) : " with no output."));
@@ -10510,7 +10483,7 @@ async function callPeer(model, messages, opt = {}) {
   if (!peer) throw new Error("That room peer is gone (" + model.split("/")[0] + "). Pick another model, or rejoin the room.");
   const rid = uid("rq"), started = performance.now(), stream = !!opt.stream && state.settings.stream !== false;
   const span = startSpan("model", "room · " + peer.name + " · " + ref, { provider: "peer", model: ref, peer: peer.name, who: opt.who, messages: messages.length });
-  const sig = anySignal([RUN.abort && RUN.abort.signal, opt.signal]);
+  const sig = anySignal([(opt.run || RUN).abort?.signal, opt.signal]);
   const pass = {};
   for (const k of ["temperature", "top_p", "maxTokens", "tools", "tool_choice", "response_format", "reasoning_effort"]) if (opt[k] !== undefined) pass[k] = opt[k];
   return new Promise((resolve, reject) => {
@@ -10725,9 +10698,9 @@ function plainMessages(messages) {
   }
   return out;
 }
-function noKeyResult(pid, model, content, started, usage) {
+function noKeyResult(pid, model, content, started, usage, run) {
   const out = { content, reasoning: "", toolCalls: [], usage: usage || { prompt_tokens: 0, completion_tokens: Math.ceil(content.length / 4), total_tokens: Math.ceil(content.length / 4) }, model, provider: pid, ref: makeRef(pid, model), ms: Math.round(performance.now() - started), cost: 0 };
-  recordUsage(pid, model, out.usage, out.ms);
+  recordUsage(pid, model, out.usage, out.ms, { run });
   return out;
 }
 
@@ -10755,7 +10728,7 @@ async function callChromeAI(model, messages, opt = {}) {
   const last = msgs.pop() || { role: "user", content: "" };
   const sys = msgs.filter((m) => m.role === "system").map((m) => m.content).join("\n\n");
   const initialPrompts = [...(sys ? [{ role: "system", content: sys }] : []), ...msgs.filter((m) => m.role !== "system")];
-  const signal = anySignal([RUN.abort && RUN.abort.signal, opt.signal]);
+  const signal = anySignal([(opt.run || RUN).abort?.signal, opt.signal]);
   const span = startSpan("model", "chrome_ai · " + model, { provider: "chrome_ai", model, who: opt.who });
   let session;
   try {
@@ -10769,7 +10742,7 @@ async function callChromeAI(model, messages, opt = {}) {
       if (delta && opt.onDelta) opt.onDelta(delta, full, "content");
     }
     endSpan(span, { ok: true });
-    return noKeyResult("chrome_ai", model, full, started);
+    return noKeyResult("chrome_ai", model, full, started, null, opt.run);
   } catch (e) {
     endSpan(span, { ok: false, error: String(e.message || e) });
     if (signal.aborted) throw new Error("Stopped by user");
@@ -10807,7 +10780,7 @@ function callWebLLM(model, messages, opt = {}) {
 async function webllmGenerate(model, messages, opt) {
   const started = performance.now(), engine = await webllmEngine(model);
   const span = startSpan("model", "webllm · " + model, { provider: "webllm", model, who: opt.who });
-  const signal = anySignal([RUN.abort && RUN.abort.signal, opt.signal]);
+  const signal = anySignal([(opt.run || RUN).abort?.signal, opt.signal]);
   try {
     const req = { messages: plainMessages(messages), stream: true, stream_options: { include_usage: true }, max_tokens: Math.min(Number(opt.maxTokens) || 2048, 4096) };
     if (opt.temperature != null) req.temperature = opt.temperature;
@@ -10821,7 +10794,7 @@ async function webllmGenerate(model, messages, opt) {
     }
     full = full.replace(/^<think>[\s\S]*?<\/think>\s*/, "");
     endSpan(span, { ok: true, tokens: usage?.total_tokens || 0 });
-    return noKeyResult("webllm", model, full, started, usage);
+    return noKeyResult("webllm", model, full, started, usage, opt.run);
   } catch (e) { endSpan(span, { ok: false, error: String(e.message || e) }); throw e }
 }
 
@@ -10833,7 +10806,7 @@ function hordePrompt(messages) {
 async function callHorde(model, messages, opt = {}) {
   const started = performance.now(), base = providerBase("aihorde");
   const headers = { "Content-Type": "application/json", apikey: providerKey("aihorde") || HORDE.anonKey, "Client-Agent": HORDE.agent };
-  const signal = anySignal([RUN.abort && RUN.abort.signal, opt.signal]);
+  const signal = anySignal([(opt.run || RUN).abort?.signal, opt.signal]);
   const span = startSpan("model", "aihorde · " + model, { provider: "aihorde", model, who: opt.who });
   const body = {
     prompt: hordePrompt(messages),
@@ -10858,7 +10831,7 @@ async function callHorde(model, messages, opt = {}) {
         id = null;
         if (opt.onDelta && text) opt.onDelta(text, text, "content");
         endSpan(span, { ok: true });
-        return noKeyResult("aihorde", g.model || model, text, started);
+        return noKeyResult("aihorde", g.model || model, text, started, null, opt.run);
       }
     }
     throw new Error("AI Horde did not finish within the time limit (the queue is busy).");
@@ -18360,7 +18333,7 @@ async function unblockTool(name, args, ctx) {
       if (!blocked || !helpers.length) return { ok: false, error: "Say what blocks you in blocked_by and give each helper a task." };
       const room = unblockRoom(sw, me);
       if (room < 1) return { ok: false, error: (engineRoom(sw) < 1 ? "The run is at its agent ceiling." : "You have used all " + unblockCap() + " of your helpers.") + " Finish what you can yourself and say what is left." };
-      if (budgetExceeded(ctx.run?.metrics)) return { ok: false, error: "The run's budget is used up. Finish with what you have." };
+      if (budgetExceeded(ctx.run)) return { ok: false, error: "The run's budget is used up. Finish with what you have." };
       const cut = helpers.length > room; helpers = helpers.slice(0, room);
       me.blockedBy = blocked.slice(0, 300);
       logEvent("unblock", by + " is blocked (" + blocked.slice(0, 100) + ") and started " + helpers.length + " helper" + (helpers.length === 1 ? "" : "s"), { level: "info", refs: { agent: me.id, swarm: sw.id } });
@@ -18385,7 +18358,7 @@ async function unblockTool(name, args, ctx) {
       let helper;
       if (task) {
         if ((t.helperDepth || 0) >= unblockDepth()) return { ok: !!note, error: "A helper cannot have helpers at the depth the user allows." + (note ? " Your note was delivered." : "") };
-        if (unblockRoom(sw, me) < 1 || budgetExceeded(ctx.run?.metrics)) return { ok: !!note, error: "No room for another agent." + (note ? " Your note was delivered." : "") };
+        if (unblockRoom(sw, me) < 1 || budgetExceeded(ctx.run)) return { ok: !!note, error: "No room for another agent." + (note ? " Your note was delivered." : "") };
         const [p] = unblockStart(sw, t, me || {}, [{ role: args.role || "researcher", task, model: args.model }], note || by + " thinks it needs help");
         p.then(a => { if (a?.status === "done" && t.status === "running") (t.inbox = t.inbox || []).push({ from: unblockName(a) + ", a helper", text: a.output }) }).catch(() => { });
         helper = "started; its result goes to " + unblockName(t) + " when it is ready";
@@ -18538,8 +18511,7 @@ function runsCall(agent, messages, opt) {
   // Two things can end this call: a person pressing Stop, and the agent's own limits (opt.signal).
   const ctl = new AbortController(), end = () => ctl.abort();
   for (const g of [signal, opt.signal]) if (g) { if (g.aborted) end(); else g.addEventListener("abort", end, { once: true }) }
-  const send = own ? (m, o) => ownCall(own, m, o) : callModel;
-  return Promise.race([send(messages, { ...opt, signal: ctl.signal, onDelta: quiet(opt.onDelta), onToolDelta: quiet(opt.onToolDelta) }), stop]);
+  return Promise.race([callModel(messages, { ...opt, run: own, signal: ctl.signal, onDelta: quiet(opt.onDelta), onToolDelta: quiet(opt.onToolDelta) }), stop]);
 }
 async function runsStop(id) {
   const { sw, a } = runsFind(id); if (!a) { toast("That agent is no longer in this run."); return false }
@@ -19365,10 +19337,12 @@ function routeSkipResting(tiers) {
     return alt ? { ...t, ref: alt.ref, insteadOf: t.ref } : t;
   });
 }
-/* Counts what running calls have set aside; pass 0 for money already spent. An automation passes its own metrics. */
-function routeBudgetNow(held = budgetHeld(), m = RUN.metrics) {
-  const s = state.settings;
-  return { ...routeBudget({ run: m.cost + (m.assumed || 0) + (m === RUN.metrics ? held : 0), runCap: s.stopOnBudget ? s.budgetUsd : 0, day: routeDaySpent() + held, dayCap: s.routeDayBudget }), held };
+/* Where a run stands against its own limit and the day's, whichever is nearer. Counts what running calls have set aside,
+   unless only what is already `spent` matters; `add` is one more call that has to fit beside them. */
+function routeBudgetNow(run = RUN, { spent, add = 0 } = {}) {
+  const s = state.settings, m = run.metrics, held = (r) => { const n = spent ? 0 : budgetHeld(r); return n && n + add };
+  const b = routeBudget({ run: m.cost + (m.assumed || 0) + held(run), runCap: s.stopOnBudget ? s.budgetUsd : 0, day: routeDaySpent() + held(), dayCap: s.routeDayBudget });
+  return { ...b, held: b.scope === "day" ? held() : held(run), owner: run };
 }
 /* "Switch to free models": a call that no longer fits beside the others goes to a free model instead of failing. */
 function routeFreeAfter(chain) {
@@ -19380,20 +19354,20 @@ function routeFreeAfter(chain) {
 /* Known spending today, plus what calls with no known price count as. */
 function routeDaySpent() { const d = routeDay(Date.now()); return (ROUTE_H.spend[d] || 0) + (ROUTE_H.assumed?.[d] || 0) }
 function budgetLimited() { const s = state.settings; return s.stopOnBudget && Number(s.budgetUsd) > 0 || Number(s.routeDayBudget) > 0 }
-function routeFreeOnly() { return state.settings.routeBudgetAction === "free" && routeBudgetNow().level === "stop" && !!pickFreeRef() }
-function routeSpendNote(cost, assumed = 0) {
+function routeFreeOnly(run) { return state.settings.routeBudgetAction === "free" && routeBudgetNow(run).level === "stop" && !!pickFreeRef() }
+function routeSpendNote(cost, assumed = 0, run = RUN) {
   const day = routeDay(Date.now());
   if (assumed > 0) { const a = ROUTE_H.assumed ||= {}; a[day] = (a[day] || 0) + assumed; for (const k of Object.keys(a).sort().slice(0, -31)) delete a[k]; routeSave() }
   if (cost > 0) { ROUTE_H.spend[day] = (ROUTE_H.spend[day] || 0) + cost; for (const k of Object.keys(ROUTE_H.spend).sort().slice(0, -31)) delete ROUTE_H.spend[k]; routeSave() }
-  const b = routeBudgetNow(0), mark = b.scope + b.level + b.cap;
-  if ((b.level !== "warn" && b.level !== "stop") || ROUTE_UI.told === mark) return;
-  ROUTE_UI.told = mark;
+  const b = routeBudgetNow(run, { spent: true }), mark = b.scope + b.level + b.cap, seen = run === RUN || b.scope === "day" ? ROUTE_UI : run;
+  if ((b.level !== "warn" && b.level !== "stop") || seen.told === mark) return;
+  seen.told = mark;
   toast(routeBudgetText(b)); logEvent("budget", routeBudgetText(b), { level: "warn" });
 }
 function routeBudgetText(b) {
-  const what = b.scope === "day" ? "today's limit" : "this run's limit", sum = fmtMoney(b.spent) + " of " + fmtMoney(b.cap);
+  const what = b.scope === "day" ? "today's limit" : (b.owner || RUN) === RUN ? "this run's limit" : "this automation's limit", sum = fmtMoney(b.spent) + " of " + fmtMoney(b.cap);
   if (b.level === "stop" && b.held && b.spent - b.held < b.cap) return "Calls still running may use the rest of " + what + " (" + fmtMoney(b.held) + " set aside, " + fmtMoney(b.spent - b.held) + " of " + fmtMoney(b.cap) + " spent).";
-  if (b.level === "stop") return "You have used all of " + what + " (" + sum + "). " + (routeFreeOnly() ? "Carrying on with free models only." : "New model calls are stopped until you raise it.");
+  if (b.level === "stop") return "You have used all of " + what + " (" + sum + "). " + (routeFreeOnly(b.owner) ? "Carrying on with free models only." : "New model calls are stopped until you raise it.");
   return b.level === "warn" ? "You have used " + Math.round(b.pct * 100) + "% of " + what + " (" + sum + ")." : "Spending is within your limits.";
 }
 /* ------------------------------------------------- router and provider panels */
@@ -19450,7 +19424,7 @@ async function priceDrop(ref) {
   state.settings.priceOverrides = rest; await saveSettings(); render();
 }
 function routeBudgetPanel() {
-  const s = state.settings, day = routeDaySpent(), now = routeBudgetNow(0);
+  const s = state.settings, day = routeDaySpent(), now = routeBudgetNow(RUN, { spent: true });
   const bar = (label, spent, cap) => { const p = cap > 0 ? spent / cap : 0; return `<div class="route-bar"><div class="row"><span>${label}</span><b>${esc(fmtMoney(spent))}${cap > 0 ? " of " + esc(fmtMoney(cap)) : ""}</b></div>${cap > 0 ? `<div class="route-track" role="meter" aria-label="${label}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.min(100, Math.round(p * 100))}"><i class="${p >= 1 ? "bad" : p >= .8 ? "warn" : ""}" style="width:${Math.min(100, p * 100).toFixed(1)}%"></i></div>` : `<p class="subtle">No limit set</p>`}</div>` };
   return `<section class="panel route-budget"><div class="panel-title"><div><h3>Budget guard</h3><p>You get a warning at 80% of a limit. Set a limit to 0 to turn it off.</p></div></div>
     ${now.level === "warn" || now.level === "stop" ? `<div class="banner warn" role="status"><span>${I.triangleAlert}</span><div>${esc(routeBudgetText(now))}</div></div>` : ""}
@@ -20134,7 +20108,7 @@ Object.assign(window.SWARM, {
 
   deskAP, deskPilotRun, deskPilotStop, osOpen, OSUI, deskSnap, deskTile, deskCycle,
 
-  ROUTE_H, ROUTE_UI, routeHealthNew, routeHealthAdd, routeCooling, routeStats, routeBudget, routeErrorKind, routeRetryMs, routeResting, routeBudgetNow, budgetExceeded, budgetHeld, modelPrice, costText, runMarkdown, routePreview, routeRows, routeTestAll, routeTestRefs, routeSkipResting,
+  ROUTE_H, ROUTE_UI, routeHealthNew, routeHealthAdd, routeCooling, routeStats, routeBudget, routeErrorKind, routeRetryMs, routeResting, routeBudgetNow, budgetExceeded, budgetHeld, emptyMetrics, modelPrice, costText, runMarkdown, routePreview, routeRows, routeTestAll, routeTestRefs, routeSkipResting,
 
   toast, shellToast, shellEmpty, shellFuzzy, shellRank, shellKeysOpen, shellKeysClose, openCmdk, closeCmdk, shellTyping,
   shellContrast, shellReadable, shellOnAccent, shellApplySkin: applySkin, shellThemeSkin: themeSkin,

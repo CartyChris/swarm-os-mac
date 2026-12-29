@@ -111,4 +111,48 @@ T("a reload keeps the question, the partial answer, the agents and the cost even
   await p.close();
 });
 
+/* ----------------------------------------------- one run, one context */
+T("an automation's call is its own from the start: a chat Stop never reaches it, nothing is sent twice, the day counts it once", async () => {
+  const r = await page.evaluate(async () => {
+    const S = SWARM, st = S.state, o = {}, day = () => Object.values(S.ROUTE_H.spend).at(-1) || 0, usage = () => S.usageDaily().reduce((n, x) => n + x.calls, 0);
+    H = async (u, b) => { if (isAgent(b)) { await sl(500); return txt("auto done", 0.25); } await sl(5000); return txt("chat"); };
+    const calls = usage(), au = auto("j_stop"), chat = S.runOrchestrator("chat"); await sl(50); const mine = S.RUN.metrics, p = S.runAutomation(au); await until(() => reqs.some((q) => isAgent(q.b))); await sl(50);
+    S.stopRun(); await chat; const run = await p;
+    const sent = reqs.filter((q) => isAgent(q.b));
+    return { status: run.status, cost: run.cost, sent: sent.length, aborted: !!sent[0].aborted, chat: [mine.calls, mine.cost], day: day(), usage: usage() - calls };
+  });
+  assert.deepEqual(r, { status: "done", cost: 0.25, sent: 1, aborted: false, chat: [0, 0], day: 0.25, usage: 1 });
+});
+T("switch to free models: a finished chat over its limit does not move an automation, and an automation over its own does not move the chat", async () => {
+  const r = await page.evaluate(async () => {
+    const S = SWARM, st = S.state, o = {}, call = (opt) => S.callModel([{ role: "user", content: "hi" }], { ref: "openrouter:o/m", ...opt });
+    Object.assign(st.settings, { routeBudgetAction: "free", budgetUsd: 1 }); st.keys.groq = "k"; H = () => txt("ok", 0.1);
+    S.RUN.metrics.cost = 5; const au = auto("j_free"), run = await S.runAutomation(au); o.auto = [run.status, new URL(reqs.at(-1).u).host, run.cost];
+    reqs.length = 0; await call(); o.chat = new URL(reqs[0].u).host;
+    S.RUN.metrics.cost = 0; const own = { metrics: { ...S.emptyMetrics(), cost: 5 }, abort: new AbortController() };
+    reqs.length = 0; await call({ run: own }); await call(); o.other = reqs.map((q) => new URL(q.u).host);
+    // Stopping: each run is held to its own ceiling, and both to the day's.
+    st.settings.routeBudgetAction = "stop"; const said = (p) => p.then(() => "ok", (e) => e.message);
+    own.metrics.cost = 5; o.own = await said(call({ run: own })); o.free = await said(call());
+    Object.assign(st.settings, { stopOnBudget: false, routeDayBudget: 0.01 }); o.day = await said(call({ run: { metrics: S.emptyMetrics(), abort: new AbortController() } }));
+    delete st.keys.groq; S.RUN.metrics = S.emptyMetrics(); return o;
+  });
+  assert.deepEqual(r.auto, ["done", "openrouter.ai", 0.1]); assert.notEqual(r.chat, "openrouter.ai"); assert.notEqual(r.other[0], "openrouter.ai"); assert.equal(r.other[1], "openrouter.ai");
+  assert.match(r.own, /used all of this automation's limit/); assert.equal(r.free, "ok"); assert.match(r.day, /today's limit/);
+});
+T("an automation holds money and waits by itself; helpers are refused once the run's budget is used", async () => {
+  const r = await page.evaluate(async () => {
+    const S = SWARM, st = S.state, o = {}, ref = "openrouter:o/m", own = { metrics: S.emptyMetrics(), abort: new AbortController() }; st.settings.budgetUsd = 0.5;
+    st.settings.priceOverrides = { [ref]: { in: 0, out: 300 } };
+    let go; H = () => new Promise((r) => { go = () => r(txt("ok", 0.1)); }); const call = (run) => S.callModel([{ role: "user", content: "hi" }], { ref, run, maxTokens: 1000 }).then(() => "ok", (e) => e.message);
+    const a = call(own); await until(() => go); o.held = [S.budgetHeld() > 0, S.budgetHeld(own) > 0, S.budgetHeld(S.RUN)]; const first = go;
+    o.second = await call(own); go = null; const c = call(); await until(() => go); go(); first(); o.both = [await a, await c]; o.after = S.budgetHeld(); st.settings.priceOverrides = {};
+    let n = 0; H = () => n++ ? txt("ok") : new Response("{}", { status: 503, headers: { "retry-after": "0.4" } }); const w = call(own); await until(() => own.waiting); o.wait = [own.waiting.provider, S.RUN.waiting]; await w; o.clear = own.waiting;
+    S.RUN.metrics.cost = 9; const sw = { id: "sw_h", objective: "o", agents: [], blackboard: [], toolLog: [], status: "running" }, me = { id: "a_h", role: "coder", status: "running", helperDepth: 0, helpersUsed: 0 }; sw.agents.push(me); st.settings.selfUnblock = true;
+    o.helpers = (await S.unblockTool("spawn_helpers", { blocked_by: "x", helpers: [{ role: "coder", task: "t" }] }, { swarm: sw, agent: me, run: S.RUN })).error; S.RUN.metrics = S.emptyMetrics(); return o;
+  });
+  assert.deepEqual(r.held, [true, true, 0]); assert.match(r.second, /Calls already running may use the rest/); assert.deepEqual([r.both, r.after], [["ok", "ok"], 0]);
+  assert.deepEqual(r.wait, ["OpenRouter", null]); assert.equal(r.clear, null); assert.match(r.helpers || "", /budget is used up/);
+});
+
 test("nothing threw in the page", { skip }, () => assert.deepEqual(errors, []));
