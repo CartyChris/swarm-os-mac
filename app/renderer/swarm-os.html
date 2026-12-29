@@ -100,7 +100,7 @@ html[data-side=collapsed]{--side-w:62px}
 .side{position:sticky;top:0;height:100dvh;display:flex;flex-direction:column;gap:8px;padding:10px 9px;border-right:1px solid var(--line);
   background:color-mix(in srgb,var(--bg) 86%,transparent);backdrop-filter:blur(var(--blur));overflow:hidden auto;z-index:40;scrollbar-width:none}
 .logo{width:44px;height:44px;border-radius:14px;background:linear-gradient(135deg,var(--accent),var(--blue));
-  display:grid;place-items:center;font-weight:900;letter-spacing:-.08em;color:#08101c;box-shadow:var(--glow);
+  display:grid;place-items:center;font-weight:900;letter-spacing:-.08em;color:var(--on-logo,#08101c);box-shadow:var(--glow);
   position:relative;overflow:hidden;flex:0 0 auto;font-size:15px}
 .logo:after{content:"";position:absolute;inset:-40%;background:linear-gradient(90deg,transparent,rgba(255,255,255,.5),transparent);transform:rotate(24deg) translateX(-80%);animation:sheen 6s infinite}
 @keyframes sheen{58%,100%{transform:rotate(24deg) translateX(110%)}}
@@ -181,7 +181,7 @@ html[data-side=collapsed] .badge{position:absolute;top:2px;right:3px;margin:0;mi
 .audit-row time{font-family:var(--mono);font-size:11px;color:var(--muted)}
 .audit-row .pill{justify-self:start}
 .audit-label{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.audit-refs{display:flex;gap:4px;flex-wrap:nowrap;overflow:hidden;max-width:420px}
+.audit-refs{display:flex;gap:4px;flex-wrap:nowrap;overflow:hidden;max-width:min(420px,24vw)}
 .audit-ms{font-family:var(--mono);font-size:11px;color:var(--muted);white-space:nowrap}
 .audit-row.lvl-error .audit-label{color:var(--danger)}
 .audit-detail{margin:0;padding:8px 12px 12px;max-height:340px;overflow:auto;font:11.5px/1.5 var(--mono);white-space:pre-wrap;color:var(--soft)}
@@ -237,7 +237,7 @@ button.metric:hover{border-color:var(--accent)}
 .unblock-set{margin-top:14px;padding-top:14px;border-top:1px solid var(--line)}.unblock-set>p{margin:4px 0 10px;max-width:76ch}
 .panel-title p{margin:3px 0 0;color:var(--muted);font-size:12px}
 .grid{display:grid;gap:var(--gap)}
-.cols2{display:grid;gap:var(--gap);grid-template-columns:repeat(auto-fit,minmax(320px,1fr))}
+.cols2{display:grid;gap:var(--gap);grid-template-columns:repeat(auto-fit,minmax(min(380px,100%),1fr))}
 .cols3{display:grid;gap:var(--gap);grid-template-columns:repeat(auto-fit,minmax(240px,1fr))}
 .cols4{display:grid;gap:var(--gap);grid-template-columns:repeat(auto-fit,minmax(190px,1fr))}
 .row{display:flex;gap:9px;flex-wrap:wrap;align-items:center}
@@ -365,7 +365,7 @@ input[type=checkbox]{width:auto;accent-color:var(--accent);cursor:pointer}
 .rows{display:grid;gap:7px}
 .rowitem{display:flex;gap:11px;align-items:center;padding:9px 12px;border:1px solid var(--line);border-radius:var(--r3);background:var(--panel3);min-width:0}
 .rowitem .ico{width:26px;height:26px;border-radius:9px;display:grid;place-items:center;background:var(--panel2);border:1px solid var(--line);flex:0 0 auto;font-size:13px}
-.rowitem .info{flex:1;min-width:0}
+.rowitem{flex-wrap:wrap}.rowitem .info{flex:1 1 160px;min-width:0}
 .rowitem .pill{flex:0 0 auto}
 .rowitem b{display:block;font-size:12.5px;font-weight:650}
 .rowitem p{margin:1px 0 0;font-size:10.5px;color:var(--muted)}
@@ -555,7 +555,13 @@ body.dock-resizing .dock-frame{pointer-events:none}
 .dock-uses{padding:7px 14px;font-size:12px;color:var(--muted);border-top:1px solid var(--line);overflow-wrap:anywhere}
 .dock-uses[hidden],.dock-tools [hidden]{display:none}
 .dock-pill{position:fixed;right:16px;bottom:18px;z-index:70;display:inline-flex;gap:8px;align-items:center;font:700 12.5px var(--font);color:var(--text);background:var(--panel2);border:1px solid var(--line2);border-radius:999px;padding:10px 15px;box-shadow:var(--shadow);cursor:pointer;max-width:70vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.dock-pill[hidden]{display:none}
+.dock-pill[hidden],body:has(.side-scrim)>.dock-pill{display:none}
+/* In the simple window the corner belongs to the message box until there is a margin beside it. */
+@media(max-width:1240px){body[data-layout=simple] .dock-pill{top:70px;bottom:auto;left:max(12px,calc((100vw - 900px) / 2 + 18px));right:auto;padding:5px 12px;font-size:12px}}
+@media(max-width:700px){body[data-layout=simple] .dock-pill{top:66px}}
+/* Room at the end of a page, so the last row can be scrolled out from under the pill. */
+body:has(>.dock-pill:not([hidden])) .stage:not(:has(>.view-fit)){padding-bottom:76px}
+@media(max-width:899px){body:has(>.dock-pill:not([hidden])) .stage:not(:has(>.view-fit)){padding-bottom:142px}}
 .art-card{display:flex;align-items:center;gap:12px;width:100%;max-width:520px;margin:10px 0;padding:11px 14px;text-align:left;color:var(--text);background:var(--panel3);border:1px solid var(--line2);border-radius:var(--r2);cursor:pointer;font:inherit}
 .art-card:hover{border-color:var(--accent)}
 .art-card.writing{border-color:var(--accent);box-shadow:0 0 0 1px color-mix(in srgb,var(--accent) 35%,transparent)}
@@ -751,8 +757,9 @@ html[data-theme=paper] .rt-chart,html[data-theme=light] .rt-chart,html[data-them
 .os-mount{min-height:min(74dvh,760px);min-width:0;max-width:100%}
 .os-desk{position:relative;height:min(74dvh,760px);min-height:460px;border-radius:var(--r);overflow:hidden;border:1px solid var(--line2);
   background:radial-gradient(70% 60% at 20% 10%,color-mix(in srgb,var(--accent) 38%,transparent),transparent 70%),radial-gradient(60% 60% at 85% 80%,color-mix(in srgb,var(--blue) 32%,transparent),transparent 70%),linear-gradient(150deg,var(--bg2),var(--bg));display:flex;flex-direction:column}
+.os-top>b,.os-clock{white-space:nowrap}
 .os-top{display:flex;align-items:center;gap:10px;padding:6px 14px;font-size:12px;background:color-mix(in srgb,var(--bg) 55%,transparent);backdrop-filter:blur(20px);border-bottom:1px solid var(--line)}
-.os-status{color:var(--muted)}
+.os-status{color:var(--muted);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .os-area{position:relative;flex:1;overflow:hidden}
 .os-hint{position:absolute;inset:0;display:grid;place-items:center;color:var(--muted);font-size:13px;text-align:center;padding:20px}
 .os-dock{align-self:center;display:flex;gap:6px;margin:8px;padding:6px 8px;border-radius:18px;background:color-mix(in srgb,var(--panel) 60%,transparent);border:1px solid var(--line2);backdrop-filter:blur(24px) saturate(140%);max-width:calc(100% - 16px);overflow-x:auto}
@@ -1082,7 +1089,7 @@ html[data-glass] .btn.primary{box-shadow:0 4px 14px color-mix(in srgb,var(--acce
 .badge{color:var(--bg)}
 .shell-toast-text{flex:1}
 select:not([multiple]):not([size]){background-size:6px 6px,6px 6px!important;background-position:calc(100% - 18px) 50%,calc(100% - 12px) 50%!important}
-.subtabs{scroll-behavior:auto;overscroll-behavior-x:contain;mask-image:linear-gradient(90deg,#000 calc(100% - 18px),transparent);-webkit-mask-image:linear-gradient(90deg,#000 calc(100% - 18px),transparent)}
+.subtabs{scroll-behavior:auto;padding-right:18px;overscroll-behavior-x:contain;mask-image:linear-gradient(90deg,#000 calc(100% - 18px),transparent);-webkit-mask-image:linear-gradient(90deg,#000 calc(100% - 18px),transparent)}
 @media (max-width:940px){
   .top-right{flex:none}
   .subtabs{mask-image:linear-gradient(90deg,transparent 0,#000 10px,#000 calc(100% - 18px),transparent);-webkit-mask-image:linear-gradient(90deg,transparent 0,#000 10px,#000 calc(100% - 18px),transparent)}
@@ -8514,7 +8521,7 @@ async function learnFromRun(swarm) {
   if (!rep || !dod || !(rep.unmet || rep.partial)) return null;
   const missed = dod.criteria.filter(c => c.status === "unmet" || c.status === "partial").map(c => c.text).slice(0, 3);
   if (!missed.length) return null;
-  return saveMemory(`When asked to "${String(swarm.objective || "").slice(0, 120)}", the run fell short on: ${missed.join("; ")}. Plan for these up front next time.`, { kind: "lesson", source: "reflexion", sessionId: swarm.sessionId, threshold: .9 });
+  return saveMemory(`When asked to "${String(swarm.objective || "").slice(0, 120)}", the run fell short on: ${missed.map(x => String(x).replace(/[.\s]+$/, "")).join("; ")}. Plan for these up front next time.`, { kind: "lesson", source: "reflexion", sessionId: swarm.sessionId, threshold: .9 });
 }
 
 /* ============================================================================
@@ -8584,7 +8591,7 @@ function memoryRow(m) {
       <p>${esc(m.kind || "fact")} · ${esc(m.source || "user")} · ${fmtTime(m.updated || m.created)}${m.uses ? " · recalled " + esc(m.uses) + "×" : ""}${m.revisions?.length ? " · revised " + m.revisions.length + "×" : ""}
       ${sess ? ` · <a class="xref" data-goto="session:${esc(sess.id)}">${I.messageSquare} ${esc(sess.title.slice(0, 26))}</a>` : ""}</p></div>
     <div class="row" style="gap:4px;flex:none">
-      ${m.kind === "dream" ? `<button class="btn tiny" data-action="dream-chat" data-id="${esc(m.id)}" title="Put it in the chat box">→ chat</button><button class="btn tiny" data-action="dream-keep" data-id="${esc(m.id)}" title="Keep as a normal memory">keep</button>` : `<button class="btn tiny ${m.pinned ? "primary" : ""}" data-action="mem-pin" data-id="${esc(m.id)}" title="Pinned memories are always recalled">${m.pinned ? "pinned" : "pin"}</button>`}
+      ${m.kind === "dream" ? `<button class="btn tiny" data-action="dream-chat" data-id="${esc(m.id)}" title="Put it in the chat box">→ chat</button><button class="btn tiny" data-action="dream-keep" data-id="${esc(m.id)}" title="Keep as a normal memory">Keep</button>` : `<button class="btn tiny ${m.pinned ? "primary" : ""}" data-action="mem-pin" data-id="${esc(m.id)}" title="Pinned memories are always recalled">${m.pinned ? "Pinned" : "Pin"}</button>`}
       <button class="btn tiny ghost" data-del-memory="${esc(m.id)}" title="Forget" aria-label="Forget this memory">${I.x}</button>
     </div>
   </div>`;
@@ -10744,10 +10751,10 @@ function renderMultiplayer() {
     ${hero("Multiplayer", "Lend and borrow models with other SWARM OS users — their API keys, local models and CLIs stay on their machine. Pick a peer's model as your orchestrator or for any agent; their machine runs it and only the answer comes back. Tool calls always come back to the borrower, so a lender never runs your tools.",
       MP.room ? `<span class="pill ok">room ${esc(MP.room)}</span><button class="btn" data-action="mp-leave">Leave</button>` : "")}
     <div class="grid two">
-      <section class="panel">
+      <section class="panel" style="display:grid;gap:10px;align-content:start">
         <h3>Room</h3>
         <label class="field"><span>Your name in rooms</span><input data-set="mpName" value="${esc(s.mpName || "")}" placeholder="${esc(mpName())}"></label>
-        <div class="row"><input id="mpRoom" placeholder="room name (windows of this browser)" value="${esc(MP.room || s.mpRoom || "")}" style="max-width:240px"><button class="btn primary" data-action="mp-join">${MP.room ? "Switch" : "Join"}</button></div>
+        <div class="row"><input id="mpRoom" placeholder="Room name" value="${esc(MP.room || s.mpRoom || "")}" style="max-width:240px"><button class="btn primary" data-action="mp-join">${MP.room ? "Switch" : "Join"}</button></div>
         <p class="subtle">Windows of this browser meet by room name. To bring in another machine, swap two codes:</p>
         <div class="row"><button class="btn" data-action="mp-invite">1 · Create invite</button><button class="btn" data-action="mp-answer">2 · Answer an invite</button><button class="btn" data-action="mp-finish" ${MP.invite ? "" : "disabled"}>3 · Paste their answer</button></div>
         <textarea id="mpCode" rows="3" class="mono" placeholder="Invite or answer code appears here — or paste one">${esc(MP.lastCode || "")}</textarea>
@@ -14923,7 +14930,7 @@ function askImport(clean, name, one = false) {
         <p class="subtle">A file never changes your keys, addresses, approvals or spending limits.${one ? "" : " Its automations and MCP servers arrive switched off."}${on ? ` ${on} of its skills ${on === 1 ? "is" : "are"} switched on and will guide your agents.` : ""}${clean.dropped ? ` ${fmtInt(clean.dropped)} damaged or repeated ${clean.dropped === 1 ? "entry is" : "entries are"} left out.` : ""}</p>
         <div class="row"><button class="btn primary" value="merge" autofocus>${one ? "Add" : "Merge"}</button>${one ? "" : `<button class="btn" value="sure">Replace everything</button>`}<button class="btn ghost" value="">Cancel</button></div>`;
     };
-    el.addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return; if (b.value === "sure" || b.value === "back") return draw(b.value === "sure"); answer = b.value || null; el.close() });
+    el.addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return; if (b.value === "sure" || b.value === "back") { draw(b.value === "sure"); return el.querySelector(b.value === "sure" ? '[value="back"]' : ".primary").focus() } answer = b.value || null; el.close() });
     el.addEventListener("close", () => { el.remove(); resolve(answer) });
     draw(false); document.body.append(el); el.showModal();
   });
@@ -15040,7 +15047,7 @@ function renderBackup() {
     <div class="panel"><div class="panel-title"><div><h3>Export file</h3><p>${esc(dataCounts(now) || "Nothing saved yet")}, with your settings, theme and drafts. Keys, tokens, vault entries and temporary chats are left out.</p></div></div></div>
     <div class="panel"><div class="panel-title"><div><h3>Safety copies</h3><p>Made once a day while nothing runs, and before every import. The last ${BACKUP.keep} are kept in this browser, so clearing its data removes them too.</p></div><button class="btn small" data-action="backup-now">Make one now</button></div>
       ${BACKUP.note ? `<div class="banner warn"><span>${I.triangleAlert}</span><div>${esc(BACKUP.note)}</div></div>` : ""}
-      ${state.backups.length ? `<div class="list">` + state.backups.map(b => `<div class="rowitem" data-backup="${esc(b.id)}"><span class="ico">${I.archive}</span><div class="info"><b>${esc(fmtTime(b.created))}</b><p>${esc(b.why)}, ${esc(bytes(b.size))}. ${esc(dataCounts(b.counts || {}))}</p></div>
+      ${state.backups.length ? `<div class="grid" style="gap:6px">` + state.backups.map(b => `<div class="rowitem" data-backup="${esc(b.id)}"><span class="ico">${I.archive}</span><div class="info"><b>${esc(fmtTime(b.created))}</b><p>${esc(b.why)}, ${esc(bytes(b.size))}. ${esc(dataCounts(b.counts || {}))}</p></div>
         <button class="btn tiny" data-action="backup-restore" data-id="${esc(b.id)}">Restore</button><button class="btn tiny" data-action="backup-download" data-id="${esc(b.id)}">Download</button><button class="btn tiny danger" data-action="backup-delete" data-id="${esc(b.id)}">Delete</button></div>`).join("") + "</div>" : `<div class="empty">No safety copy yet. The first one is made about half a minute after you open the app.</div>`}
     </div></div>`;
 }
@@ -16247,7 +16254,7 @@ function applySkin(k, save = true) {
   set("--panel3", rgba(s.text, dark ? .05 : .045));
   set("--line", rgba(s.text, s.lineStrength / 100));
   set("--line2", rgba(s.text, Math.min(.6, (s.lineStrength + 13) / 100)));
-  set("--text", s.text); set("--muted", shellReadable(s.muted, s.bg, s.text)); set("--on-accent", shellOnAccent(s.accent, s.accent2)); set("--on-accent-solid", shellOnAccent(s.accent, s.accent));
+  set("--text", s.text); set("--muted", shellReadable(s.muted, s.bg, s.text)); set("--on-accent", shellOnAccent(s.accent, s.accent2)); set("--on-logo", shellOnAccent(s.accent, s.blue)); set("--on-accent-solid", shellOnAccent(s.accent, s.accent));
   set("--amber", dark ? "#f6b342" : "#8f5600"); set("--danger", dark ? "#ff6b78" : "#c21f3a"); st.colorScheme = dark ? "dark" : "light"; set("--soft", rgba(s.text, .8));
   set("--accent", s.accent); set("--accent2", s.accent2);
   set("--blue", s.blue); set("--violet", s.violet); set("--green", s.green);
