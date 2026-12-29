@@ -5289,11 +5289,15 @@ function bridgeHeaders() {
   if (state.settings.bridgeToken) h["X-Swarm-Token"] = state.settings.bridgeToken;
   return h;
 }
+/* The one way to call the bridge: its token goes along, so a redirect must never carry it to another address. */
+function bridgeSend(path, init = {}) { return fetch((state.settings.bridgeUrl || "").replace(/\/+$/, "") + path, { headers: bridgeHeaders(), ...init, redirect: "error" }) }
+/* A direct call. One that carries a key does not follow a redirect either. */
+function directFetch(url, init = {}) { return fetch(url, Object.keys(init.headers || {}).some(h => /^(authorization|x-api-key|apikey|x-subscription-token)$/i.test(h)) ? { ...init, redirect: "error" } : init) }
 async function bridgeHello(quiet = true) {
   const url = (state.settings.bridgeUrl || "").replace(/\/+$/, "");
   if (!url) { state.bridge = { ...state.bridge, connected: false, error: "No bridge URL set." }; return state.bridge }
   try {
-    const res = await fetch(url + "/v1/hello" + (quiet ? "" : "?rescan=1"), { headers: bridgeHeaders(), redirect: "error" });
+    const res = await bridgeSend("/v1/hello" + (quiet ? "" : "?rescan=1"));
     if (!res.ok) throw new Error("HTTP " + res.status + (res.status === 401 ? " — the pairing token does not match." : ""));
     const j = await res.json();
     state.bridge = {
@@ -5330,10 +5334,8 @@ async function bridgeFetch(targetUrl, init, credential, searchCredential) {
     const p = "The bridge is not connected. " + (needsBridgeReason(targetUrl) || "");
     throw new Error(p + " Open Providers → Bridge to set it up.");
   }
-  const base = (state.settings.bridgeUrl || "").replace(/\/+$/, "");
-  return fetch(base + "/v1/proxy", {
-    method: "POST", redirect: "error",   // the pairing token goes to the bridge and nowhere else
-    headers: bridgeHeaders(),
+  return bridgeSend("/v1/proxy", {
+    method: "POST",
     signal: init.signal,
     body: JSON.stringify({
       target: targetUrl,
@@ -5357,9 +5359,9 @@ async function routedFetch(pid, url, init) {
   if (!viaBridge && providerCfg(pid).cors === "auto") {
     // Try the browser first; if the provider refuses cross-origin requests,
     // the bridge (Mac app, local or cloud) carries it instead.
-    try { return await fetch(url, init) }
+    try { return await directFetch(url, init) }
     catch (e) { if (!state.bridge.connected || init?.signal?.aborted) throw e; logEvent("fallback", providerCfg(pid).label + ": browser request refused, using the bridge", { level: "info" }) }
-  } else if (!viaBridge) return fetch(url, init);
+  } else if (!viaBridge) return directFetch(url, init);
   // When we hold no key locally, name the credential and let the bridge attach
   // it: the value then never enters the browser at all.
   const cred = providerKey(pid) ? null : (providerCfg(pid).sharesKeyWith && (state.bridge.providers || []).includes(providerCfg(pid).sharesKeyWith) ? providerCfg(pid).sharesKeyWith : pid);
@@ -5969,7 +5971,7 @@ async function loadModels(silent = false, only = null) {
       // A provider whose chat endpoint is blocked may still serve its model list
       // directly; z.ai is exactly that case, so ask before reaching for the bridge.
       const res = (p.modelsCors === "direct" || !needsBridge(pid))
-        ? await fetch(url, init)
+        ? await directFetch(url, init)
         : await routedFetch(pid, url, init);
       if (!res.ok) throw new Error("HTTP " + res.status);
       const j = await res.json();
@@ -6084,7 +6086,7 @@ function activeSearchEngine() {
 function bridgeHasSearchKey(engine) { return state.bridge.connected && (state.bridge.searchProviders || []).includes(engine) }
 async function searchFetch(engine, url, init) {
   const viaBridge = SEARCH_ENGINES[engine]?.cors === "bridge" || (!searchKey(engine) && bridgeHasSearchKey(engine));
-  if (!viaBridge) return fetch(url, init);
+  if (!viaBridge) return directFetch(url, init);
   return bridgeFetch(url, init, null, searchKey(engine) ? null : engine);
 }
 const STOPPED_BY_YOU = "Stopped by you";
@@ -6227,7 +6229,7 @@ async function fetchUrl(url, maxChars, who, opts = {}) {
   (opts.run || RUN).metrics.fetches++;
   try {
     if (searchKey("firecrawl")) {
-      const r = await fetch("https://api.firecrawl.dev/v1/scrape", { signal: opts.signal, method: "POST",
+      const r = await directFetch("https://api.firecrawl.dev/v1/scrape", { signal: opts.signal, method: "POST",
         headers: { "Content-Type": "application/json", Authorization: "Bearer " + searchKey("firecrawl") },
         body: JSON.stringify({ url, formats: ["markdown"] }) });
       if (r.ok) {
@@ -7119,12 +7121,11 @@ async function callCliAgent(pid, model, messages, opt) {
   const p = providerCfg(pid), run = opt.run || RUN;
   if (!state.bridge.connected) throw new Error(p.label + " runs through the bridge, and the bridge is not connected. Open Providers → Bridge.");
   if (!state.bridge.allowCli) throw new Error(p.label + " needs the bridge started with --allow-cli.");
-  const base = (state.settings.bridgeUrl || "").replace(/\/+$/, "");
   const started = performance.now();
   const span = startSpan("cli", p.label + (model ? " · " + model : ""), { provider: pid, model, cli: p.cli, who: opt.who });
 
-  const res = await fetch(base + "/v1/cli/run", {
-    method: "POST", headers: bridgeHeaders(),
+  const res = await bridgeSend("/v1/cli/run", {
+    method: "POST",
     signal: anySignal([run.abort?.signal, opt.signal]),
     body: JSON.stringify({
       cli: p.cli, model: model && model !== p.cli && model !== "default" ? model : undefined,
@@ -7308,9 +7309,8 @@ async function pushSkillsToBridge() {
   const list = (state.skills || []).filter(s => s.enabled);
   if (!list.length) { toast("No enabled skills to push."); return }
   try {
-    const base = (state.settings.bridgeUrl || "").replace(/\/+$/, "");
-    const res = await fetch(base + "/v1/skills", {
-      method: "POST", headers: bridgeHeaders(),
+    const res = await bridgeSend("/v1/skills", {
+      method: "POST",
       body: JSON.stringify({ skills: list.map(s => ({ name: s.slug, content: skillMarkdown(s) })) })
     });
     const j = await res.json();
@@ -7324,8 +7324,7 @@ async function pushSkillsToBridge() {
 async function pullSkillsFromBridge() {
   if (!state.bridge.connected) { toast("Connect the bridge first."); return }
   try {
-    const base = (state.settings.bridgeUrl || "").replace(/\/+$/, "");
-    const res = await fetch(base + "/v1/skills", { headers: bridgeHeaders() });
+    const res = await bridgeSend("/v1/skills");
     const j = await res.json();
     let n = 0;
     for (const s of j.skills || []) { await addSkill(parseSkill(s.content, s.name)); n++ }
@@ -7791,12 +7790,11 @@ function resolveTiers() {
 async function beaconPull(opts = {}) {
   if (!state.bridge.connected) return { ok: false, error: "The bridge is not connected." };
   try {
-    const base = (state.settings.bridgeUrl || "").replace(/\/+$/, "");
     const qs = new URLSearchParams();
     if (opts.limit) qs.set("limit", opts.limit);
     if (opts.q) qs.set("q", opts.q);
     if (opts.since) qs.set("since", opts.since);
-    const res = await fetch(base + "/v1/beacon?" + qs, { headers: bridgeHeaders() });
+    const res = await bridgeSend("/v1/beacon?" + qs);
     const j = await res.json();
     if (!j.ok) throw new Error(j.error || "beacon unavailable");
     state.beacon = { installed: j.installed, present: j.present, logPath: j.logPath, bytes: j.bytes, newest: j.newest, events: j.events || [], pulledAt: ts() };
@@ -7810,8 +7808,7 @@ async function beaconPull(opts = {}) {
 async function beaconPush(events) {
   if (!state.bridge.connected || !state.settings.beaconWrite) return { ok: false };
   try {
-    const base = (state.settings.bridgeUrl || "").replace(/\/+$/, "");
-    const res = await fetch(base + "/v1/beacon", { method: "POST", headers: bridgeHeaders(), body: JSON.stringify({ events }) });
+    const res = await bridgeSend("/v1/beacon", { method: "POST", body: JSON.stringify({ events }) });
     return await res.json();
   } catch (e) { return { ok: false, error: String(e.message || e) } }
 }
@@ -7836,8 +7833,7 @@ async function sandboxCall(op, payload = {}) {
   if (!state.bridge.connected) return { ok: false, error: "The bridge is not connected." };
   if (!state.bridge.allowSandbox) return { ok: false, error: "Sandboxes are off. Restart the bridge with --allow-sandbox." };
   try {
-    const base = (state.settings.bridgeUrl || "").replace(/\/+$/, "");
-    const res = await fetch(base + "/v1/sandbox", { method: "POST", headers: bridgeHeaders(), body: JSON.stringify({ op, ...payload }) });
+    const res = await bridgeSend("/v1/sandbox", { method: "POST", body: JSON.stringify({ op, ...payload }) });
     return await res.json();
   } catch (e) { return { ok: false, error: String(e.message || e) } }
 }
@@ -7856,9 +7852,8 @@ async function bskRun(argvLine, opts = {}) {
   if (!state.bridge.connected) return { ok: false, error: "The bridge is not connected." };
   if (!state.bridge.allowCli) return { ok: false, error: "Restart the bridge with --allow-cli to use BrowserSkill." };
   try {
-    const base = (state.settings.bridgeUrl || "").replace(/\/+$/, "");
-    const res = await fetch(base + "/v1/cli/run", {
-      method: "POST", headers: bridgeHeaders(),
+    const res = await bridgeSend("/v1/cli/run", {
+      method: "POST",
       body: JSON.stringify({ cli: "bsk", prompt: argvLine, argv: argvLine.split(/\s+/).filter(Boolean), timeoutSec: opts.timeoutSec || 120 })
     });
     if (!res.ok) return { ok: false, error: "bsk " + res.status };
@@ -8261,7 +8256,7 @@ function renderMcpPanel() {
       ${notes.length ? `<table class="data"><tbody>${notes.slice(0, 12).map((n) => `<tr><td class="nowrap">${esc(fmtTime(n.at))}</td><td><b>${esc(n.agent)}</b> <span class="pill">${esc(n.source)}</span><div class="subtle">${esc(n.task)}</div></td><td><div>${esc(n.done.slice(0, 160))}</div><div class="subtle">next: ${esc(n.next.slice(0, 140))}</div></td></tr>`).join("")}</tbody></table>` : `<p class="subtle">No notes yet. Agents and CLIs add them with save_progress / swarm_save_progress.</p>`}
     </div>`;
 }
-async function loadCliProgress() { try { const r = await fetch((state.settings.bridgeUrl || "").replace(/\/+$/, "") + "/v1/progress?limit=30", { headers: bridgeHeaders() }); const j = await r.json(); state.cliProgress = j.notes || [] } catch { state.cliProgress = state.cliProgress || [] } }
+async function loadCliProgress() { try { const r = await bridgeSend("/v1/progress?limit=30"); const j = await r.json(); state.cliProgress = j.notes || [] } catch { state.cliProgress = state.cliProgress || [] } }
 function renderBridge() {
   const b = state.bridge;
   const clis = b.clis || [];
@@ -9185,9 +9180,8 @@ async function loadXterm() {
 }
 function jspiSupported() { return typeof WebAssembly !== "undefined" && "Suspending" in WebAssembly }
 async function bridgePost(pathname, body) {
-  const base = (state.settings.bridgeUrl || "").replace(/\/+$/, "");
   if (!state.bridge.connected) throw new Error("The bridge is not connected. Open the Mac app, or run the bridge on this computer.");
-  const r = await fetch(base + pathname, { method: "POST", redirect: "error", headers: bridgeHeaders(), body: JSON.stringify(body || {}) });
+  const r = await bridgeSend(pathname, { method: "POST", body: JSON.stringify(body || {}) });
   const j = await r.json().catch(() => ({ ok: false, error: "The bridge sent an unreadable reply (" + r.status + ")." }));
   if (!r.ok || j.ok === false) throw new Error(j.error || "Bridge error " + r.status);
   return j;

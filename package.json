@@ -15,7 +15,7 @@
     "start": "electron .",
     "bridge": "node bridge/swarm-bridge.mjs --allow-cli --allow-terminal --allow-browser --serve-app app/renderer/swarm-os.html",
     "sync-bridge": "node scripts/sync-bridge.mjs",
-    "test": "node scripts/sync-bridge.mjs --check && node scripts/vendor.mjs --check && node --test test/bridge.test.mjs test/cloud.test.mjs test/terminal.test.mjs test/browser.test.mjs test/mcp.test.mjs test/sandbox.test.mjs test/vnc.test.mjs test/markdown.test.mjs test/mac-shell.test.mjs test/no-emoji.test.mjs test/compare.test.mjs test/search.test.mjs",
+    "test": "node scripts/sync-bridge.mjs --check && node scripts/vendor.mjs --check && node --test test/bridge.test.mjs test/cloud.test.mjs test/terminal.test.mjs test/browser.test.mjs test/mcp.test.mjs test/sandbox.test.mjs test/vnc.test.mjs test/markdown.test.mjs test/mac-shell.test.mjs test/no-emoji.test.mjs test/compare.test.mjs test/search.test.mjs test/privacy.test.mjs",
     "test:e2e": "node --test --test-concurrency=1 test/app.e2e.mjs test/cost.e2e.mjs test/safety.e2e.mjs test/render.e2e.mjs test/data.e2e.mjs test/data-fuzz.e2e.mjs test/joined.e2e.mjs test/mac2.e2e.mjs test/compare.e2e.mjs test/search.e2e.mjs test/usage.e2e.mjs test/setup.e2e.mjs test/finish.e2e.mjs test/eyes.e2e.mjs test/privacy.e2e.mjs",
     "test:electron": "node test/electron.smoke.mjs",
     "icon": "node scripts/make-icon.mjs",

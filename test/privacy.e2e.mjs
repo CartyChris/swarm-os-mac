@@ -172,3 +172,14 @@ T("only services you chose are counted, and an imported file cannot choose one",
   const r = await o.S(() => { const s = SWARM.state.settings; return { pub: s.publicFree, dp: s.defaultProvider, on: ["pollinations", "ovhcloud", "llm7", "aihorde"].filter(SWARM.providerChosen), judge: s.judgeModel }; });
   assert.deepEqual(r, { pub: false, dp: "openrouter", on: [], judge: "openrouter:anthropic/claude-sonnet-4.6" });
 });
+
+T("the pairing token and a provider key do not follow a redirect", async (t) => {
+  const o = await open(t, { keys: { anthropic: "k-anthropic" } });
+  redirectTo = away;
+  const r = await o.S(async () => { const S = SWARM; S.state.bridge.allowSandbox = S.state.bridge.allowCli = true; S.state.settings.beaconWrite = true; await S.doAction("mcp-progress"); return [await S.beaconPull({}), await S.sandboxCall("list"), await S.bridgeHello(true)].map((x) => x.ok || x.connected || false); });
+  assert.deepEqual(r, [false, false, false]); assert.deepEqual(stray, [], "a request followed the redirect");
+  redirectTo = "";
+  await o.S((u) => { SWARM.PROVIDERS.anthropic.base = u + "/v1"; }, base); redirectTo = away;
+  const e = await o.S(() => SWARM.callModel([{ role: "user", content: "x" }], { ref: "anthropic:claude-opus-5", allowFallback: false }).then(() => "sent", (e) => e.message));
+  assert.notEqual(e, "sent"); assert.deepEqual(stray, []);
+});
