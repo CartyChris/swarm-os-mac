@@ -1265,7 +1265,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { pipeline } from "node:stream";
 import { fileURLToPath } from "node:url";
 
-export const VERSION = "1.1.0";
+export const VERSION = "1.2.0";
 
 export const DEFAULT_ALLOWED_HOSTS = [
   "openrouter.ai", "api.z.ai", "open.bigmodel.cn",
@@ -3636,8 +3636,8 @@ if __name__ == '__main__':
 "use strict";
 
 const APP = "SWARM OS";
-const APP_VERSION = "1.1.0";
-const BUILD = "2026-09-24";
+const APP_VERSION = "1.2.0";
+const BUILD = "2026-12-29";
 /* Set by the macOS app's preload script: the built-in bridge's URL and a fresh
    pairing token. In a plain browser tab this is undefined and nothing changes. */
 const NATIVE = (typeof window !== "undefined" && window.swarmNative) || null;
