@@ -295,6 +295,8 @@ input[type=checkbox]{width:auto;accent-color:var(--accent);cursor:pointer}
 .messages{flex:1;overflow:auto;padding:var(--pad);display:grid;grid-template-columns:minmax(0,1fr);gap:14px;align-content:start;max-height:64dvh;scroll-behavior:smooth}
 .msg{display:grid;grid-template-columns:minmax(0,1fr);gap:5px;min-width:0;max-width:min(94%,980px)}
 .msg.user{justify-self:end;text-align:right}
+/* Older messages are laid out when they come into view: a long chat opens in a fraction of the time. Find, selection and copy still reach them. */
+#messages>.msg:nth-last-child(n+9){content-visibility:auto;contain-intrinsic-size:auto none auto 220px;overflow-clip-margin:12px}
 .msg-meta{display:flex;gap:9px;font-size:10.5px;color:var(--muted);text-transform:uppercase;letter-spacing:.07em;align-items:center;flex-wrap:wrap}
 .msg.user .msg-meta{justify-content:flex-end}
 .bubble{border:1px solid var(--line);border-radius:var(--r2);padding:13px 15px;background:var(--panel3);text-align:left;overflow-wrap:anywhere}
@@ -19839,7 +19841,7 @@ function chatFindRun(step) {
   f.n = rs.length; f.i = f.n ? (f.i + (step || 0) + f.n) % f.n : 0;
   if (window.Highlight && CSS.highlights) { CSS.highlights.set("chat-find", new Highlight(...rs)); CSS.highlights.set("chat-find-on", new Highlight(...(f.n ? [rs[f.i]] : []))) }
   const c = $("#chatFindN"); if (c) c.textContent = q ? (f.n ? `${f.i + 1} of ${f.n}` : "No matches") : "";
-  if (step != null && f.n) { CHATX.userAt = Date.now(); rs[f.i].startContainer.parentElement.scrollIntoView({ block: "center", behavior: "instant" }) }
+  if (step != null && f.n) { const el = rs[f.i].startContainer.parentElement, go = () => { CHATX.userAt = Date.now(); el.scrollIntoView({ block: "center", behavior: "instant" }) }; go(); requestAnimationFrame(go) }   // again once the messages around it have their real height
   return f.n;
 }
 /* Follow-ups read off the reply itself: no model call. */

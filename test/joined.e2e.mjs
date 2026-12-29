@@ -155,4 +155,22 @@ T("an automation holds money and waits by itself; helpers are refused once the r
   assert.deepEqual(r.wait, ["OpenRouter", null]); assert.equal(r.clear, null); assert.match(r.helpers || "", /budget is used up/);
 });
 
+/* ----------------------------------------------------------- long chat */
+for (const layout of ["simple", "advanced"]) T(`long chat (${layout}): old messages are laid out on sight, and the bottom, find and selection still work`, async () => {
+  await page.evaluate((l) => { SWARM.state.layout = l; const s = seed(120); s.messages[20].content = "Before. ".repeat(60) + "NEEDLE one"; s.messages[61].content = "A NEEDLE two"; SWARM.render(); }, layout);
+  await page.waitForTimeout(300);
+  const r = await page.evaluate(async () => {
+    const o = {}, m = document.querySelector("#messages"), sc = m.scrollHeight > m.clientHeight + 4 ? m : document.scrollingElement, nodes = [...m.querySelectorAll(":scope>.msg")];
+    const seen = (el) => { const b = el.getBoundingClientRect(); return b.top < innerHeight && b.bottom > 0; }, low = () => sc.scrollHeight - sc.scrollTop - sc.clientHeight;
+    o.skipped = !nodes[10].querySelector(".bubble").checkVisibility({ contentVisibilityAuto: true }); o.bottom = Math.abs(low()) < 3 && seen(nodes.at(-1));
+    const F = SWARM.CHATX.find; F.open = true; SWARM.render(); F.q = "needle"; F.i = 0; o.found = SWARM.chatFindRun(0); await sl(200);
+    const at = (i) => document.querySelectorAll("#messages>.msg")[i].querySelector(".bubble"), inView = (i) => { const w = document.createTreeWalker(at(i), NodeFilter.SHOW_TEXT); let n; while ((n = w.nextNode())) { const k = n.data.indexOf("NEEDLE"); if (k >= 0) { const g = document.createRange(); g.setStart(n, k); g.setEnd(n, k + 6); const b = g.getBoundingClientRect(); return b.height > 0 && b.top > 40 && b.bottom < innerHeight - 40; } } };
+    o.first = inView(20); SWARM.chatFindRun(1); await sl(200); o.second = inView(61); F.open = false; F.q = ""; SWARM.render();
+    const g = document.createRange(), now = document.querySelectorAll("#messages>.msg"); g.setStart(now[2].querySelector(".bubble"), 0); g.setEnd(now[7].querySelector(".bubble"), 0); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(g); o.selected = /Paragraph 3/.test(sel.toString()) && /Paragraph 6/.test(sel.toString()); sel.removeAllRanges();
+    SWARM.CHATX.top = 900; sc.scrollTo({ top: 900, behavior: "instant" }); await sl(100); SWARM.doAction("chat-jump"); await sl(300); o.jumped = Math.abs(low()) < 3;
+    return o;
+  });
+  assert.deepEqual(r, { skipped: true, bottom: true, found: 2, first: true, second: true, selected: true, jumped: true });
+});
+
 test("nothing threw in the page", { skip }, () => assert.deepEqual(errors, []));
