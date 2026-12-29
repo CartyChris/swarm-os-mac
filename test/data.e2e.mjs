@@ -2,7 +2,7 @@
  * What you saved, in a real Chromium without a bridge: files you import are
  * data and nothing more, a backup brings everything back, failed saves are
  * said out loud, two tabs agree, and totals do not shrink. Every test gets its
- * own browser profile.
+ * own browser profile. Bad values in every field: data-fuzz.e2e.mjs.
  */
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
@@ -11,11 +11,11 @@ import http from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
+import { T, sample, LISTS } from "./data-sample.mjs";
 
 const html = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "app", "renderer", "swarm-os.html");
 const CHROME = process.env.CHROME_PATH || ["/opt/pw-browsers/chromium-1194/chrome-linux/chrome", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"].find((p) => fs.existsSync(p));
 const skip = CHROME ? false : "no Chromium found (set CHROME_PATH)";
-const T = "2026-12-20T01:00:00.000Z";
 const srv = http.createServer((req, res) => {
   if (req.url === "/empty") { res.writeHead(200, { "Content-Type": "text/html" }); return res.end("<!doctype html><title>x</title>"); }
   if (req.url !== "/") { res.writeHead(404); return res.end(); }
@@ -49,84 +49,6 @@ async function importFile(p, data, press = "merge") {
   if (press) await p.waitForSelector("#importResult");
   return { asked, result: press ? await p.innerText("#importResult") : "" };
 }
-
-/* One of everything, with every field a screen reads. */
-const A = "agent_a1", S = "sess_s1", W = "swarm_w1";
-const dod = () => ({ objective: "o", declaredBy: "orchestrator", criteria: [{ id: "c1", text: "c", how_verified: "h", status: "met", evidence: "e", note: "n" }], assumptions: ["a"], out_of_scope: ["b"] });
-const sample = () => ({
-  sessions: [{ id: S, title: "T", created: T, updated: T, messages: [
-    { id: "msg_u", role: "user", content: "hi", created: T, attachments: [{ name: "f", type: "image/png", dataUrl: "data:image/png;base64,AAAA", size: 1 }] },
-    { id: "msg_a", role: "assistant", content: "yo ```js\nx\n```", created: T, model: "m", swarmId: W, artifactIds: ["art_1"], rating: 0, followUps: ["q"], versions: [{ content: "v", model: "m" }], versionIndex: 1, audit: { defects: [{ severity: "high", issue: "i" }] }, dod: dod(), dodReport: { verifier: "m", summary: "s" } }] }],
-  swarms: [{ id: W, sessionId: S, objective: "obj", status: "complete", created: T, finished: T, hops: 1, finalText: "- [ ] t", metrics: { cost: 1, tokens: 2, calls: 3, accepted: 2 }, blackboard: [], board: [{ id: "card", text: "t", group: "g", lane: "Backlog" }], dod: dod(), dodReport: { verifier: "m", summary: "s" },
-    handoffs: [{ id: "h1", at: T, agentId: A, role: "coder", from: "a", to: "b", reason: "r" }], findings: [{ id: "fi", agent: "x", text: "f", finding: "f", role: "coder" }], evidence: [{ id: "ev", url: "http://x/", title: "t", source: "s", claim: "c" }], sources: [{ url: "http://x/", title: "t", via: "fetch", agent: "a" }],
-    lifecycle: { reviewedAt: T, avgValue: 1, rows: [{ role: "coder", ref: "r", quality: 3, relCost: 1, value: 1, verdict: "keep", reason: "r" }] }, plan: { shape: "s", size: 2, reason: "r" },
-    toolLog: [{ name: "spawn_agent", ok: true, summary: "s", ms: 3, args: { a: 1 } }],
-    agents: [{ id: A, role: "coder", name: "n", model: "m", ref: "openrouter:m", task: "t", brief: "b", status: "done", output: "o", error: "e", created: T, ms: 3, tokens: 1, cost: 0, swarmId: W, parentId: "p1", dependsOn: ["x"], toolCalls: [{ name: "n", ok: true, summary: "s" }], verdict: { score: 3, accepted: true, reason: "r", notes: "n" } }] }],
-  runs: [{ id: "run_1", laneKey: "cve", title: "t", input: "i", output: "o", model: "m", status: "complete", created: T, mode: "m", error: "e" }],
-  artifacts: [{ id: "art_1", name: "n.html", language: "html", content: "<b>", version: 2, created: T, description: "d", source: "s", sessionId: S, swarmId: W, agentId: A, messageId: "msg_a", history: [{ version: 1, content: "c", at: T }] }],
-  memories: [{ id: "mem_1", text: "text of it", kind: "fact", tag: "g", source: "s", created: T, updated: T, sessionId: S, uses: 1, revisions: [{ text: "x", at: T }] }, { id: "mem_2", text: "d", kind: "dream", source: "s", created: T, score: 3, via: "v" }],
-  files: [{ id: "file_1", name: "n", path: "p", language: "js", type: "text/plain", hash: "h", text: "x", summary: "s", size: 1, imported: T, selected: true, dataUrl: "" }],
-  skills: [{ id: "sk_1", slug: "s", name: "s", description: "d", body: "b", source: "o/r", sourceUrl: "https://github.com/o/r", license: "MIT", scope: "all", enabled: true, created: T, chars: 1 }],
-  decisions: [{ id: "dec_1", at: T, kind: "route", label: "l", answer: "a", p: .5, ms: 1, detail: { difficulty: 1, tier: "t" } }],
-  pipelines: [{ id: "wf_1", type: "critique", label: "l", input: "i", sessionId: S, created: T, status: "done", verdict: "GO", stages: [{ id: "st1", label: "l", kind: "agent", fresh: true, status: "done", ms: 2, artifactId: "art_1", verdict: { verdict: "GO", blockers: ["b"] }, outputs: [{ who: "w", ref: "openrouter:m", text: "t" }] }] }],
-  evals: [{ id: "ev_1", created: T, refs: ["openrouter:m"], cases: [{ id: "c1", prompt: "p", expect: "e", mode: "contains" }], results: [{ ref: "openrouter:m", caseId: "c1", ms: 1, cost: 0, tokens: 1, output: "o", error: null, ok: true, score: 100, note: "n" }], status: "done", summary: [{ ref: "openrouter:m", n: 1, pass: 1, rate: 1, score: 100, ms: 1, cost: 0 }] }],
-  events: [{ id: "evt_1", type: "model", label: "l", level: "info", created: T, ok: true, ms: 1, cost: .5, tokens: 7, provider: "openrouter", model: "m", url: "https://x.y/", refs: { session: S, swarm: W, agent: A, artifact: "art_1", pipeline: "wf_1", memory: "mem_1" }, detail: { a: 1 } }],
-  settings: { temperature: .7, webSearch: true, webAllowDomains: "", presets: [{ id: "pr", name: "n", base: "b", system: "s", description: "d" }], promptLib: [{ id: "pp", command: "c", title: "t", content: "x" }], mcpServers: [{ id: "mc", name: "n", url: "http://127.0.0.1:9/x", enabled: false }],
-    automations: [{ id: "au", name: "n", enabled: false, runs: [{ id: "r", at: T, why: "manual", status: "done", steps: [{ node: "n1", type: "agent", status: "done", output: "o", branch: "b", tries: 2, artifact: "art_1" }] }], memo: {}, importNotes: ["z"], nodes: [{ id: "n1", type: "trigger", x: 1, y: 1, cfg: { mode: "manual" } }, { id: "n2", type: "agent", x: 9, y: 9, cfg: { role: "coder", prompt: "p", model: "m" } }], edges: [{ from: "n1", to: "n2", branch: "b" }] }],
-    orchestratorModel: "m", defaultAgentModel: "m", insightFilters: [{ name: "n", q: "q", kind: "k", level: "problems" }], jevRules: [{ id: "r", on: "o", when: "w", then: "t", label: "l", enabled: true }], jevTiers: [0, 1, 2, 3].map((i) => ({ id: "t" + i, label: "l", ref: "r", criteria: "h" })), coreMemory: { human: "h" }, mpName: "n", termSnippets: ["x"] },
-  skin: { name: "n", base: "forge", font: "system", wallpaper: "none", accent: "#ff0000", bg: "#000000", radius: 10, blur: 3, maxw: 1300, fontScale: 90, density: "comfortable", buttonStyle: "glass", lineStrength: 9, textureOpacity: 9 }
-});
-const LISTS = { sessions: "sessions", swarms: "swarms", runs: "runs", artifacts: "artifacts", memories: "memories", files: "files", skills: "skills", decisions: "decisions", pipelines: "pipelines", evals: "evalRuns", events: "events" };
-
-test("SECURITY: a bad value in any saved field is shown as text on every screen", { skip }, async () => {
-  const { tab, close } = await profile(); const p = await tab();
-  const r = await p.evaluate(async ([base, LISTS]) => {
-    const P = '"><img data-xss src=nope onerror="window.__x=(window.__x||0)+1">', S = SWARM.state, hits = {}, skipViews = new Set(["terminal", "desktop", "linuxos", "browser"]);
-    SWARM.DB.put = async (s, o) => o; SWARM.DB.update = async () => ({});
-    const def = JSON.parse(JSON.stringify(S.settings)), skin = JSON.parse(JSON.stringify(S.skin)), paths = [];
-    const settings = Object.fromEntries(Object.entries({ ...def, ...base.settings }).filter(([k]) => k !== "layout"));
-    const full = () => JSON.parse(JSON.stringify({ ...base, settings, skin: { ...skin, ...base.skin } }));
-    (function walk(o, at) { for (const k in o) { if (o[k] && typeof o[k] === "object") walk(o[k], [...at, k]); else paths.push([...at, k]); } })(full(), []);
-    const load = (o) => { for (const [k, s] of Object.entries(LISTS)) S[s] = o[k]; S.settings = { ...def, ...o.settings }; S.skin = o.skin; };
-    const show = (name) => {
-      S.currentSessionId = S.sessions.find((s) => s.messages?.length)?.id; S.currentSwarmId = S.swarms[0]?.id; S.selectedRun = S.runs[0]?.id; S.viewFile = S.files[0]; S.selectedArtifact = S.artifacts[0]?.id; S.autoSel = S.settings.automations?.[0]?.id; S.autoNode = S.settings.automations?.[0]?.nodes?.[0]?.id;
-      const look = (v) => { if (document.querySelector("[data-xss]")) (hits[name] ??= []).push(v); };
-      S.layout = "simple"; S.chatsOpen = true; S.exportingId = S.currentSessionId; try { SWARM.render(); } catch { /* a wrong type may stop a screen; it must not run */ } look("simple");
-      S.layout = "advanced"; S.chatsOpen = false;
-      for (const v of SWARM.VIEWS) { if (skipViews.has(v.id)) continue; S.view = v.id; try { SWARM.render(); } catch { /* as above */ } look(v.id); }
-    };
-    load(full()); show("BASE");
-    for (const at of paths) { const o = full(); let q = o; for (const k of at.slice(0, -1)) q = q[k]; q[at.at(-1)] = P; load(o); show(at.join(".")); }
-    await new Promise((r) => setTimeout(r, 400));
-    return { n: paths.length, hits, fired: window.__x || 0 };
-  }, [sample(), LISTS]);
-  assert.ok(r.n > 300, "fields tried: " + r.n);
-  assert.deepEqual(r.hits, {}); assert.equal(r.fired, 0);
-  await close();
-});
-
-test("SECURITY: importing rebuilds every record; only text fields can still hold markup", { skip }, async () => {
-  const { tab, close } = await profile(); const p = await tab();
-  const r = await p.evaluate(([base]) => {
-    const P = '"><img src=x onerror=1>', paths = [], left = new Set(), broke = [];
-    (function walk(o, at) { for (const k in o) { if (o[k] && typeof o[k] === "object") walk(o[k], [...at, k]); else paths.push([...at, k]); } })(base, []);
-    for (const at of paths) {
-      const o = JSON.parse(JSON.stringify(base)); let q = o; for (const k of at.slice(0, -1)) q = q[k]; q[at.at(-1)] = P;
-      try { const c = SWARM.importClean(o); if (JSON.stringify(c).includes("onerror")) left.add(at.filter((k) => !/^\d+$/.test(k)).join(".")); } catch (e) { broke.push(at.join(".") + ": " + e.message); }
-    }
-    const refs = SWARM.importClean({ sessions: [{ id: P, title: "t", messages: [{ id: "m", role: "user", content: "x" }, { id: "m2", role: "evil", content: "x" }] }], swarms: [{ id: "w", sessionId: P, objective: "o", agents: [{ id: P + "2", role: "coder", status: P, cost: "1e999", ms: "NaN" }] }], events: [{ id: "e", label: "l", refs: { session: P, agent: P + "2" }, provider: "__proto__" }], drafts: { [P]: "d" }, junk: 1, constructor: 2 });
-    const proto = SWARM.importClean(JSON.parse('{"memories":[{"id":"__proto__","text":"t","__proto__":{"polluted":1},"x":{"constructor":{"prototype":{"polluted":1}}}}],"usageDaily":{"2026-12-01":{"__proto__:x":{"calls":5}}}}'));
-    return { broke, left: [...left].sort(), refs, keys: Object.keys(refs), proto, polluted: {}.polluted, calls: {}.calls };
-  }, [sample()]);
-  assert.deepEqual(r.broke, []);
-  const bad = r.left.filter((f) => /(^|\.)(id|\w+Id|hops|status|version|uses|x|y|cost|tokens|ms|level|kind|role|type|radius|blur|maxw|fontScale|lineStrength|accent|bg|score|url|sourceUrl|dataUrl|size|rating|from|to|dependsOn|artifactIds|enabled|trusted)$/.test(f) && !/^swarms\.(handoffs\.(from|to)|plan\.\w+)$|\.cfg\./.test(f));
-  assert.deepEqual(bad, []);
-  const s = r.refs.stores, id = s.sessions[0].id;
-  assert.match(id, /^[\w:.-]{1,80}$/); assert.equal(s.swarms[0].sessionId, id); assert.equal(s.events[0].refs.session, id); assert.equal(s.events[0].refs.agent, s.swarms[0].agents[0].id); assert.deepEqual(Object.keys(r.refs.drafts), [id], "references still match");
-  assert.equal(s.sessions[0].messages.length, 1); assert.equal(s.swarms[0].agents[0].status, "unknown"); assert.equal(s.swarms[0].agents[0].cost, undefined); assert.equal(s.events[0].provider, "");
-  assert.ok(!r.keys.includes("junk")); assert.notEqual(r.proto.stores.memories[0].id, "__proto__"); assert.deepEqual(r.proto.usage, {}); assert.equal(r.polluted, undefined); assert.equal(r.calls, undefined);
-  await close();
-});
 
 test("SECURITY: a workspace or run file cannot read keys, and cannot change safety settings", { skip }, async () => {
   const { tab, close } = await profile(); const p = await tab();
