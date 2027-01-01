@@ -490,6 +490,7 @@ body[data-layout=simple] .mobile-nav{display:none!important}
 .simple-input textarea{flex:1;border:0;background:transparent;padding:7px 0;resize:none;max-height:210px;
   min-height:26px;font-size:15px;line-height:1.5;outline:none}
 .simple-input textarea:focus{box-shadow:none;border:0}
+.simple-input textarea::placeholder{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .simple-actions{display:flex;gap:5px;align-items:center;flex:0 0 auto}
 .icon-btn{width:34px;height:34px;border-radius:50%;display:grid;place-items:center;font-size:14px;
   border:1px solid transparent;color:var(--muted);transition:all .14s}
@@ -565,7 +566,13 @@ body.dock-resizing .dock-frame{pointer-events:none}
 .dock-status{padding:7px 14px;font-size:12px;color:var(--muted);border-bottom:1px solid var(--line);min-height:32px}
 .dock-status .writing{color:var(--accent)}
 .dock-error{display:flex;gap:10px;align-items:center;justify-content:space-between;padding:8px 14px;background:color-mix(in srgb,var(--red) 16%,transparent);color:var(--text);font-size:12.5px;border-bottom:1px solid var(--line)}
-.dock-error[hidden]{display:none}
+.dock-error[hidden]{display:none}.dock-error>span{min-width:0;overflow-wrap:anywhere;white-space:pre-line}.dock-error>.btn{flex:none}
+@media(max-width:700px){
+  .dock-head{display:block;padding:8px 10px;position:relative}.dock-tabs{padding-right:48px;min-height:38px;align-items:center;scrollbar-width:none}
+  .dock-tools{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin:8px -10px 0;padding:0 10px}.dock-tools>*{flex:none}
+  .dock-tools [data-dock=close]{position:absolute;top:3px;right:8px}
+  .dock-error{flex-wrap:wrap;gap:6px}
+}
 .dock-body{position:relative;flex:1;min-height:0;display:flex}
 .dock-frame{flex:1;width:100%;height:100%;border:0;background:#fff}
 .dock-frame[hidden],.dock-code[hidden],.dock-empty[hidden]{display:none}
@@ -1102,6 +1109,7 @@ input:focus-visible,select:focus-visible,textarea:focus-visible{outline:none}
   .shell-toast-x{width:32px;height:32px;margin:-6px 0}
   input,select,textarea{font-size:16px}
   .page-head p{-webkit-line-clamp:2}
+  table.data.stages,.stages tbody,.stages tr,.stages td{display:block}.stages thead{display:none}.stages tr{padding:9px 0;border-bottom:1px solid var(--line)}table.data.stages td{border:0;padding:2px 0}.stages td:last-child{color:var(--muted)}.stages td:last-child::before{content:"If it is skipped: "}
   /* One row that slides instead of three rows of buttons: the page below it is what someone came for. */
   .page-head{flex-wrap:nowrap;flex-direction:column;align-items:stretch}.page-head>*{flex:none}
   .slides>.ph-actions,.board-bar>.board-row:last-child{flex-wrap:nowrap;-webkit-mask-image:linear-gradient(90deg,#000 calc(100% - 26px),transparent);mask-image:linear-gradient(90deg,#000 calc(100% - 26px),transparent);overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:none;margin-inline:-16px;padding-inline:16px}
@@ -13532,6 +13540,8 @@ function dockOpen(user) {
   if (user && !LIVE.active) LIVE.follow = true;
   dockSchedule(true);
 }
+/* What is wrong with the file on show: what its preview just reported, else what its last test found. */
+function dockFault(e) { const c = e.artifact?.check; return LIVE.error || (e.status !== "writing" && LIVE.version == null && c && c.version === e.artifact.version && !c.ok ? c.errors.slice(0, 3).join("\n") : "") }
 function dockClose() { LIVE.open = false; LIVE.full = false; dockSchedule(true) }
 async function dockAction(a) {
   const { e, content } = dockCurrent();
@@ -13555,8 +13565,8 @@ async function dockAction(a) {
       dockSchedule(true); return render();
     }
     case "fix": {
-      if (!e || !LIVE.error || RUN.active) return;
-      const err = LIVE.error; LIVE.error = null; dockSchedule(true);
+      const err = e && dockFault(e); if (!err || RUN.active) return;
+      LIVE.error = null; dockSchedule(true);
       const ta = $("#chatInput");
       const text = `The artifact "${e.name}" throws this error in the preview:\n\n${err}\n\nFix it and save it under the same title so it becomes the next version.`;
       if (ta) ta.value = text; state.draft = text;
@@ -13608,8 +13618,8 @@ function dockUpdate(force) {
   if (!e) { d.status.textContent = ""; return }
   const lines = content ? content.split("\n").length : 0;
   d.status.innerHTML = `<b>${esc(KIND_LABEL[e.kind] || "Code")}</b> · ${fmtNum(lines)} lines · ${(content.length / 1024).toFixed(1)} KB${e.source ? " · " + esc(String(e.source).replace(/^agent:/, "agent · ")) : ""}${e.status === "writing" ? ` · <span class="writing">writing<span class="typing"><i></i><i></i><i></i></span></span>` : version ? " · v" + version : ""}${e.artifact && e.status !== "writing" && LIVE.version == null && (CHECK_RUNS.has(e.kind) || CHECK_READS.has(e.kind)) ? ` · <span class="dock-check ${LIVE.testing === e.artifact.id ? "" : e.artifact.check?.version === e.artifact.version ? e.artifact.check.ok ? "ok" : "bad" : ""}">${LIVE.testing === e.artifact.id ? "testing…" : esc(checkWord(e.artifact).replace(/^(Tested|Checked): /, "") || "not tested")}</span> <button class="btn tiny" data-dock="test" ${LIVE.testing ? "disabled" : ""} title="Run it out of sight at phone size and list its errors">Test</button>` : ""}`;
-  d.error.hidden = !LIVE.error;
-  if (LIVE.error) d.error.innerHTML = `<span>${I.triangleAlert} ${esc(LIVE.error)}</span><button class="btn tiny" data-dock="fix" ${RUN.active ? "disabled" : ""}>Ask the swarm to fix it</button>`;
+  const fault = dockFault(e); d.error.hidden = !fault;
+  if (fault) d.error.innerHTML = `<span>${I.triangleAlert} ${esc(fault)}</span><button class="btn tiny" data-dock="fix" ${RUN.active ? "disabled" : ""}>Ask the swarm to fix it</button>`;
 
   const now = Date.now();
   if (view === "code" && (force || now - LIVE.lastCodeAt > 90)) {
@@ -16587,7 +16597,7 @@ function renderDoDView() {
 
     <div class="panel">
       <div class="panel-title"><div><h3>How this is enforced</h3><p>Not a prompt suggestion — five mechanisms, in order.</p></div></div>
-      <table class="data">
+      <table class="data stages">
         <thead><tr><th>Stage</th><th>What happens</th><th>If it is skipped</th></tr></thead>
         <tbody>
           <tr><td><b>1 · Declare</b></td><td><span class="mono">define_done</span> is the first tool in the orchestrator's schema and its description says it is required before any work.</td><td>The run continues, but stage 3 catches it.</td></tr>

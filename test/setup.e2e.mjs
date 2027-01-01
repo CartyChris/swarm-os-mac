@@ -215,7 +215,7 @@ test("what's new is offered once per version, and never on first use", async (t)
   await S(() => { SWARM.state.layout = "advanced"; SWARM.state.view = "chat"; SWARM.render(); }); assert.equal(await line.count(), 1);
   await line.click(); assert.equal(await line.count(), 0); await page.reload(); await ready(); assert.equal(await line.count(), 0);
   await old(); await page.click('[data-action="news"]:visible'); assert.equal(await page.locator(".news-item").count(), await S(() => SWARM.WHATS_NEW.length)); assert.ok(await S(() => SWARM.WHATS_NEW.length >= 6 && SWARM.WHATS_NEW.every((n) => SWARM.VIEWS.some((v) => v.id === n.view))));
-  await page.click('[data-action="news-go"][data-view="backup"]'); assert.deepEqual(await S(() => [SWARM.state.view, SWARM.state.layout, SWARM.state.sheet]), ["backup", "advanced", ""]);
+  await page.click('[data-action="news-go"][data-view="board"]'); assert.deepEqual(await S(() => [SWARM.state.view, SWARM.state.layout, SWARM.state.sheet]), ["board", "advanced", ""]);
   await page.reload(); await ready(); assert.equal(await line.count(), 0);
   await S(async () => { await SWARM.saveSettings(); localStorage.removeItem("swarmos.seen"); }); await page.reload(); await ready(); assert.equal(await line.count(), 1, "someone who used it before this existed is told too");
   await S(() => { SWARM.state.layout = "advanced"; SWARM.render(); }); await page.click('.side-foot [data-action="news"]'); assert.equal(await page.locator(".news-item").count(), 6);
@@ -232,7 +232,7 @@ test("About shows the state of the app, and the diagnostics hold no key, token o
     SWARM.currentSession().title = "LEAK-title-1"; SWARM.currentSession().messages.push({ id: "m1", role: "user", content: "LEAK-chat-1", created: new Date().toISOString() }); SWARM.render();
   });
   await page.click("button.logo"); await page.waitForSelector('[data-action="about-copy"]:not([disabled])');
-  const about = await text(".app-sheet"); assert.match(about, /Version\s+1\.2\.0[\s\S]*Build[\s\S]*Local web page[\s\S]*Connected[\s\S]*Storage used\s+[\d.]+ MB of \d+ MB/);
+  const about = await text(".app-sheet"); assert.match(about, /Version\s+1\.3\.0[\s\S]*Build[\s\S]*Local web page[\s\S]*Connected[\s\S]*Storage used\s+[\d.]+ MB of \d+ MB/);
   assert.equal(await page.getAttribute(".about-text a", "href"), "https://github.com/CartyChris/swarm-os-mac/releases");
   await page.click('[data-action="about-copy"]'); const got = await S(() => window.__copied);
   assert.match(got, /App: SWARM OS/); assert.match(got, /MCP servers: mcp\.test: /); assert.doesNotMatch(got, /LEAK/);

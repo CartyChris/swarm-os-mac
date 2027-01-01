@@ -31,7 +31,8 @@ Nothing yet.
 - Versions of a file belong to one chat. A file of the same name in another chat is another file, and temporary chats stay apart.
 - The library for the 3D graph loads when that graph is opened, not at every start.
 - On phones the message box starts at one line, rows of buttons slide instead of stacking up, and the criteria under a reply use the full width.
-- The swarm map draws faster with many agents.
+- The swarm map, the chat list and the artifact list draw faster, and a page that takes long to draw is drawn less often while a swarm works.
+- On phones the file panel keeps its buttons in one row with Close always in reach, and it shows what the last test found.
 
 ### Fixed
 
