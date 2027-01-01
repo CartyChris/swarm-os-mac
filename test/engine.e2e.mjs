@@ -153,4 +153,37 @@ test("the strip shows each agent and what it is doing, on a phone too", { skip }
   await page.click(".strip-head"); assert.equal(await page.locator(".strip-list").count(), 0); await page.setViewportSize({ width: 1280, height: 860 });
 });
 
+test("a service that says too many requests gets fewer at once, and every agent still finishes", { skip }, async () => {
+  await set({ requireDoD: false, concurrency: 6 }); let live = 0, peak = 0, later = 0, refused = 0;
+  reply = async (b) => {
+    if (b.tools?.some((t) => t.function.name === "spawn_swarm")) return toolsSoFar(b) ? { text: "Done." } : { call: { name: "spawn_swarm", args: { agents: [1, 2, 3, 4, 5, 6].map((n) => ({ role: "writer", name: "W" + n, task: "Write part " + n })) } } };
+    live++; if (refused) later = Math.max(later, live); else peak = Math.max(peak, live); await new Promise((r) => setTimeout(r, 120)); live--;
+    return peak >= 6 && !refused++ ? { status: 429, error: "Rate limit reached. Please try again in 0.4s" } : { text: "ok" };
+  };
+  await run("six parts"); const r = await page.evaluate(() => ({ done: SWARM.currentSwarm().agents.filter((a) => a.status === "done").length, all: SWARM.currentSwarm().agents.length, active: SWARM.PACE.get("custom").active }));
+  assert.deepEqual(r, { done: 6, all: 6, active: 0 }); assert.equal(peak, 6); assert.ok(calls.length <= 10, "calls: " + calls.length);
+});
+
+test("a finished run can be watched again, moment by moment", { skip }, async () => {
+  await page.evaluate(() => {
+    const S = SWARM.state, t = Date.now() - 1e6, at = (s) => new Date(t + s * 1000).toISOString(), sw = SWARM.newSwarm("Build it", S.currentSessionId);
+    Object.assign(sw, { status: "complete", created: at(0), agents: [
+      { id: "ra", role: "researcher", name: "Ada", task: "Find out", status: "done", started: at(0), finished: at(10), output: "facts", tokens: 500, cost: .01, toolCalls: [{ name: "web_search", ok: true, at: at(4) }] },
+      { id: "rb", role: "coder", name: "Ben", task: "Build", status: "done", started: at(10), finished: at(60), output: "code", tokens: 900, cost: .02, toolCalls: [], needs: [{ name: "Ada", agentId: "ra" }] },
+      { id: "rc", role: "critic", name: "Cy", task: "Judge", status: "failed", error: "It broke", started: at(10), finished: at(30), toolCalls: [] }] });
+    S.layout = "advanced"; S.view = "board"; S.boardSwarmId = sw.id; S.boardMode = "kanban"; SWARM.render();
+  });
+  const lane = (id) => page.locator(`.board-col[data-lane="${id}"] .kb-card`).allInnerTexts().then((l) => l.map((x) => (/Ada|Ben|Cy/.exec(x) || [])[0]).join());
+  assert.equal(await lane("done"), "Ada,Ben"); await page.click('[data-action="replay-open"]'); await page.click("#replayPlay");
+  assert.equal(await page.getAttribute("#replayPlay", "aria-label"), "Play");
+  const at = (v) => page.evaluate((v) => { const s = document.querySelector("#replayAt"); s.value = v; s.dispatchEvent(new Event("input", { bubbles: true })); window.held ||= s; return window.held === document.querySelector("#replayAt"); }, v);
+  assert.equal(await at(80), true); assert.deepEqual([await lane("working"), await lane("done")], ["Ada", ""]); assert.match(await page.innerText("#replayWhat"), /Ada used web_search/);
+  assert.equal(await at(300), true, "the slider in your hand is never replaced"); assert.deepEqual([await lane("working"), await lane("done"), await lane("stopped")], ["Ben,Cy", "Ada", ""]); assert.match(await page.innerText("#replayTime"), /18s of 1m 00s/);
+  await page.click('[data-action="replay-step"][data-dir="1"]'); assert.match(await page.innerText("#replayWhat"), /Cy failed/); assert.equal(await lane("stopped"), "Cy");
+  await page.click('[data-action="board-show"][data-m="nodes"]'); const g = await page.evaluate(() => ({ nodes: document.querySelectorAll("#boardBody .board-node").length, needs: document.querySelectorAll("#boardBody .nb-edge.needs").length })); assert.deepEqual(g, { nodes: 4, needs: 1 });
+  await page.click('[data-action="board-show"][data-m="kanban"]'); await page.click("#replayPlay"); await page.waitForFunction(() => document.querySelector("#replayTime").textContent.startsWith("1m 00s"), null, { timeout: 12000 }); assert.equal(await lane("done"), "Ada,Ben");
+  await page.click('[data-action="replay-close"]'); assert.equal(await page.locator("#replayBar").count(), 0); assert.equal(await page.evaluate(() => SWARM.boardSwarm().agents[0].tokens), 500, "the run itself is untouched");
+  await page.evaluate(() => { SWARM.state.layout = "simple"; SWARM.state.boardSwarmId = null; SWARM.render(); });
+});
+
 test("none of this raised an error in the page", { skip }, () => { assert.deepEqual(errors, []); });

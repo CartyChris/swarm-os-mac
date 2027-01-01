@@ -1,0 +1,1 @@
+[{"name":"eng","cmd":"node --test test/engine.e2e.mjs"},{"name":"shots","cmd":"NEW=1 VIEWS=board,orchestrator,swarm,tasks,dod node lab/shots.mjs"}]
