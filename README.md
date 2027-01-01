@@ -45,7 +45,7 @@ SWARM OS is an agentic super harness. You talk to one orchestrator model, and it
 - **Automations.** Swarm, Transform, Loop, Merge, Wait and Notify nodes, retries per node, nine templates, run history, re-run from a node, and JSON or n8n import. Imports arrive switched off. Each automation has its own budget and its own Stop, apart from the chat's, and a schedule runs once even with two tabs open.
 - **Autopilot (Linux OS).** Describe a task and a model drives the desktop or the agent browser, with a step log, a step limit, Pause and Stop. The desktop needs a model that can see images.
 - **Routing.** Failing providers rest and are skipped, with a route preview, a model scoreboard and **Test my models**.
-- **Chat.** Type `@` for a role, model, file or artifact; queue messages during a run; find in chat; a draft per chat. Naming a role or model with `@` asks the orchestrator to use it; it is not enforced.
+- **Chat.** Type `@` for a role, model, file or artifact; queue messages during a run, or hand one to the swarm while it works with **Add to this run**; find in chat; a draft per chat. Naming a role or model with `@` asks the orchestrator to use it; it is not enforced.
 - **Insight.** Telemetry charts, a trace waterfall, run comparison, and memory editing with confirmed merges.
 - **Interface.** Press `?` for shortcuts and Ctrl/Cmd-K for the command palette. Every icon comes from one set ([Lucide](https://lucide.dev)); a test keeps emojis out.
 

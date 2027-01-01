@@ -15,6 +15,7 @@ Nothing yet.
 - Put right: what the final check finds unmet, or what fails when a file is run, goes back to the orchestrator, which repairs it and is checked again. The better of the two answers stays. Choose 0 to 3 rounds in Done criteria.
 - An answer that is cut off at its length limit, or by a broken or silent connection, goes on from where it stopped. So does a long file.
 - Models without tool calling of their own can lead a swarm: they read the tools as text and ask for them in their answer. Providers, Run controls has the setting.
+- Add to this run: a message you queue while the swarm works can be handed to it at once. The orchestrator and the agents at work read it before their next step, nothing stops, and it stays in the chat. Added too late, it is sent as the next message.
 - Replay: watch a finished run again on the Board or the graph, with a slider, a step for every moment and a pause.
 - The line above the message box opens into a list of every agent with its newest words or tool and its time.
 - The graph shows which agent built on whose work.
