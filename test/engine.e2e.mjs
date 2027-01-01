@@ -60,7 +60,7 @@ before(async () => {
   }, base);
 });
 after(async () => { await browser?.close(); server.closeAllConnections(); server.close(); });
-beforeEach(async () => { if (skip) return; calls = []; await page.evaluate((d) => { const S = SWARM.state; Object.assign(S.settings, d); SWARM.TOOLS_OFF.clear?.(); S.artifacts.length = 0; SWARM.newSession(); }, DEFAULTS); });
+beforeEach(async () => { if (skip) return; calls = []; await page.evaluate((d) => { const S = SWARM.state; Object.assign(S.settings, d); SWARM.TOOLS_OFF?.clear(); S.artifacts.length = 0; SWARM.doAction("new-session"); }, DEFAULTS); });
 const run = (text) => page.evaluate(async (t) => { await SWARM.runOrchestrator(t); const m = last(); return { content: m.content, fixes: m.fixes, dod: m.dod, report: m.dodReport, files: SWARM.state.artifacts.map((a) => ({ name: a.name, version: a.version, content: a.content, check: a.check })) }; }, text);
 const set = (o) => page.evaluate((o) => { Object.assign(SWARM.state.settings, o); }, o);
 const sys = (b) => String(b.messages[0].content), isCheck = (b) => /You are a verifier/.test(sys(b)), toolsSoFar = (b) => b.messages.filter((m) => m.role === "tool").length, isFix = (b) => b.messages.some((m) => /AN INDEPENDENT CHECK/.test(String(m.content)));
@@ -94,7 +94,8 @@ test("a page is really run: errors, blank pages and endless loops are found, and
   let c = await check(PAGE("<h1>Hello</h1><button>Go</button>"));
   assert.deepEqual([c.ok, c.ran, c.errors], [true, true, []]); assert.ok(c.seen, "the page runs in a frame"); assert.ok(c.seen[0] === "hidden" || c.seen[1] === "0" || c.seen[2] < -300, "nobody sees that frame: " + c.seen); assert.ok(c.tall, "the window does not grow"); assert.equal(c.left, 0); assert.match(c.text, /Hello/); assert.deepEqual(c.buttons, ["Go"]);
   c = await check(PAGE("<h1>Hi</h1>", "startGame();")); assert.equal(c.ok, false); assert.match(c.errors[0], /startGame is not defined \(line 2\)/, "the line is the one in the file");
-  c = await check(PAGE("")); assert.match(c.errors[0], /blank/);
+  c = await check(PAGE("")); assert.match(c.errors[0], /blank/); c = await check(PAGE("<canvas></canvas>")); assert.match(c.errors[0], /blank/);
+  for (const art of [PAGE("<div style=\"width:80px;height:80px;background:teal\"></div>"), PAGE("<canvas id=c></canvas>", "c.getContext('webgl').clearColor(1,0,0,1)"), PAGE("<canvas id=c></canvas>", "c.getContext('2d').fillRect(0,0,9,9)"), PAGE("<p>x</p>", "console.error('Warning: a key is missing')")]) { c = await check(art); assert.deepEqual(c.errors, [], art); }
   c = await check(PAGE("<b id=n>0</b><button onclick=\"n.textContent=+n.textContent+1\">Add</button>"), { script: "document.querySelector('button').click(); if (n.textContent !== '1') throw new Error('no count'); return n.textContent" }); assert.equal(c.ok, true, JSON.stringify(c.errors)); assert.equal(c.script.passed, true); assert.equal(String(c.script.result), "1");
   c = await check(PAGE("<b>x</b>"), { script: "throw new Error('the score stayed 0')" }); assert.match(c.errors[0], /the score stayed 0/);
   c = await check(PAGE("<div style=\"width:900px\">wide</div>")); assert.equal(c.ok, true); assert.match(c.warnings[0], /too wide/);
@@ -168,7 +169,7 @@ test("a service that says too many requests gets fewer at once, and every agent 
     live++; if (refused) later = Math.max(later, live); else peak = Math.max(peak, live); await new Promise((r) => setTimeout(r, 120)); live--;
     return peak >= 6 && !refused++ ? { status: 429, error: "Rate limit reached. Please try again in 0.4s" } : { text: "ok" };
   };
-  await run("six parts"); const r = await page.evaluate(() => ({ done: SWARM.currentSwarm().agents.filter((a) => a.status === "done").length, all: SWARM.currentSwarm().agents.length, active: SWARM.PACE.get("custom").active }));
+  await run("six parts"); const r = await page.evaluate(() => ({ done: SWARM.currentSwarm().agents.filter((a) => a.status === "done").length, all: SWARM.currentSwarm().agents.length, active: SWARM.PACE.get("custom:t").active }));
   assert.deepEqual(r, { done: 6, all: 6, active: 0 }); assert.equal(peak, 6); assert.ok(calls.length <= 10, "calls: " + calls.length);
 });
 

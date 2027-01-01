@@ -6029,13 +6029,13 @@ async function callWait(hold, p, ms, opt) {
 function waitText(run = RUN) { const w = run.waiting; return w ? "Waiting " + Math.max(1, Math.ceil((w.until - Date.now()) / 1000)) + " s for " + w.provider : "" }
 /* A service that says "too many requests" gets fewer calls at once from then on, and none until the time it asked
    for is over. Every answer that comes through lets it have a little more again. Nothing is held before the first refusal. */
-const PACE = new Map();
-function paceOf(pid) { let p = PACE.get(pid); if (!p) PACE.set(pid, p = { active: 0, limit: Infinity, until: 0, good: 0, queue: [] }); return p }
+const PACE = new Map();                  // by "provider:model", because that is how most services count
+function paceOf(key) { let p = PACE.get(key); if (!p) PACE.set(key, p = { active: 0, limit: Infinity, until: 0, good: 0, queue: [] }); return p }
 function paceNext(p) { while (p.queue.length && p.active < p.limit && Date.now() >= p.until) { p.active++; p.queue.shift()() } if (p.queue.length && Date.now() < p.until && !p.timer) p.timer = setTimeout(() => { p.timer = 0; paceNext(p) }, p.until - Date.now() + 5) }
-function paceHit(pid, ms) { const p = paceOf(pid); p.limit = Math.max(1, Math.floor(Math.min(p.limit, Math.max(1, p.active)) / 2)); p.good = 0; p.until = Math.max(p.until, Date.now() + ms) }
+function paceHit(key, ms) { const p = paceOf(key); p.limit = Math.max(1, Math.floor(Math.min(p.limit, Math.max(1, p.active)) / 2)); p.good = 0; p.until = Math.max(p.until, Date.now() + ms) }
 /* Takes a place and gives back what returns it: done(true) after an answer. */
-async function paceIn(pid, label, hold, opt) {
-  const p = paceOf(pid), run = opt.run || RUN;
+async function paceIn(key, label, opt) {
+  const p = paceOf(key), run = opt.run || RUN;
   if (p.active >= p.limit || Date.now() < p.until || p.queue.length) {
     let mine; const turn = new Promise(r => { mine = r; p.queue.push(r) }); paceNext(p);
     const w = { provider: label, until: Math.max(p.until, Date.now() + 1000) }, waits = run.waits ||= new Set(); waits.add(w); run.waiting = w; scheduleRender();
@@ -6078,7 +6078,7 @@ async function callSend(pid, model, messages, opt, hold) {
   let lastErr = null;
 
   for (let attempt = 0; attempt <= 2; attempt++) {
-    let leave; try { leave = await paceIn(pid, p.label, hold, opt) } catch (e) { endSpan(span, { ok: false, error: "stopped" }); throw new Error("Stopped by user") }
+    let leave; try { leave = await paceIn(here, p.label, opt) } catch (e) { endSpan(span, { ok: false, error: "stopped" }); throw new Error("Stopped by user") }
     // The limit is for silence, not for the whole answer: a long answer that keeps coming is never cut.
     const timeoutCtl = new AbortController(), most = Math.max(15, Number(s.timeoutSec) || 240);
     let quiet = most, timer = setTimeout(() => timeoutCtl.abort(), most * 1000);
@@ -6113,7 +6113,7 @@ async function callSend(pid, model, messages, opt, hold) {
           const asked = res.status === 429 ? routeRetryMs(lastErr, Date.now()) : Number(res.headers.get("retry-after")) * 1000, wait = asked || 800 * Math.pow(2, attempt);
           // Used-up credit does not come back in seconds, and neither does a limit for the hour or the day: the next service is the better bet.
           const long = res.status === 429 && (wait > 65000 || routeErrorKind(lastErr) === "credit");
-          if (res.status === 429) paceHit(pid, long ? 0 : wait);
+          if (res.status === 429) paceHit(here, long ? 0 : wait);
           if (long) lastErr.final = true;
           else if (attempt < 2) { leave(); await callWait(hold, p, Math.min(res.status === 429 ? 65000 : 20000, wait), opt); continue }
         }
@@ -10403,10 +10403,10 @@ function runMoments(sw) {
 }
 function replayOpen(sw, play = true) {
   const m = runMoments(sw); if (!m.length) return toast("This run has no times to replay.");
-  Object.assign(REPLAY, { id: sw.id, moments: m, t0: m[0].t, t1: Math.max(m[0].t + 1000, m[m.length - 1].t), key: "" }); REPLAY.t = REPLAY.t0;
+  Object.assign(REPLAY, { id: sw.id, moments: m, t0: m[0].t, t1: Math.max(m[0].t + 1000, m[m.length - 1].t), key: "", was: REPLAY.id ? REPLAY.was : state.boardSwarmId }); REPLAY.t = REPLAY.t0;
   state.view = "board"; state.boardSource = "swarm"; state.boardSwarmId = sw.id; state.boardFitKey = null; if (play) replayPlay(); render();
 }
-function replayStop() { clearInterval(REPLAY.timer); Object.assign(REPLAY, { id: null, playing: false, timer: 0, moments: [] }) }
+function replayStop() { clearInterval(REPLAY.timer); if (REPLAY.id && state.boardSwarmId === REPLAY.id) state.boardSwarmId = REPLAY.was; Object.assign(REPLAY, { id: null, playing: false, timer: 0, moments: [] }) }
 function replayPlay() {
   clearInterval(REPLAY.timer); if (REPLAY.t >= REPLAY.t1) REPLAY.t = REPLAY.t0;
   REPLAY.playing = true; REPLAY.last = Date.now();
@@ -14633,10 +14633,11 @@ function artifactTool(name, args, ctx = {}) {
    windows and downloads. What goes wrong there is reported to the agent that
    made the file, and counts when the Definition of Done is checked. */
 const CHECK_RUNS = new Set(["html", "react", "svg"]), CHECK_READS = new Set(["json", "csv", "code"]);
-const PROBE_SHIM = `<script>(function(){var L=[],B=0;function f(a){return Array.prototype.map.call(a,function(x){if(typeof x==="string")return x;if(x&&x.message)return x.message;try{return JSON.stringify(x)}catch(e){return String(x)}}).join(" ")}function add(t,m){B++;if(L.length<30)L.push([t,String(m).slice(0,400)])}["error","warn","log"].forEach(function(k){var o=console[k];console[k]=function(){add(k==="error"?"error":k,f(arguments));try{o.apply(console,arguments)}catch(e){}}});window.addEventListener("error",function(e){var t=e.target;if(t&&t!==window&&t.tagName){var u=String(t.src||t.href||"");add("missing",t.tagName.toLowerCase()+" did not load: "+(u.slice(0,5)==="data:"?"a file of this page":u))}else add("error",(e.message||"Error")+(e.lineno?" (line "+e.lineno+")":""))},true);window.addEventListener("unhandledrejection",function(e){add("error","Unhandled promise rejection: "+((e.reason&&e.reason.message)||e.reason))});
+const PROBE_SHIM = `<script>(function(){var L=[],B=0;function f(a){return Array.prototype.map.call(a,function(x){if(typeof x==="string")return x;if(x&&x.message)return x.message;try{return JSON.stringify(x)}catch(e){return String(x)}}).join(" ")}function add(t,m){B++;if(L.length<30)L.push([t,String(m).slice(0,400)])}["error","warn","log"].forEach(function(k){var o=console[k];console[k]=function(){var t=f(arguments);add(k==="error"&&/^Warning:/.test(t)?"warn":k,t);try{o.apply(console,arguments)}catch(e){}}});window.addEventListener("error",function(e){var t=e.target;if(t&&t!==window&&t.tagName){var u=String(t.src||t.href||"");add("missing",t.tagName.toLowerCase()+" did not load: "+(u.slice(0,5)==="data:"?"a file of this page":u))}else add("error",(e.message||"Error")+(e.lineno?" (line "+e.lineno+")":""))},true);window.addEventListener("unhandledrejection",function(e){add("error","Unhandled promise rejection: "+((e.reason&&e.reason.message)||e.reason))});
 function $(q){return typeof q==="string"?document.querySelector(q):q}function seen(e){return !!(e&&e.getClientRects().length)}function find(q){if(typeof q!=="string")return q;var e=null;try{e=document.querySelector(q)}catch(x){}if(e)return e;var t=q.trim().toLowerCase(),c=[].slice.call(document.querySelectorAll("button,a,input,select,label,summary,[role=button],[onclick],li,td,div,span")).filter(seen);function n(x){return String(x.innerText||x.value||x.getAttribute("aria-label")||x.title||"").trim().toLowerCase()}return c.find(function(x){return n(x)===t})||c.filter(function(x){return n(x).indexOf(t)>=0}).sort(function(a,b){return n(a).length-n(b).length})[0]||null}
 function wait(ms){return new Promise(function(r){setTimeout(r,Math.min(Number(ms)||0,10000))})}async function click(q){var e=find(q);if(!e)throw new Error("Nothing to click for "+q);["pointerdown","mousedown","pointerup","mouseup"].forEach(function(t){e.dispatchEvent(new (t[0]==="p"&&window.PointerEvent||MouseEvent)(t,{bubbles:true,cancelable:true,view:window}))});e.click();await wait(30);return true}async function type(q,v){var e=find(q);if(!e)throw new Error("No field for "+q);e.focus();var p=Object.getOwnPropertyDescriptor(Object.getPrototypeOf(e),"value");if(p&&p.set)p.set.call(e,v);else e.textContent=v;e.dispatchEvent(new Event("input",{bubbles:true}));e.dispatchEvent(new Event("change",{bubbles:true}));await wait(30);return true}async function key(k,ms){var t=document.activeElement||document.body,c={" ":"Space",Enter:"Enter",Escape:"Escape"}[k]||(k.length===1?(/[a-z]/i.test(k)?"Key"+k.toUpperCase():/\\d/.test(k)?"Digit"+k:k):k),o={key:k,code:c,bubbles:true,cancelable:true};t.dispatchEvent(new KeyboardEvent("keydown",o));await wait(ms||40);t.dispatchEvent(new KeyboardEvent("keyup",o));return true}function text(){return String(document.body?document.body.innerText:"")}
-function blank(){var b=document.body;if(!b)return true;if(text().trim())return false;var c=b.querySelectorAll("canvas,svg,img,video,input,button");for(var i=0;i<c.length;i++){if(c[i].tagName!=="CANVAS"){if(seen(c[i]))return false;continue}try{var k=document.createElement("canvas");k.width=c[i].width;k.height=c[i].height;if(c[i].toDataURL()!==k.toDataURL())return false}catch(e){return false}}return true}
+function paint(e,p){var s=getComputedStyle(e,p);if(p&&(s.content==="none"||s.content==="normal"))return false;return s.backgroundImage!=="none"||!/(, 0\\)|transparent)$/.test(s.backgroundColor)||parseFloat(s.borderTopWidth)>0&&s.borderTopStyle!=="none"||s.boxShadow!=="none"}
+function blank(){var b=document.body;if(!b)return true;if(text().trim())return false;var c=b.querySelectorAll("canvas,svg,img,video,input,button,iframe,object"),d=b.querySelectorAll("*");if(getComputedStyle(b).backgroundImage!=="none"||paint(b,"::before")||paint(b,"::after"))return false;for(var j=0;j<d.length&&j<400;j++){var q=d[j].getBoundingClientRect();if(q.width>3&&q.height>3&&(paint(d[j])||paint(d[j],"::before")||paint(d[j],"::after")))return false}for(var i=0;i<c.length;i++){if(c[i].tagName!=="CANVAS"){if(seen(c[i]))return false;continue}try{if(!c[i].getContext("2d"))return false;var k=document.createElement("canvas");k.width=c[i].width;k.height=c[i].height;if(c[i].toDataURL()!==k.toDataURL())return false}catch(e){return false}}return true}
 window.addEventListener("message",async function(e){var d=e.data;if(!d||d.__swarmProbe!==1||e.source!==parent)return;e.stopImmediatePropagation();var r={__swarmProbe:1,id:d.id};if(d.script){try{var A=Object.getPrototypeOf(async function(){}).constructor,v=await new A("$","$$","click","type","key","wait","text","find","assert",d.script)($,function(q){return [].slice.call(document.querySelectorAll(q))},click,type,key,wait,text,find,function(c,m){if(!c)throw new Error("Assertion failed: "+(m||"no message"))});r.passed=true;if(v!==undefined)try{r.result=typeof v==="string"?v.slice(0,4000):JSON.stringify(v).slice(0,4000)}catch(x){r.result=String(v)}}catch(x){r.passed=false;r.failed=String(x&&x.message||x).slice(0,600)}}
 var h=document.documentElement;r.log=L;r.more=Math.max(0,B-L.length);r.title=document.title;r.text=text().replace(/[ \\t]+/g," ").replace(/\\n\\s*\\n+/g,"\\n").trim().slice(0,2500);r.wide=Math.max(h.scrollWidth,document.body?document.body.scrollWidth:0)-window.innerWidth;r.blank=blank();r.hidden=document.hidden;r.buttons=[].slice.call(document.querySelectorAll("button,[role=button]")).filter(seen).slice(0,20).map(function(b){return (b.innerText||b.getAttribute("aria-label")||b.title||"").trim().slice(0,40)}).filter(Boolean);parent.postMessage(r,"*")})})();<\/script>`;
 /* What can be told from the text alone. */
@@ -14678,7 +14679,9 @@ function artifactProbe(a, files, opt = {}) {
     f.className = "probe-frame"; f.title = "Hidden test of an artifact";
     f.addEventListener("load", ask, { once: true });
     t1 = setTimeout(ask, 6000);      // a slow file from elsewhere must not hold the test
-    t2 = setTimeout(() => end({ silent: most / 1000 }), most + 7600);
+    // A window in the background gets its timers late, by up to a minute: silence there says nothing about the page.
+    const late = (again) => { if (!document.hidden) end({ silent: most / 1000 }); else if (again) t2 = setTimeout(late, 70000); else end({ asleep: true }) };
+    t2 = setTimeout(late, most + 7600, true);
     f.srcdoc = doc; document.body.appendChild(f);
   });
   const p = _probes.then(go, go); _probes = p.catch(() => {}); return p;
@@ -14689,6 +14692,7 @@ async function artifactCheck(a, opt = {}) {
   if (CHECK_RUNS.has(lint.kind)) {
     const r = await artifactProbe(a, files, opt);
     if (r.stopped) return { ...c, ok: !c.errors.length, stopped: true };
+    if (r.asleep) return { ...c, ok: !c.errors.length, asleep: true };
     c.ran = true;
     if (r.silent) c.errors.push("The page did not answer within " + r.silent + " seconds: an endless loop, or too much work at once.");
     else {
@@ -14710,13 +14714,13 @@ async function artifactCheck(a, opt = {}) {
 /* A check as a tool result: only what is there. */
 function checkFacts(c, all) {
   const some = (l) => l?.length ? l : undefined;
-  return { ran: c.ran || undefined, errors: some(c.errors), warnings: some(c.warnings), script: c.script, ...(all ? { title: c.title || undefined, visible_text: c.text || undefined, buttons: some(c.buttons), console: some(c.log) } : {}), note: c.stopped ? STOPPED_BY_YOU : !c.errors.length && !c.warnings.length ? c.ran ? "It runs without errors." : "No problems found in the text." : undefined };
+  return { ran: c.ran || undefined, errors: some(c.errors), warnings: some(c.warnings), script: c.script, ...(all ? { title: c.title || undefined, visible_text: c.text || undefined, buttons: some(c.buttons), console: some(c.log) } : {}), note: c.stopped ? STOPPED_BY_YOU : c.asleep ? "It could not be run while the window is in the background. Only its text was read." : !c.errors.length && !c.warnings.length ? c.ran ? "It runs without errors." : "No problems found in the text." : undefined };
 }
 /* After an agent saves a file: what it did wrong comes back with the same answer, while it still has the work in mind. */
 async function artifactTested(a) {
   if (state.settings.testArtifacts === false) return undefined;
   const kind = artifactKind(a.language, a.name, a.content); if (!CHECK_RUNS.has(kind) && !CHECK_READS.has(kind)) return undefined;
-  try { const c = await artifactCheck(a); return c.ok && !c.warnings.length ? "no errors" : checkFacts(c) } catch (e) { return { note: "It could not be tested: " + String(e.message || e).slice(0, 120) } }
+  try { const c = await artifactCheck(a); return c.ok && !c.warnings.length && !c.asleep && !c.stopped ? "no errors" : checkFacts(c) } catch (e) { return { note: "It could not be tested: " + String(e.message || e).slice(0, 120) } }
 }
 
 /* ---- web source policy + evidence ledger ---- */
