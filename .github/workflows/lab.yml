@@ -1,0 +1,28 @@
+name: Lab
+on: { push: { branches: ["lab/**"] } }
+permissions: { contents: read }
+concurrency: { group: "lab-${{ github.ref }}", cancel-in-progress: true }
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs: { jobs: "${{ steps.p.outputs.jobs }}" }
+    steps:
+      - uses: actions/checkout@v5
+      - id: p
+        run: echo "jobs=$(cat lab/jobs.json)" >> "$GITHUB_OUTPUT"
+  lab:
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    name: ${{ matrix.job.name }}
+    strategy: { fail-fast: false, matrix: { job: "${{ fromJSON(needs.plan.outputs.jobs) }}" } }
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+        env: { ELECTRON_SKIP_BINARY_DOWNLOAD: "1" }
+      - if: contains(matrix.job.name, 'app')
+        run: bash bridge/swarm-desktop.sh install && sudo apt-get install -y -qq xterm
+      - run: ${{ matrix.job.cmd }}
+        env: { CHROME_PATH: /usr/bin/google-chrome, REQUIRE_CDN: "1" }

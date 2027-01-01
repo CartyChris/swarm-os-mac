@@ -1,0 +1,1 @@
+[{"name":"told","cmd":"node lab/told.mjs"},{"name":"eng","cmd":"node --test test/engine.e2e.mjs"},{"name":"app","cmd":"node --test --test-concurrency=1 test/app.e2e.mjs"},{"name":"rest","cmd":"node --test --test-concurrency=1 test/usage.e2e.mjs test/eyes.e2e.mjs test/chat*.e2e.mjs"}]
