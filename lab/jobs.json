@@ -1,0 +1,1 @@
+[{"name":"eng","cmd":"node --test test/engine.e2e.mjs"},{"name":"perf","cmd":"node lab/perf.mjs"}]
