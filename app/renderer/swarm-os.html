@@ -352,6 +352,7 @@ input[type=checkbox]{width:auto;accent-color:var(--accent);cursor:pointer}
 .dod-fold{padding:9px 14px}.dod-fold>summary{cursor:pointer;font-size:12.5px;color:var(--muted)}.dod-fold>summary svg{color:var(--green);vertical-align:-3px}.dod-fold[open]>summary{margin-bottom:12px}
 .dod .objective{margin:0 0 11px;font-size:13px;color:var(--text)}
 .runs-cards>.agent-card:not(.open){content-visibility:auto;contain-intrinsic-size:auto 128px}
+.chats-list .chat-row:not(.editing){content-visibility:auto;contain-intrinsic-size:auto 36px}.scroll>.rowitem{content-visibility:auto;contain-intrinsic-size:auto 54px}
 .fixes{margin-top:10px;font-size:12.5px;color:var(--muted)}.fixes summary{cursor:pointer}.fixes summary svg{width:13px;height:13px;vertical-align:-2px}.fixes ul{margin:6px 0 0;padding-left:18px;font-size:12px;overflow-wrap:anywhere}
 .art-check{display:inline-flex;vertical-align:-2px}.art-check svg{width:12px;height:12px}.art-check.ok,.dock-check.ok{color:var(--green)}.art-check.bad,.dock-check.bad{color:var(--danger)}
 .dod-item{display:grid;grid-template-columns:22px minmax(0,1fr) auto;gap:9px;align-items:start;padding:9px 0;border-top:1px solid var(--line)}
@@ -3937,7 +3938,8 @@ const ts = () => new Date().toISOString();
 const clamp = (n, a, b) => Math.max(a, Math.min(b, n));
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#039;" }[c]));
-const fmtTime = v => v ? new Date(v).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }) : "—";
+const TIME_FORM = new Intl.DateTimeFormat([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });      // made once: making one per date is what made long lists slow
+const fmtTime = v => { if (!v) return "—"; const d = new Date(v); return isNaN(d) ? "Invalid Date" : TIME_FORM.format(d) };
 const fmtNum = n => { n = Number(n) || 0; return n >= 1e6 ? (n / 1e6).toFixed(1) + "M" : n >= 1000 ? (n / 1000).toFixed(n >= 1e4 ? 0 : 1) + "k" : String(Math.round(n)); };
 const fmtMoney = n => { n = Number(n) || 0; return n === 0 ? "$0" : n < 0.01 ? "$" + n.toFixed(5).replace(/0+$/, "") : "$" + n.toFixed(n < 1 ? 4 : 2); };
 const fmtMs = n => n == null ? "—" : n < 1000 ? Math.round(n) + "ms" : (n / 1000).toFixed(1) + "s";
@@ -15805,8 +15807,10 @@ function scheduleRender(delay = 90) {
   if (_renderPending) return;
   _renderPending = true;
   clearTimeout(_renderTimer);
-  _renderTimer = setTimeout(() => { _renderPending = false; render() }, delay);
+  // A page that takes long to draw is drawn less often, so a busy swarm never takes the whole processor from the person using it.
+  _renderTimer = setTimeout(() => { _renderPending = false; render() }, Math.max(delay, Math.min(1500, _renderCost * 8)));
 }
+let _renderCost = 0;
 /* A button that is redrawn between press and release never gets its click, and while a swarm works the page is redrawn
    several times a second. So drawing waits while something is held down, a slider for longer than a button. */
 const PRESS = { at: 0, most: 0 };
@@ -15921,7 +15925,8 @@ function paintLive() {
 function tickerHtml(e) {
   return `<span class="tk-time">${esc(clock(e.created))}</span><span class="pill ${e.level === "error" ? "bad" : e.level === "warn" ? "warn" : "info"}">${esc(e.type)}</span><span class="nowrap">${esc(e.label)}</span>`;
 }
-function clock(iso) { const d = new Date(iso); return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false }) + "." + String(d.getMilliseconds()).padStart(3, "0") }
+const CLOCK_FORM = new Intl.DateTimeFormat([], { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
+function clock(iso) { const d = new Date(iso); return (isNaN(d) ? "Invalid Date" : CLOCK_FORM.format(d)) + "." + String(d.getMilliseconds()).padStart(3, "0") }
 
 /* The menu: expanded, collapsed to icons, or (on phones) a drawer. While a
    run is working it can tuck itself away and come back when the run ends. */
@@ -16029,6 +16034,10 @@ async function versionCheck() {
 }
 function render() {
   if (pressing()) return scheduleRender(50);
+  const t = performance.now();
+  try { draw() } finally { _renderCost = _renderCost * .5 + (performance.now() - t) * .5 }
+}
+function draw() {
   shellBusy();
   const d = document.documentElement;
   d.dataset.theme = state.skin.base || state.settings.theme;
@@ -16852,7 +16861,7 @@ function renderArtifacts() {
           <div class="scroll" style="max-height:62dvh">
             ${shown.map(a => `<div class="rowitem ${a.id === sel?.id ? "" : ""}" style="${a.id === sel?.id ? "border-color:var(--accent)" : ""}">
               <span class="ico">${isHtmlArtifact(a) ? I.globe : I.shapes}</span>
-              <div class="info"><b class="nowrap">${esc(a.name)}</b><p>${esc(a.language)} · v${esc(a.version)} · ${fmtTime(a.created)}</p></div>
+              <div class="info"><b class="nowrap">${esc(a.name)}${checkMark(a)}</b><p>${esc(a.language)} · v${esc(a.version)} · ${fmtTime(a.created)}</p></div>
               <button class="btn tiny" data-open-artifact="${esc(a.id)}">open</button>
             </div>`).join("") || `<p class="subtle">${state.artifacts.length ? "No artifact matches." : "Empty."}</p>`}
           </div>
@@ -17082,14 +17091,11 @@ function fitCanvas(c) {
   ctx.clearRect(0, 0, r.width, r.height);
   return { ctx, w: r.width, h: r.height };
 }
-function nodeColor(t) {
-  return { session: cssVar("--violet"), swarm: cssVar("--accent"), agent: cssVar("--blue"),
-    model: cssVar("--red") || cssVar("--accent2"), file: cssVar("--amber"), artifact: cssVar("--green"),
-    event: cssVar("--muted"), run: cssVar("--blue") }[t] || cssVar("--text");
-}
+/* Looked up once per drawing: asking the page for a colour per node takes longer than drawing them. */
+function nodeColors() { const seen = {}, of = { session: "--violet", swarm: "--accent", agent: "--blue", model: "--red", file: "--amber", artifact: "--green", event: "--muted", run: "--blue" }; return (t) => seen[t] ||= cssVar(of[t] || "--text") }
 function buildGraphData() {
-  const nodes = [], edges = [];
-  const add = (type, id, label, detail, provenance) => { if (!id || nodes.some(n => n.id === id)) return; nodes.push({ type, id, label: String(label || id).slice(0, 40), detail, provenance }) };
+  const nodes = [], edges = [], known = new Set();
+  const add = (type, id, label, detail, provenance) => { if (!id || known.has(id)) return; known.add(id); nodes.push({ type, id, label: String(label || id).slice(0, 40), detail, provenance }) };
   const src = state.monitorSource;
   if (src.sessions) state.sessions.slice(0, 20).forEach(s => add("session", s.id, s.title, `${s.messages.length} messages`, "sessions store"));
   if (src.swarms) state.swarms.slice(0, 20).forEach(sw => {
@@ -17141,14 +17147,14 @@ function drawThree(data, canvas) {
       pos[n.id] = { x: Math.cos(a) * r, y: Math.sin(a) * r, z: (ti - types.length / 2) * 17 };
     });
   });
-  const lineMat = new THREE.LineBasicMaterial({ color: 0x7a8699, transparent: true, opacity: .3 });
+  const color = nodeColors(), lineMat = new THREE.LineBasicMaterial({ color: 0x7a8699, transparent: true, opacity: .3 });
   data.edges.forEach(e => {
     const a = pos[e.from], b = pos[e.to]; if (!a || !b) return;
     scene.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(a.x, a.y, a.z), new THREE.Vector3(b.x, b.y, b.z)]), lineMat));
   });
   data.nodes.forEach(n => {
     const p = pos[n.id]; if (!p) return;
-    const mesh = new THREE.Mesh(new THREE.SphereGeometry(n.type === "swarm" ? 9 : 6, 14, 14), new THREE.MeshBasicMaterial({ color: new THREE.Color(nodeColor(n.type)) }));
+    const mesh = new THREE.Mesh(new THREE.SphereGeometry(n.type === "swarm" ? 9 : 6, 14, 14), new THREE.MeshBasicMaterial({ color: new THREE.Color(color(n.type)) }));
     mesh.position.set(p.x, p.y, p.z); mesh.userData = n; scene.add(mesh); threeCtx.objects.push(mesh);
   });
   let t = 0;
@@ -17174,10 +17180,11 @@ function drawGraph2D(data, canvas) {
   ctx.lineWidth = 1; ctx.strokeStyle = cssVar("--line2"); ctx.globalAlpha = .45;
   data.edges.forEach(e => { const a = pos[e.from], b = pos[e.to]; if (!a || !b) return; ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke() });
   ctx.globalAlpha = 1; ctx.font = "11px " + (cssVar("--font") || "system-ui");
+  const color = nodeColors(), label = cssVar("--muted");
   Object.values(pos).forEach(p => {
-    ctx.fillStyle = nodeColor(p.n.type);
+    ctx.fillStyle = color(p.n.type);
     ctx.beginPath(); ctx.arc(p.x, p.y, p.n.type === "swarm" ? 8 : 5, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = cssVar("--muted"); ctx.fillText(p.n.label.slice(0, 16), p.x + 9, p.y + 4);
+    ctx.fillStyle = label; ctx.fillText(p.n.label.slice(0, 16), p.x + 9, p.y + 4);
   });
   canvas.onclick = e => {
     const r = canvas.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
