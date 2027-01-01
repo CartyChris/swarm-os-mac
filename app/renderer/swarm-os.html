@@ -12938,18 +12938,26 @@ async function runOrchestrator(userText, attachments = [], { resume } = {}) {
     assistant.streaming = true; finalText = ""; render();
     await work(RUN.hop + 1);
     assistant.streaming = false; liveFinish("msg:" + assistant.id + ":fix"); fixing = false; RUN.fixing = 0;
-    const back = async () => {
+    const back = async (judged) => {
       Object.assign(assistant, { content: was.content, artifactIds: was.artifactIds, model: was.model }); swarm.dod = assistant.dod = was.dod || swarm.dod; swarm.dodReport = assistant.dodReport = was.report;
-      // A file that worked before and no longer does gets its earlier content back, as the newest version.
-      for (const f of was.files) { const now = runFiles(swarm).find(x => x.name === f.name); if (now && now.id !== f.id && f.check?.ok && now.check?.ok === false) await addArtifact({ name: f.name, language: f.language, content: f.content, description: f.description, source: "restored", sessionId: f.sessionId, swarmId: f.swarmId, agentId: f.agentId }) }
+      // The files go back with the answer, as the newest version; what the repair wrote stays in their history. When
+      // nobody judged the repair, a file that failed its test before and passes now keeps what fixed it.
+      const named = new Set([...was.files, ...(was.artifactIds || []).map(id => state.artifacts.find(x => x.id === id))].filter(Boolean).map(x => x.name));
+      for (const f of was.files) {
+        const now = runFiles(swarm).find(x => x.name === f.name);
+        if (!now || now.content === f.content || !judged && f.check?.ok === false && now.check?.ok) continue;
+        const a = await addArtifact({ name: f.name, language: f.language, content: f.content, description: f.description, source: "restored", sessionId: f.sessionId, swarmId: f.swarmId, agentId: f.agentId });
+        if (f.check) { a.check = { ...f.check, version: a.version }; DB.put("artifacts", a).catch(() => {}) }
+      }
       chipFiles(assistant, swarm);
+      assistant.artifactIds = assistant.artifactIds.filter(id => named.has(state.artifacts.find(x => x.id === id)?.name));
     };
     if (stoppedReason || !finalText.trim()) { note.result = stoppedReason === "stopped" ? "stopped" : "unfinished"; await back(); stoppedReason = null; break }      // the answer from before was whole: it stands
     assistant.content = finalText;
     swarm.dodReport = null; swarm.dod?.criteria.forEach(c => { c.status = "pending"; c.evidence = ""; c.note = "" });
     await settle();
     // Never trade a better answer for a worse one. When the check itself failed, the new answer stands unchecked.
-    if (!["failed", "none"].includes(swarm.dodReport?.verifier) && reportScore(swarm) < was.score) { note.result = "no better"; await back(); break }
+    if (!["failed", "none"].includes(swarm.dodReport?.verifier) && reportScore(swarm) < was.score) { note.result = "no better"; await back(true); break }
     note.result = fixAsk(swarm, 1, 1) ? "partly" : "fixed";
   }
 

@@ -154,6 +154,16 @@ test("the strip shows each agent and what it is doing, on a phone too", { skip }
   await page.click(".strip-head"); assert.equal(await page.locator(".strip-list").count(), 0); await page.setViewportSize({ width: 1280, height: 860 });
 });
 
+test("a repair that is judged worse is dropped with its files, not only its words", { skip }, async () => {
+  await set({ dodFixRounds: 1 }); let checks = 0;
+  reply = (b) => isCheck(b) ? (++checks === 1 ? marks("met", "unmet") : marks("unmet", "unmet"))
+    : isFix(b) ? { text: "Worse.\n```html title=\"a.html\"\n" + PAGE("<h1>Worse</h1>") + "\n```\n```html title=\"extra.html\"\n" + PAGE("<h1>Extra</h1>") + "\n```" }
+    : !toolsSoFar(b) ? done("It has a heading", "It has a footer") : { text: "First.\n```html title=\"a.html\"\n" + PAGE("<h1>First</h1>") + "\n```" };
+  const r = await run("make a page"); assert.equal(r.fixes[0].result, "no better"); assert.match(r.content, /^First\./);
+  const now = r.files.find((f) => f.name === "a.html"); assert.match(now.content, /<h1>First/); assert.equal(now.version, 3, "the dropped version stays in the history"); assert.equal(now.check.ok && now.check.version, 3);
+  assert.deepEqual(await page.evaluate(() => last().artifactIds.map((id) => { const a = SWARM.state.artifacts.find((x) => x.id === id); return a.name + " v" + a.version; })), ["a.html v3"]);
+});
+
 test("what you add while it works reaches the swarm before its next step, and stays in the chat", { skip }, async () => {
   await set({ requireDoD: false }); let go; const wait = new Promise((r) => (go = r));
   const user = (b) => b.messages.filter((m) => m.role === "user").map((m) => m.content).join("\n"), lead = (b) => b.tools?.some((t) => t.function.name === "spawn_swarm");
