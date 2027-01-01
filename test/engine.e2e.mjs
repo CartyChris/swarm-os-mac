@@ -157,7 +157,7 @@ test("the strip shows each agent and what it is doing, on a phone too", { skip }
 test("a button pressed while the page is being redrawn still works", { skip }, async () => {
   await set({ requireDoD: false }); let go; const wait = new Promise((r) => (go = r)); reply = async () => (await wait, { text: "late" });
   const p = page.evaluate(() => { window.redraw = setInterval(() => SWARM.render(), 40); return SWARM.runOrchestrator("slow"); });
-  const b = await page.waitForSelector('[data-action="stop"]:visible'), r = await b.boundingBox();
+  await page.waitForSelector('[data-action="stop"]:visible'); const r = await page.evaluate(() => { const b = [...document.querySelectorAll('[data-action="stop"]')].map((x) => x.getBoundingClientRect()).find((x) => x.width); return { x: b.x, y: b.y, width: b.width, height: b.height }; });
   await page.mouse.move(r.x + r.width / 2, r.y + r.height / 2); await page.mouse.down(); await page.waitForTimeout(250); await page.mouse.up();
   await page.waitForFunction(() => !SWARM.RUN.active, null, { timeout: 4000 }); go(); await p; await page.evaluate(() => clearInterval(window.redraw));
 });
