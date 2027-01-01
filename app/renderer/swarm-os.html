@@ -6082,7 +6082,8 @@ async function callSend(pid, model, messages, opt, hold) {
     // The limit is for silence, not for the whole answer: a long answer that keeps coming is never cut.
     const timeoutCtl = new AbortController(), most = Math.max(15, Number(s.timeoutSec) || 240);
     let quiet = most, timer = setTimeout(() => timeoutCtl.abort(), most * 1000);
-    const alive = () => { quiet = Math.min(most, CUT_STALL); clearTimeout(timer); timer = setTimeout(() => timeoutCtl.abort(), quiet * 1000) };
+    // Ninety silent seconds in the middle of plain text mean a dead line. Thinking, or a tool call that arrives in one piece, may take longer.
+    let began = false; const alive = () => { quiet = began && !opt.tools?.length ? Math.min(most, CUT_STALL) : most; clearTimeout(timer); timer = setTimeout(() => timeoutCtl.abort(), quiet * 1000) };
     try {
       const res = await routedFetch(pid, url, {
         method: "POST", headers: authHeaders(pid), body: JSON.stringify(body),
@@ -6118,12 +6119,12 @@ async function callSend(pid, model, messages, opt, hold) {
         }
         throw lastErr;
       }
-      let out;
+      let out; const heard = (d, full, kind) => { if (kind === "content") began = true; return opt.onDelta?.(d, full, kind) };
       // Some providers ignore "stream": true and answer with one JSON body.
       if (wantStream && res.body && !/json/i.test(res.headers.get("content-type") || "")) {
         out = p.wire === "anthropic"
-          ? await consumeAnthropicStream(res, opt.onDelta, run.abort?.signal, opt.onToolDelta, alive)
-          : await consumeOpenAIStream(res, opt.onDelta, run.abort?.signal, opt.onToolDelta, alive);
+          ? await consumeAnthropicStream(res, heard, run.abort?.signal, opt.onToolDelta, alive)
+          : await consumeOpenAIStream(res, heard, run.abort?.signal, opt.onToolDelta, alive);
         clearTimeout(timer);
       } else {
         const data = await res.json();

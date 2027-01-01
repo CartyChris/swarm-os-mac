@@ -24,7 +24,7 @@ Nothing yet.
 ### Changed
 
 - The final check reads the files themselves and what happened when they ran, not only what the answer says about them. A plain reply without files or agents takes one checking call instead of two.
-- The limit per call counts silence, not total time, so a long answer that keeps coming is never cut. Once an answer has begun, 90 seconds of silence end it.
+- The limit per call counts silence, not total time, so a long answer that keeps coming is never cut. In the middle of a plain text, 90 seconds of silence count as a lost connection.
 - After "too many requests", a service gets fewer calls at once and none until the time it asked for is over, then gradually more again. A limit that lasts longer than about a minute moves the work to another service at once.
 - The same brief twice on the same model runs once, and the orchestrator hears which criteria no agent is responsible for.
 - Two agents that save a file under one name are told about each other.
