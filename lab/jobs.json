@@ -1,0 +1,1 @@
+[{"name":"perf","cmd":"node lab/perf.mjs"},{"name":"shots","cmd":"node lab/shots.mjs"},{"name":"cdn","cmd":"npm run test:cdn"},{"name":"app","cmd":"node --test --test-concurrency=1 test/app.e2e.mjs"},{"name":"rest","cmd":"node --test --test-concurrency=1 $(ls test/*.e2e.mjs | grep -v -e app.e2e -e cdn.e2e)"}]
