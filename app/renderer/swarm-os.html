@@ -1149,7 +1149,8 @@ html[data-glass] .board-col{box-shadow:0 1px 2px rgba(0,0,0,.08)}
 .chat-att span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .chat-att button{display:grid;place-items:center;width:24px;height:24px;border:0;border-radius:7px;background:none;color:var(--muted);cursor:pointer}
 .chat-att button:hover{color:var(--text);background:var(--panel2)}
-.chat-att.queued{border-style:dashed;max-width:100%}
+.chat-att.queued{border-style:dashed;max-width:100%}.chat-att .word{display:block;flex:none;width:auto;height:28px;padding:0 10px;font:600 11.5px var(--font);white-space:nowrap;color:var(--text);background:color-mix(in srgb,var(--accent) 18%,transparent)}
+.chat-tray{margin-bottom:6px}
 .chat-bar{display:flex;gap:6px;align-items:center;justify-content:flex-end;padding:8px 12px;border-bottom:1px solid var(--line);font-size:12px;color:var(--muted)}
 .simple .chat-bar{border:0;padding:8px var(--simple-gutter) 0}
 .chat-bar input{flex:1;min-width:0;max-width:340px;padding:6px 10px;font-size:13px}
@@ -21560,7 +21561,7 @@ function chatTick() {
 function chatTray() {
   const sees = modelInputs(state.settings.orchestratorModel).includes("image");
   return `<div class="chat-tray">${state.pendingAttachments.map((a, i) => `<span class="chat-att" title="${esc(a.name)}">${a.dataUrl ? `<img src="${esc(a.dataUrl)}" alt="">` : I.fileText}<span>${esc(a.name)} · ${a.dataUrl && !sees ? "this model may not see images" : !a.dataUrl && !a.text ? "contents not readable" : bytes(a.size)}</span><button data-action="chat-unattach" data-i="${i}" aria-label="Remove ${esc(a.name)}">${I.x}</button></span>`).join("")}${
-    CHATX.queue.filter(q => q.sid === state.currentSessionId).map(q => `<span class="chat-att queued">${I.clock}<span>${q.held ? "Held, you stopped the run" : "Queued"}: ${esc(q.text.slice(0, 90) || q.attachments.length + " file(s)")}</span>${q.held ? `<button data-action="chat-qsend" data-q="${esc(q.id)}" style="width:auto;padding:0 8px">Send now</button>` : RUN.active && RUN.tell && RUN.sid === q.sid ? `<button data-action="chat-qtell" data-q="${esc(q.id)}" title="The swarm reads it before its next step, without stopping" style="width:auto;padding:0 8px">Add to this run</button>` : ""}<button data-action="chat-qdel" data-q="${esc(q.id)}" aria-label="Move this queued message back to the box">${I.pencil}</button></span>`).join("")}</div>`;
+    CHATX.queue.filter(q => q.sid === state.currentSessionId).map(q => `<span class="chat-att queued">${I.clock}<span>${q.held ? "Held, you stopped the run" : "Queued"}: ${esc(q.text.slice(0, 90) || q.attachments.length + " file(s)")}</span>${q.held ? `<button class="word" data-action="chat-qsend" data-q="${esc(q.id)}">Send now</button>` : RUN.active && RUN.tell && RUN.sid === q.sid ? `<button data-action="chat-qtell" data-q="${esc(q.id)}" class="word" title="The swarm reads it before its next step, without stopping">Add to this run</button>` : ""}<button data-action="chat-qdel" data-q="${esc(q.id)}" aria-label="Move this queued message back to the box">${I.pencil}</button></span>`).join("")}</div>`;
 }
 function chatBar() {
   if (!currentSession().messages.length) return newsLine();
