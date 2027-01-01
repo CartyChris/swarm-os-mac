@@ -1103,10 +1103,10 @@ input:focus-visible,select:focus-visible,textarea:focus-visible{outline:none}
   .page-head p{-webkit-line-clamp:2}
   /* One row that slides instead of three rows of buttons: the page below it is what someone came for. */
   .page-head{flex-wrap:nowrap;flex-direction:column;align-items:stretch}.page-head>*{flex:none}
-  .ph-actions,.board-bar>.board-row:last-child{flex-wrap:nowrap;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:none;margin-inline:-16px;padding-inline:16px}
+  .slides>.ph-actions,.board-bar>.board-row:last-child{flex-wrap:nowrap;-webkit-mask-image:linear-gradient(90deg,#000 calc(100% - 26px),transparent);mask-image:linear-gradient(90deg,#000 calc(100% - 26px),transparent);overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:none;margin-inline:-16px;padding-inline:16px}
   .board-bar>.board-row:last-child{margin-inline:-12px;padding-inline:12px}
   .ph-actions::-webkit-scrollbar,.board-bar>.board-row:last-child::-webkit-scrollbar{display:none}
-  .ph-actions>*,.board-bar>.board-row:last-child>*{flex:none}
+  .slides>.ph-actions>*,.board-bar>.board-row:last-child>*{flex:none}
   .metrics{grid-template-columns:repeat(auto-fit,minmax(78px,1fr));gap:7px}.metric{padding:9px 7px}.metric b{font-size:15px}.metric span{font-size:9.5px;letter-spacing:.04em;overflow-wrap:anywhere}
   .simple .chat-bar{padding-top:4px}.simple-foot{margin-top:5px}.simple-composer{padding-bottom:max(8px,env(safe-area-inset-bottom))}
   table.data{display:block;overflow-x:auto;-webkit-overflow-scrolling:touch}
@@ -16140,7 +16140,9 @@ function renderTopbar(g) {
 /* Every view opens with a one-line header: title, a short lede (hover or tap
    for the rest), and its main actions — all above the fold. */
 function hero(title, body, actions = "") {
-  return `<section class="page-head">
+  // Where a phone needs the room for the work below, a long row of buttons slides sideways instead of stacking up.
+  const slides = ["orchestrator", "chat", "board", "swarm", "dod", "tasks"].includes(state.view);
+  return `<section class="page-head ${slides ? "slides" : ""}">
     <div class="ph-text"><h2>${title}</h2>${body ? `<p tabindex="0">${body}</p>` : ""}</div>
     ${actions ? `<div class="ph-actions">${actions}</div>` : ""}
   </section>`;
