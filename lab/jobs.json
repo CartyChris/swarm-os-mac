@@ -1,0 +1,1 @@
+[{"name":"base","cmd":"git fetch -q --depth=1 origin 286634f0170302ba848a0b4a02694f531699a249 && git show FETCH_HEAD:app/renderer/swarm-os.html > app/renderer/swarm-os.html; node --test --test-name-pattern=\"judged worse\" test/engine.e2e.mjs"}]
