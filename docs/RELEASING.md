@@ -1,11 +1,11 @@
 # Releasing SWARM OS
 
-These steps are for the owner of the repository. They merge, tag and publish, so nobody else, and no agent, should take them without being asked. The example is the first release, 1.2.0.
+These steps are for the owner of the repository. They merge, tag and publish, so nobody else, and no agent, should take them without being asked. The example is the first release, 1.3.0.
 
 ## Before
 
 1. **Check the version.** `package.json`, `package-lock.json` (twice), `VERSION` in `bridge/swarm-bridge.mjs` and `APP_VERSION` in `app/renderer/swarm-os.html` must agree; a test in `test/mac-shell.test.mjs` compares them. Set `BUILD` in the HTML to the day of the release. After editing the bridge, run `npm run sync-bridge`.
-2. **Date the changelog.** Change `## [1.2.0] - Unreleased` to `## [1.2.0] - YYYY-MM-DD`. Keep the `## [Unreleased]` heading above it; a test looks for it.
+2. **Date the changelog.** Change `## [1.3.0] - Unreleased` to `## [1.3.0] - YYYY-MM-DD`. Keep the `## [Unreleased]` heading above it; a test looks for it.
 3. **Decide about signing** (below). Without it the app works, but macOS warns on the first start.
 
 ## Release
@@ -18,9 +18,9 @@ These steps are for the owner of the repository. They merge, tag and publish, so
    ```sh
    git switch main
    git pull --ff-only
-   node -p "require('./package.json').version"     # must print 1.2.0
-   git tag -a v1.2.0 -m "SWARM OS 1.2.0"
-   git push origin v1.2.0
+   node -p "require('./package.json').version"     # must print 1.3.0
+   git tag -a v1.3.0 -m "SWARM OS 1.3.0"
+   git push origin v1.3.0
    ```
 
 ## What the workflow does with the tag

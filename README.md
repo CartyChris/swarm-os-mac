@@ -6,6 +6,17 @@ SWARM OS is an agentic super harness. You talk to one orchestrator model, and it
 - **On the web, from any phone or laptop.** Deploy it to Vercel. It installs to the home screen and includes an optional cloud bridge.
 - **As a single HTML file in a browser**, next to the standalone bridge script.
 
+## New in 1.3
+
+- **Files that are tested.** Every app, page and data file a run makes is run out of sight, and its errors go back to the swarm before you see it.
+- **Work that gets put right.** What the final check finds missing is repaired and checked again. The better answer stays.
+- **Answers to the end.** An answer that reaches its length limit or loses its connection goes on from where it stopped.
+- **Any model can lead.** Models without tool calling read the tools as text, so small local ones can run a swarm too.
+- **Replay.** Watch a finished run again on the Board or the graph, moment by moment.
+- **Who does what.** The line above the message box opens into a list of every agent, its newest words and its time.
+- **Calmer with limits.** After "too many requests" a service gets fewer calls at once instead of the same number again.
+- **More room on phones.** A one-line message box and slimmer headers.
+
 ## New in 1.2
 
 - **Never lose a chat.** Your question and the answer so far are saved while a run works, and a run that was cut off offers **Resume**.
@@ -28,11 +39,13 @@ SWARM OS is an agentic super harness. You talk to one orchestrator model, and it
 - **Handoffs that carry everything.** When an agent fails for any reason other than your Stop, a limit or the budget, another model takes over with the original task, checkpoints, tool results, findings, saved artifacts, helpers' work and the partial output, sized to its window. The orchestrator itself is handed over the same way. Unfinished work is passed on, marked as unfinished, instead of being dropped.
 - **Self-unblocking (off by default).** Turn it on in **Settings → Providers → Run controls**, or with **Self-unblock** under the message box. A stuck agent can start helpers, race several approaches and keep the first that works, or send help to another agent. The orchestrator can run a swarm in the background and stand down agents that are redundant. Limits: helpers per agent (3), levels of helpers (1), the agent ceiling and the budget. It needs models that can call tools.
 - **Steering.** Stop, retry or continue a single agent on another model. A timeline shows every agent, and **Work log** exports the whole run as one Markdown file. Stop also ends the page being read, the connected tool and the command, not only the model call.
-- **Board.** Kanban with search and filters, a node graph with zoom and a minimap, and a sortable table.
+- **Board.** Kanban with search and filters, a node graph with zoom and a minimap, and a sortable table. **Replay** plays a finished run again from the times it already holds.
+- **Tested files.** A page or app runs in a hidden, sealed frame (`sandbox="allow-scripts"`, no access to the app or its data) at 390 by 720 pixels. Errors, blank pages, missing files and pages too wide for a phone are reported. Switch it off with **Test every file a run makes** in Run controls.
+- **Put right.** When criteria are unmet or a file fails its test, the orchestrator gets one more round (0 to 3, in **Done criteria**). It never goes past the hop limit or the budget, and a worse second answer is dropped.
 - **Automations.** Swarm, Transform, Loop, Merge, Wait and Notify nodes, retries per node, nine templates, run history, re-run from a node, and JSON or n8n import. Imports arrive switched off. Each automation has its own budget and its own Stop, apart from the chat's, and a schedule runs once even with two tabs open.
 - **Autopilot (Linux OS).** Describe a task and a model drives the desktop or the agent browser, with a step log, a step limit, Pause and Stop. The desktop needs a model that can see images.
 - **Routing.** Failing providers rest and are skipped, with a route preview, a model scoreboard and **Test my models**.
-- **Chat.** Type `@` for a role, model, file or artifact; queue messages during a run; find in chat; a draft per chat. Naming a role or model with `@` asks the orchestrator to use it; it is not enforced.
+- **Chat.** Type `@` for a role, model, file or artifact; queue messages during a run, or hand one to the swarm while it works with **Add to this run**; find in chat; a draft per chat. Naming a role or model with `@` asks the orchestrator to use it; it is not enforced.
 - **Insight.** Telemetry charts, a trace waterfall, run comparison, and memory editing with confirmed merges.
 - **Interface.** Press `?` for shortcuts and Ctrl/Cmd-K for the command palette. Every icon comes from one set ([Lucide](https://lucide.dev)); a test keeps emojis out.
 

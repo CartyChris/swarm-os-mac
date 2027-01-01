@@ -70,7 +70,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { pipeline } from "node:stream";
 import { fileURLToPath } from "node:url";
 
-export const VERSION = "1.2.0";
+export const VERSION = "1.3.0";
 
 export const DEFAULT_ALLOWED_HOSTS = [
   "openrouter.ai", "api.z.ai", "open.bigmodel.cn",
