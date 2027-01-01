@@ -351,6 +351,8 @@ input[type=checkbox]{width:auto;accent-color:var(--accent);cursor:pointer}
 .dod>h4{margin:0 0 4px;font-size:12px;text-transform:uppercase;letter-spacing:.13em;color:var(--accent);display:flex;gap:8px;align-items:center}
 .dod-fold{padding:9px 14px}.dod-fold>summary{cursor:pointer;font-size:12.5px;color:var(--muted)}.dod-fold>summary svg{color:var(--green);vertical-align:-3px}.dod-fold[open]>summary{margin-bottom:12px}
 .dod .objective{margin:0 0 11px;font-size:13px;color:var(--text)}
+.fixes{margin-top:10px;font-size:12.5px;color:var(--muted)}.fixes summary{cursor:pointer}.fixes summary svg{width:13px;height:13px;vertical-align:-2px}.fixes ul{margin:6px 0 0;padding-left:18px;font-size:12px;overflow-wrap:anywhere}
+.art-check{display:inline-flex;vertical-align:-2px}.art-check svg{width:12px;height:12px}.art-check.ok,.dock-check.ok{color:var(--green)}.art-check.bad,.dock-check.bad{color:var(--danger)}
 .dod-item{display:grid;grid-template-columns:22px minmax(0,1fr) auto;gap:9px;align-items:start;padding:9px 0;border-top:1px solid var(--line)}
 .dod-item:first-of-type{border-top:0}
 .dod-mark{width:20px;height:20px;border-radius:7px;display:grid;place-items:center;font-size:11px;font-weight:900;flex:0 0 auto;margin-top:1px}
@@ -501,6 +503,14 @@ body[data-layout=simple] .mobile-nav{display:none!important}
 /* Several long requests scroll in their own box, so the last Allow never ends up behind the composer. */
 .simple>.simple-wrap{flex:0 1 auto;min-height:0;max-height:50dvh;overflow-y:auto}
 .view-fit>.approvals{flex:none;max-height:34dvh;overflow-y:auto}.view-fit>.approvals~.chat-layout{min-height:480px}
+.strip-head{display:flex;gap:8px;align-items:center;flex:1;min-width:0;text-align:left;font-size:12px;color:var(--text)}
+button.strip-head{cursor:pointer}.strip-chev{display:inline-flex;color:var(--muted)}.strip-chev svg{width:14px;height:14px}
+.working-strip.open{flex-wrap:wrap;border-radius:var(--r2)}
+.strip-list{flex:1 1 100%;display:grid;gap:2px;max-height:min(300px,38dvh);overflow-y:auto;overscroll-behavior:contain;margin:0 -7px -4px}
+.strip-row{display:grid;grid-template-columns:21px minmax(0,1fr) auto;gap:1px 9px;align-items:center;text-align:left;padding:6px 7px;border-radius:10px;color:var(--text);font-size:12px;min-width:0}
+.strip-row:hover{background:var(--panel3)}.strip-row .strip-chip{grid-row:1/3;animation:none}
+.strip-who,.strip-now{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.strip-who b{font-weight:600}.strip-who small{color:var(--muted);font-size:11px;margin-left:3px}
+.strip-time{color:var(--muted);font-size:11px;font-variant-numeric:tabular-nums}.strip-now{grid-column:2/-1;color:var(--muted);font-size:11.5px}.strip-row.failed .strip-now{color:var(--danger)}
 .strip-chips{display:flex;gap:4px}
 .strip-chip{width:21px;height:21px;border-radius:50%;display:grid;place-items:center;font-size:10px;
   border:1px solid var(--line);background:var(--panel3)}
@@ -511,7 +521,11 @@ body[data-layout=simple] .msg{max-width:100%}
 @media(max-width:700px){
   .simple{--simple-pad:12px}.simple-bar{padding-block:10px}.simple-main{padding-block:18px 8px}
   .simple-composer{padding-block:8px 14px}
-  .working-strip{margin:0 12px}
+  .working-strip,.simple .working-strip{margin:0 12px;padding:6px 7px 6px 12px}
+  .working-strip .strip-chips{flex:0 1 auto;min-width:0;overflow:hidden}
+  .strip-head{min-height:32px}.strip-chev{margin-left:auto}
+  .dod-item{grid-template-columns:22px minmax(0,1fr)}.dod-item>.pill{grid-column:2;justify-self:start}
+  .dod-foot{gap:4px 8px;line-height:1.5}
 }
 /* The window can be wide while the chat is narrow (an open artifact dock), so these follow the chat's own width. */
 @container simple (max-width:640px){.simple-model{max-width:140px}.simple-input{flex-wrap:wrap}.simple-input textarea{flex:1 1 100%}.simple-actions{width:100%;justify-content:flex-end}}
@@ -1082,6 +1096,14 @@ input:focus-visible,select:focus-visible,textarea:focus-visible{outline:none}
   .shell-toast-x{width:32px;height:32px;margin:-6px 0}
   input,select,textarea{font-size:16px}
   .page-head p{-webkit-line-clamp:2}
+  /* One row that slides instead of three rows of buttons: the page below it is what someone came for. */
+  .page-head{flex-wrap:nowrap;flex-direction:column;align-items:stretch}
+  .ph-actions,.board-bar>.board-row:last-child{flex-wrap:nowrap;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:none;margin-inline:-16px;padding-inline:16px}
+  .board-bar>.board-row:last-child{margin-inline:-12px;padding-inline:12px}
+  .ph-actions::-webkit-scrollbar,.board-bar>.board-row:last-child::-webkit-scrollbar{display:none}
+  .ph-actions>*,.board-bar>.board-row:last-child>*{flex:none}
+  .metrics{grid-template-columns:repeat(auto-fit,minmax(78px,1fr));gap:7px}.metric{padding:9px 8px}.metric b{font-size:16px}.metric span{font-size:9.5px;letter-spacing:.04em;overflow-wrap:anywhere}
+  .simple .chat-bar{padding-top:4px}.simple-foot{margin-top:5px}.simple-composer{padding-bottom:max(8px,env(safe-area-inset-bottom))}
   table.data{display:block;overflow-x:auto;-webkit-overflow-scrolling:touch}
 }
 @media (prefers-reduced-motion:reduce){.shell-toast,.cmdk-box,.shell-sheet-box{animation:none!important}}
@@ -4611,7 +4633,7 @@ const DEFAULT_SETTINGS = {
 };
 
 const state = {
-  ready: false, view: "orchestrator",
+  ready: false, view: "orchestrator", stripOpen: LS.get("swarmos.strip", "") === "1",
   /* keys[providerId] -> string. Kept out of `settings` so an exported settings
      blob is never accidentally a credential dump. */
   keys: {}, searchKeys: {},
@@ -7229,7 +7251,8 @@ async function runAgent(spec, swarm, opts = {}) {
         await toolTurn(res.toolCalls, async call => {
           let args = {}, bad = null;
           try { args = JSON.parse(call.function.arguments || "{}") || {} } catch (e) { bad = { ok: false, error: "The arguments were not valid JSON (" + e.message + "). Nothing ran. Send the call again." } }
-          return { args, got: bad || await lim.race(ctxRace(runAgentTool(call.function.name, args, ctx), [runsAgentSignal(agent), lim.signal, run.abort?.signal], () => ctxDropApprovals(agent.id))) };
+          agent.toolNow = call.function.name; scheduleRender(220);
+          try { return { args, got: bad || await lim.race(ctxRace(runAgentTool(call.function.name, args, ctx), [runsAgentSignal(agent), lim.signal, run.abort?.signal], () => ctxDropApprovals(agent.id))) } } finally { delete agent.toolNow }
         }, (call, { args, got }) => {
           const sp = splitToolImage(got);
           if (sp.image) images.push(sp.image);
@@ -8254,6 +8277,9 @@ function renderProviders() {
         <label class="check"><input type="checkbox" data-set="promptCaching" ${s.promptCaching !== false ? "checked" : ""}>Reuse long prompts with Claude (prompt caching)</label>
         <label class="check"><input type="checkbox" data-set="smartParams" ${s.smartParams ? "checked" : ""}>Drop unsupported parameters</label>
         <label class="check"><input type="checkbox" data-set="stream" ${s.stream ? "checked" : ""}>Stream responses</label>
+        <label class="check"><input type="checkbox" data-set="autoContinue" ${s.autoContinue !== false ? "checked" : ""}>Carry on when an answer is cut off or the connection drops</label>
+        <label class="check"><input type="checkbox" data-set="testArtifacts" ${s.testArtifacts !== false ? "checked" : ""}>Test every file a run makes, out of sight</label>
+        <label class="check"><input type="checkbox" data-action-change="fix-rounds" ${fixRounds() ? "checked" : ""}>Put right what the final check finds</label>
         <label class="check"><input type="checkbox" data-set="traceEnabled" ${s.traceEnabled ? "checked" : ""}>Record a trace</label>
         <label class="check"><input type="checkbox" data-set="soundOnDone" ${s.soundOnDone ? "checked" : ""}>Sound when a run finishes</label>
         <label class="check"><input type="checkbox" data-set="notifyWhenAway" ${notifyReady() ? "checked" : ""}>Notify me when a run ends or needs me while I am away</label>
@@ -11557,7 +11583,7 @@ function renderSimple() {
     <footer class="simple-composer">
       ${chatJump()}${chatTray()}
       <div class="simple-input">
-        <textarea id="chatInput" rows="1" placeholder="Ask anything. @ names a role, model or file. / opens saved prompts."></textarea>
+        <textarea id="chatInput" rows="1" placeholder="${window.innerWidth < 640 ? "Ask anything. Type @ or / for more." : "Ask anything. @ names a role, model or file. / opens saved prompts."}"></textarea>
         <div class="simple-actions">
           <label class="icon-btn" title="Attach files" aria-label="Attach files">${I.paperclip}<input id="chatFiles" type="file" multiple hidden></label>
           <button class="icon-btn ${state.settings.webSearch ? "on" : ""}" data-action="toggle-web" title="Give every agent live web search" aria-label="Web search">${I.globe}</button>
@@ -11586,19 +11612,35 @@ function stripText() {
   if (RUN.fixing && !RUN.toolNow) return "Putting right what the check found";
   return RUN.toolNow ? "Running " + esc(RUN.toolNow) : currentSession().messages.some(m => m.streaming && m.content) ? "Writing" : "Thinking";
 }
+/* What one agent is doing right now, in a line: the tool it waits for, its newest words, or how it ended. */
+function agentNow(a) {
+  const st = runsStatus(a), t = a.toolCalls?.at(-1);
+  if (st !== "running") return st === "done" ? (a.verdict && !a.verdict.accepted ? "Handed in, but the judge turned it down" : "Done") : String(a.error || RUNS_LABEL[st] || st).replace(/\s+/g, " ").slice(0, 160);
+  if (a.stopRequested) return "Stopping";
+  if (a.blockedBy) return String(a.blockedBy).slice(0, 160);
+  if (a.toolNow) return "Using " + a.toolNow;
+  const words = String(a.output || "").slice(-400).replace(/[#*`>|]+/g, " ").replace(/\s+/g, " ").trim();
+  return words ? "…" + words.slice(-150) : a.reasoning ? "Thinking" : t ? "Reading what " + t.name + " brought back" : "Waiting for the first words";
+}
+function stripRows(sw) {
+  const rank = { running: 0, failed: 1, interrupted: 1, stopped: 2, done: 3 }, rows = sw.agents.map((a, i) => ({ a, i, r: rank[runsStatus(a)] ?? 4 })).sort((x, y) => x.r - y.r || x.i - y.i);
+  return `<div class="strip-list" id="stripList">${rows.slice(0, 40).map(({ a }) => `<button class="strip-row ${esc(runsStatus(a))}" data-goto="agent:${esc(sw.id)}:${esc(a.id)}" title="${esc(String(a.task || "").slice(0, 300))}"><span class="strip-chip ${esc(a.status)}">${runsIcon(a.role)}</span><span class="strip-who"><b>${esc(runsWho(a))}</b> <small>${esc(boardModel(a))}</small></span><span class="strip-time" data-runs-elapsed="${esc(a.id)}">${runsDur(runsElapsed(a))}</span><span class="strip-now">${esc(agentNow(a))}</span></button>`).join("")}${rows.length > 40 ? `<p class="subtle">${rows.length - 40} more on the Swarm map.</p>` : ""}</div>`;
+}
 function renderWorkingStrip(sw, busy) {
   const agents = sw?.agents || [];
   const done = agents.filter(a => a.status === "done").length;
-  return `<div class="working-strip">
-    <div class="row" style="gap:8px;align-items:center;flex:1;min-width:0">
-      ${busy ? `<span class="typing"><i></i><i></i><i></i></span>` : `<span class="pill ok">done</span>`}
+  const open = !!state.stripOpen && agents.length > 0, failed = agents.filter(a => a.status === "failed" && !a.stoodDown && !a.resumedBy).length;
+  return `<div class="working-strip ${open ? "open" : ""}">
+    ${agents.length ? `<button class="strip-head" data-action="strip-toggle" aria-expanded="${open}" ${open ? `aria-controls="stripList"` : ""} title="${open ? "Hide the agents" : "Show what each agent is doing"}">` : `<div class="strip-head">`}
+      ${busy ? `<span class="typing"><i></i><i></i><i></i></span>` : failed ? `<span class="pill warn">${failed} failed</span>` : `<span class="pill ok">done</span>`}
       <span class="nowrap" style="font-size:12px">${agents.length ? `${done}/${agents.length} agents` : stripText()}${sw?.toolLog?.length ? ` · ${toolCount(sw)}` : ""}</span>
       ${busy && RUN.waiting ? `<span class="nowrap subtle" id="waitNote" role="status">${esc(waitText())}</span>` : ""}
       <div class="strip-chips">
         ${agents.slice(-6).map(a => `<span class="strip-chip ${esc(a.status)}" title="${esc(ROLES[a.role]?.label || a.role)} · ${esc(a.ref || a.model)} · ${RUNS_LABEL[runsStatus(a)] || esc(a.status)}">${runsIcon(a.role)}</span>`).join("")}
       </div>
-    </div>
+      ${agents.length ? `<span class="strip-chev">${open ? I.chevronDown : I.chevronUp}</span></button>` : "</div>"}
     <button class="btn tiny" data-action="layout-advanced-swarm">See the swarm</button>
+    ${open ? stripRows(sw) : ""}
   </div>`;
 }
 
@@ -13387,11 +13429,18 @@ async function dockAction(a) {
     case "snap-chat": return artifactSnapshotToChat();
     case "lane": return artifactToLane();
     case "compare": return e?.artifact ? compareOpen(e.artifact.id) : null;
+    case "test": {
+      const a = e?.artifact; if (!a || LIVE.testing) return;
+      LIVE.testing = a.id; dockSchedule(true);
+      let c; try { c = await artifactCheck(a) } catch (x) { toast("The test did not run: " + String(x.message || x).slice(0, 140)) } finally { LIVE.testing = null }
+      if (c && LIVE.active === a.name) { LIVE.error = c.errors.length ? c.errors.slice(0, 3).join("\n") : null; toast(c.errors.length ? a.name + ": " + c.errors.length + (c.errors.length === 1 ? " error found." : " errors found.") : c.warnings.length ? "No errors. " + c.warnings[0] : a.name + " runs without errors.") }
+      dockSchedule(true); return render();
+    }
     case "fix": {
       if (!e || !LIVE.error || RUN.active) return;
       const err = LIVE.error; LIVE.error = null; dockSchedule(true);
       const ta = $("#chatInput");
-      const text = `The artifact "${e.name}" throws this error in the preview:\n\n${err}\n\nFix it and re-emit the complete file with the same title so it becomes the next version.`;
+      const text = `The artifact "${e.name}" throws this error in the preview:\n\n${err}\n\nFix it and save it under the same title so it becomes the next version.`;
       if (ta) ta.value = text; state.draft = text;
       return send();
     }
@@ -13440,7 +13489,7 @@ function dockUpdate(force) {
 
   if (!e) { d.status.textContent = ""; return }
   const lines = content ? content.split("\n").length : 0;
-  d.status.innerHTML = `<b>${esc(KIND_LABEL[e.kind] || "Code")}</b> · ${fmtNum(lines)} lines · ${(content.length / 1024).toFixed(1)} KB${e.source ? " · " + esc(String(e.source).replace(/^agent:/, "agent · ")) : ""}${e.status === "writing" ? ` · <span class="writing">writing<span class="typing"><i></i><i></i><i></i></span></span>` : version ? " · v" + version : ""}`;
+  d.status.innerHTML = `<b>${esc(KIND_LABEL[e.kind] || "Code")}</b> · ${fmtNum(lines)} lines · ${(content.length / 1024).toFixed(1)} KB${e.source ? " · " + esc(String(e.source).replace(/^agent:/, "agent · ")) : ""}${e.status === "writing" ? ` · <span class="writing">writing<span class="typing"><i></i><i></i><i></i></span></span>` : version ? " · v" + version : ""}${e.artifact && e.status !== "writing" && LIVE.version == null && (CHECK_RUNS.has(e.kind) || CHECK_READS.has(e.kind)) ? ` · <span class="dock-check ${LIVE.testing === e.artifact.id ? "" : e.artifact.check?.version === e.artifact.version ? e.artifact.check.ok ? "ok" : "bad" : ""}">${LIVE.testing === e.artifact.id ? "testing…" : esc(checkWord(e.artifact).replace(/^(Tested|Checked): /, "") || "not tested")}</span> <button class="btn tiny" data-dock="test" ${LIVE.testing ? "disabled" : ""} title="Run it out of sight at phone size and list its errors">Test</button>` : ""}`;
   d.error.hidden = !LIVE.error;
   if (LIVE.error) d.error.innerHTML = `<span>${I.triangleAlert} ${esc(LIVE.error)}</span><button class="btn tiny" data-dock="fix" ${RUN.active ? "disabled" : ""}>Ask the swarm to fix it</button>`;
 
@@ -14507,7 +14556,8 @@ function artifactProbe(a, files, opt = {}) {
     const hear = (e) => { if (e.source === f.contentWindow && e.data?.__swarmProbe === 1 && e.data.id === id) end(e.data) };
     const ask = () => { clearTimeout(t1); setTimeout(() => { if (!over) f.contentWindow?.postMessage({ __swarmProbe: 1, id, script: opt.script ? String(opt.script).slice(0, 20000) : "" }, "*") }, kind === "react" ? 1200 : 450) };
     addEventListener("message", hear); opt.signal?.addEventListener("abort", stop);
-    f.setAttribute("sandbox", "allow-scripts"); f.setAttribute("aria-hidden", "true"); f.inert = true; f.tabIndex = -1;      // inert: it cannot take the focus from someone who is typing f.className = "probe-frame"; f.title = "Hidden test of an artifact";
+    f.setAttribute("sandbox", "allow-scripts"); f.setAttribute("aria-hidden", "true"); f.inert = true; f.tabIndex = -1;      // inert: it cannot take the focus from someone who is typing
+    f.className = "probe-frame"; f.title = "Hidden test of an artifact";
     f.addEventListener("load", ask, { once: true });
     t1 = setTimeout(ask, 6000);      // a slow file from elsewhere must not hold the test
     t2 = setTimeout(() => end({ silent: most / 1000 }), most + 7600);
@@ -15351,6 +15401,7 @@ const objs = a => (Array.isArray(a) ? a : []).filter(x => x && typeof x === "obj
 const strs = a => (Array.isArray(a) ? a : []).filter(x => typeof x === "string" || typeof x === "number").map(String);
 const fill = (o, d) => { for (const [k, v] of Object.entries(d)) if (o[k] == null) o[k] = typeof v === "object" ? JSON.parse(JSON.stringify(v)) : v; return o };
 const settle = o => { if (o && ["running", "working", "waiting", "queued", "writing"].includes(o.status)) o.status = "interrupted"; return o };    // nothing in a file is still running
+const cleanFixes = a => objs(a).slice(0, 5).map(f => ({ round: cleanNum(f.round, 1, 9, 1), open: strs(f.open).slice(0, 12).map(x => x.slice(0, 600)), result: Object.hasOwn(FIX_WORD, f.result) && f.result !== "working" ? f.result : "unfinished" }));
 function cleanDod(o) {
   if (o.dod) { o.dod.criteria = objs(o.dod.criteria).map(x => { for (const f of ["evidence", "how_verified", "note"]) if (x[f] != null) x[f] = typeof x[f] === "object" ? "" : String(x[f]); return fill(x, { text: "", how_verified: "", status: "unknown" }) }); for (const k of ["assumptions", "out_of_scope"]) o.dod[k] = strs(o.dod[k]); fill(o.dod, { objective: "" }) }
   if (o.audit) o.audit.defects = objs(o.audit.defects);
@@ -15361,6 +15412,7 @@ const CLEAN_FIT = {
     o.messages = objs(o.messages).filter(m => ["user", "assistant", "system", "tool"].includes(m.role)).map(m => {
       fill(m, { id: uid("msg"), content: "" }); delete m.streaming;
       if (m.artifactIds) m.artifactIds = strs(m.artifactIds);
+      if (m.fixes) m.fixes = cleanFixes(m.fixes);
       if (m.followUps) m.followUps = strs(m.followUps);
       if (m.attachments) m.attachments = objs(m.attachments).map(a => fill(a, { name: "file", type: "" }));
       if (m.versions) m.versions = objs(m.versions).map(x => fill(x, { content: "" }));
@@ -15368,7 +15420,7 @@ const CLEAN_FIT = {
     });
   },
   swarms(o) {
-    fill(o, { objective: "", status: "unknown", agents: [], toolLog: [], hops: 0, blackboard: [], metrics: {} }); settle(o); cleanDod(o);
+    fill(o, { objective: "", status: "unknown", agents: [], toolLog: [], hops: 0, blackboard: [], metrics: {} }); settle(o); cleanDod(o); if (o.fixes) o.fixes = cleanFixes(o.fixes);
     o.agents = objs(o.agents).map(a => settle(fill(a, { id: uid("agent"), role: "analyst", task: "", status: "unknown" })));
     o.agents.forEach(a => { a.output = typeof a.output === "string" ? a.output : ""; if (a.error != null) a.error = String(a.error) });
     o.toolLog = objs(o.toolLog).map(x => fill(x, { name: "tool" }));
@@ -15378,7 +15430,7 @@ const CLEAN_FIT = {
     if (o.lifecycle != null) { if (objs([o.lifecycle]).length) o.lifecycle.rows = objs(o.lifecycle.rows); else delete o.lifecycle }
   },
   runs(o) { settle(fill(o, { title: "Lane run", input: "", status: "unknown" })); o.output = typeof o.output === "string" ? o.output : "" },
-  artifacts(o) { fill(o, { name: "artifact.txt", language: "text", content: "", version: 1, history: [] }); o.name = o.name.replace(/[/\\]/g, "-").slice(0, 120) || "artifact.txt"; o.history = objs(o.history).map(h => fill(h, { version: 1, content: "" })) },
+  artifacts(o) { fill(o, { name: "artifact.txt", language: "text", content: "", version: 1, history: [] }); o.name = o.name.replace(/[/\\]/g, "-").slice(0, 120) || "artifact.txt"; o.history = objs(o.history).map(h => fill(h, { version: 1, content: "" })); if (o.check != null) { const c = objs([o.check])[0]; if (c) o.check = { at: c.at, version: cleanNum(c.version, 0, 1e6, 0), ran: c.ran === true, ok: c.ok === true, none: c.none === true || undefined, errors: strs(c.errors).slice(0, 6).map(x => x.slice(0, 600)), warnings: strs(c.warnings).slice(0, 6).map(x => x.slice(0, 600)) }; if (!c || !o.check.ok && !o.check.errors.length) delete o.check } },
   memories(o) { fill(o, { text: "", kind: "fact" }); if (!Object.hasOwn(MEMORY_KINDS, o.kind)) o.kind = "fact"; if (o.revisions) o.revisions = objs(o.revisions).map(r => fill(r, { text: "" })) },
   files(o) { fill(o, { name: "file", text: "", language: "", type: "", size: 0, hash: "" }); fill(o, { path: o.name }) },
   skills(o) { fill(o, { name: "skill", body: "", source: "", description: "", enabled: false }); o.slug = String(o.slug || slugify(o.name) || "skill"); if (o.scope !== "orchestrator" && !ROLE_KEYS.includes(o.scope)) o.scope = "all" },
@@ -15426,7 +15478,7 @@ function cleanAutomation(x, c, trusted) {
   if (cleanNum(x.lastRunAt, 0, 1e14)) o.lastRunAt = cleanNum(x.lastRunAt, 0, 1e14);
   return o;
 }
-const SETTINGS_RANGE = { temperature: [0, 2], top_p: [0, 1], concurrency: [1, 16], maxHops: [1, 40], maxAgentsPerRun: [1, 80], agentMaxHops: [1, 10], agentMaxTokens: [256, 64000], max_tokens: [256, 200000], timeoutSec: [15, 900], judgeThreshold: [0, 100], dupThreshold: [0, 1], jevQualityFloor: [0, 1], jevValueFloor: [0, 1], webMaxResults: [1, 15], ttsRate: [.1, 10], sandboxMinutes: [1, 1440], sandboxVcpus: [1, 32], deskMax: [1, 60], termFont: [9, 24], dreamEveryMin: [5, 1440] };
+const SETTINGS_RANGE = { dodFixRounds: [0, 3], temperature: [0, 2], top_p: [0, 1], concurrency: [1, 16], maxHops: [1, 40], maxAgentsPerRun: [1, 80], agentMaxHops: [1, 10], agentMaxTokens: [256, 64000], max_tokens: [256, 200000], timeoutSec: [15, 900], judgeThreshold: [0, 100], dupThreshold: [0, 1], jevQualityFloor: [0, 1], jevValueFloor: [0, 1], webMaxResults: [1, 15], ttsRate: [.1, 10], sandboxMinutes: [1, 1440], sandboxVcpus: [1, 32], deskMax: [1, 60], termFont: [9, 24], dreamEveryMin: [5, 1440] };
 function cleanSettings(from, c, trusted) {
   const out = {}; if (!objs([from]).length) return out;
   const all = { ...DEFAULT_SETTINGS, automations: [], ttsVoice: "", skillAuthorModel: "" };
@@ -15913,7 +15965,7 @@ function afterRender(stickBottom = true) {
   if (state._renameFocus && $("#renameInput")) { $("#renameInput").focus(); $("#renameInput").select(); state._renameFocus = false }
   if (state._editFocus && state.editingMsgId) { const t = $(`[data-edit-msg="${state.editingMsgId}"]`); if (t) { t.focus(); t.setSelectionRange(t.value.length, t.value.length) } state._editFocus = false }
   const ta = $("#chatInput");      // before the scroll: its height decides where the bottom is, and the page is laid out once less
-  if (ta) { ta.style.height = "auto"; ta.style.height = Math.min(280, Math.max(82, ta.scrollHeight)) + "px" }
+  if (ta) chatFit(ta);
   const m = $("#messages");
   if (m && stickBottom) m.scrollTop = currentSession()?.messages?.length ? m.scrollHeight : 0;   // an empty chat starts at its heading
   if (state.view === "monitor") setTimeout(() => { drawGraph(); drawEventChart() }, 30);
@@ -16132,7 +16184,7 @@ function msgKey(m) {
   const v = msgView(m), sw = state.swarms.find(x => x.id === v.swarmId), s = currentSession(), last = s.messages[s.messages.length - 1] === m, j = x => x ? JSON.stringify(x) : "";
   return [m.role, m.created, m.content, v.content, v.model, v.created, v.index, v.total, v.old, m.rating, m.reasoning, j(m.audit), j(v.dod), j(v.dodReport), j(m.dodReport), j(m.followUps),
     sw?.agents.length, sw?.toolLog.map(t => [t.name, t.ok, t.summary, t.ms].join("\n")).join("\n\n"), sw?.metrics?.tokens, sw?.metrics?.cachedTokens, sw?.metrics && costText(sw.metrics),
-    m.interrupted && last && !RUN.active ? renderInterrupted(m, sw) : "", (v.artifactIds || []).map(id => { const a = state.artifacts.find(x => x.id === id); return a ? a.name + "\n" + a.version : "" }).join("\n"),
+    m.interrupted && last && !RUN.active ? renderInterrupted(m, sw) : "", (v.artifactIds || []).map(id => { const a = state.artifacts.find(x => x.id === id); return a ? a.name + "\n" + a.version + checkWord(a) : "" }).join("\n"), j(sw?.fixes),
     last, last && RUN.active, s.title, SPEAKING === m.id, CHATX.expanded.has(m.id), CHATX.find.open, KATEX.state, state.settings.artifactCards, state.settings.followUps];
 }
 function renderMessage(m) {
@@ -16233,8 +16285,9 @@ function messageHtml(m) {
       ${(() => { const long = !m.streaming && !isLast && (v.content || "").length > 5000 && !CHATX.find.open, shut = long && !CHATX.expanded.has(m.id); return `<div class="${shut ? "chat-long" : ""}">${renderRich(v.content || "…", m.streaming)}</div>${long ? `<button class="btn tiny" style="margin-top:8px" data-action="chat-more" data-msg="${mid}">${shut ? "Show the whole reply" : "Collapse"}</button>` : ""}` })()}
       ${sw?.toolLog.length ? renderToolTrace(sw) : ""}
       ${m.audit && !v.old ? `<details class="audit" style="margin-top:10px"><summary class="subtle" style="cursor:pointer">${m.audit.error ? "Review could not run" : m.audit.revised ? "Revised after an independent review · " + m.audit.defects.length + " defect(s)" : "Independent review · " + (m.audit.defects.length ? m.audit.defects.length + " minor note(s)" : "no defects found")}</summary>${m.audit.error ? `<p class="subtle">${esc(m.audit.error)}</p>` : `<ul class="subtle" style="margin:6px 0 0;padding-left:18px">${(m.audit.defects || []).map(d => `<li><span class="pill ${d.severity === "high" ? "bad" : d.severity === "medium" ? "warn" : ""}">${esc(d.severity)}</span> ${esc(d.issue)}</li>`).join("")}</ul>`}</details>` : ""}
+      ${renderFixes(v.old ? null : sw)}
       ${v.dod ? renderDoD(v.dod, v.dodReport, false, true) : ""}
-      ${arts.length ? `<div class="chips" style="margin-top:10px">${arts.map(a => `<button class="chip" data-dock-open="${esc(a.name)}">${I.file} ${esc(a.name)}${a.version > 1 ? " · v" + a.version : ""}</button>`).join("")}</div>` : ""}
+      ${arts.length ? `<div class="chips" style="margin-top:10px">${arts.map(a => `<button class="chip" data-dock-open="${esc(a.name)}">${I.file} ${esc(a.name)}${a.version > 1 ? " · v" + a.version : ""}${checkMark(a)}</button>`).join("")}</div>` : ""}
     </div>
     ${m.interrupted && isLast && !busy ? renderInterrupted(m, sw) : ""}
     ${m.streaming ? "" : `<div class="msg-actions">
@@ -16250,6 +16303,15 @@ function messageHtml(m) {
   </div>`;
 }
 
+/* The test of a file, as a small mark beside its name. */
+function checkWord(a) { const c = a?.check; return !c || c.version !== a.version || c.none ? "" : c.ok ? c.ran ? "Tested: it runs without errors" : "Checked: no errors" : "Tested: " + c.errors.length + (c.errors.length === 1 ? " error" : " errors") }
+function checkMark(a) { const w = checkWord(a); return w ? ` <span class="art-check ${a.check.ok ? "ok" : "bad"}" title="${esc(a.check.ok ? w : w + ". " + a.check.errors[0])}">${a.check.ok ? I.check : I.triangleAlert}<span class="sr-only">${esc(w)}</span></span>` : "" }
+const FIX_WORD = { working: "Putting right what the check found", fixed: "Put right after the check", partly: "Partly put right after the check", "no better": "Tried to put this right, but the first answer was better and stands", unfinished: "Could not finish putting this right, so the first answer stands", stopped: "Stopped while putting this right, so the first answer stands" };
+/* What the final check sent back, and what came of it. */
+function renderFixes(sw) {
+  const l = sw?.fixes; if (!l?.length) return "";
+  return l.map(f => { const live = f.result === "working", ok = f.result === "fixed"; return `<details class="fixes" ${live ? "open" : ""}><summary>${live ? `<span class="typing"><i></i><i></i><i></i></span>` : ok ? I.check : I.rotateCw} ${esc(FIX_WORD[f.result] || FIX_WORD.unfinished)}: ${f.open.length} point${f.open.length === 1 ? "" : "s"}</summary><ul>${f.open.map(x => `<li>${esc(x)}</li>`).join("")}</ul></details>` }).join("");
+}
 function renderToolTrace(sw) {
   return `<details style="margin-top:10px"><summary class="subtle" style="cursor:pointer">Orchestration trace — ${sw.toolLog.length} tool call${sw.toolLog.length === 1 ? "" : "s"}, ${sw.agents.length} agent${sw.agents.length === 1 ? "" : "s"}</summary>
     <table class="data" style="margin-top:8px"><thead><tr><th>#</th><th>Tool</th><th>Result</th><th>Time</th></tr></thead><tbody>
@@ -16378,20 +16440,23 @@ function renderDoDView() {
     ${sw?.dod ? `<div class="panel">${renderDoD(sw.dod, sw.dodReport)}</div>` : `<div class="empty">No run yet. Ask the orchestrator for something and this fills in.</div>`}
 
     <div class="panel">
-      <div class="panel-title"><div><h3>How this is enforced</h3><p>Not a prompt suggestion — four mechanisms, in order.</p></div></div>
+      <div class="panel-title"><div><h3>How this is enforced</h3><p>Not a prompt suggestion — five mechanisms, in order.</p></div></div>
       <table class="data">
         <thead><tr><th>Stage</th><th>What happens</th><th>If it is skipped</th></tr></thead>
         <tbody>
           <tr><td><b>1 · Declare</b></td><td><span class="mono">define_done</span> is the first tool in the orchestrator's schema and its description says it is required before any work.</td><td>The run continues, but stage 3 catches it.</td></tr>
           <tr><td><b>2 · Distribute</b></td><td>Every spawned agent receives the run's criteria, plus whichever ones it is personally accountable for, inside its own system prompt.</td><td>Agents work without a target and the judge scores them lower.</td></tr>
           <tr><td><b>3 · Backfill</b></td><td>When the orchestrator finishes without a declared DoD, the harness derives one from your original request and the produced work.</td><td>Cannot be skipped — it runs on the completion path.</td></tr>
-          <tr><td><b>4 · Verify</b></td><td>An independent verifier model marks each criterion <span class="pill ok">met</span> <span class="pill warn">partial</span> <span class="pill bad">unmet</span> and quotes the evidence.</td><td>With no API key, criteria stay <span class="pill">unchecked</span> and say so rather than claiming a pass.</td></tr>
+          <tr><td><b>4 · Verify</b></td><td>An independent verifier model marks each criterion <span class="pill ok">met</span> <span class="pill warn">partial</span> <span class="pill bad">unmet</span> and quotes the evidence. It reads the files themselves and what happened when the app ran them, not only the answer.</td><td>With no API key, criteria stay <span class="pill">unchecked</span> and say so rather than claiming a pass.</td></tr>
+          <tr><td><b>5 · Put right</b></td><td>What is unmet or broken goes back to the orchestrator, which repairs it and is checked again. The better of the two answers stays.</td><td>${fixRounds() ? "Skipped when everything is met, when you stop the run, or when a limit is used up." : "Switched off below, so the report only shows what is missing."}</td></tr>
         </tbody>
       </table>
       <div class="cols3" style="margin-top:16px">
         <label class="check"><input type="checkbox" data-set="requireDoD" ${state.settings.requireDoD ? "checked" : ""}>Require a Definition of Done</label>
         <label class="check"><input type="checkbox" data-set="autoVerifyDoD" ${state.settings.autoVerifyDoD ? "checked" : ""}>Auto-verify at the end</label>
         <label class="check"><input type="checkbox" data-set="dodStrict" ${state.settings.dodStrict ? "checked" : ""}>Strict: warn loudly on unmet</label>
+        <div><label for="fixRounds">Rounds of putting things right</label><select id="fixRounds" data-set-num="dodFixRounds">${[[0, "Off: only report"], [1, "1"], [2, "2"], [3, "3"]].map(([n, l]) => `<option value="${n}" ${fixRounds() === n ? "selected" : ""}>${l}</option>`).join("")}</select></div>
+        <label class="check"><input type="checkbox" data-set="testArtifacts" ${state.settings.testArtifacts !== false ? "checked" : ""}>Test every file a run makes, out of sight</label>
       </div>
     </div>
 
@@ -17563,7 +17628,7 @@ function bind() {
   // inputs
   app.addEventListener("input", e => {
     const el = e.target, d = el.dataset;
-    if (el.id === "chatInput") { state.draft = el.value; el.style.height = "auto"; el.style.height = Math.min(280, Math.max(82, el.scrollHeight)) + "px"; return }
+    if (el.id === "chatInput") { state.draft = el.value; chatFit(el); return }
     if (el.id === "opsSearch") { state.opsQuery = el.value; return scheduleRender(220) }
     if (d.core) { state.settings.coreMemory = { ...coreMemory(), [d.core]: el.value.slice(0, 2000) }; clearTimeout(state._coreT); state._coreT = setTimeout(() => { saveSettings(); logEvent("memory", "Core memory edited: " + d.core, { level: "info" }) }, 600); return }
     if (el.id === "autoName") { const au = automations().find((x) => x.id === state.autoSel) || automations()[0]; if (au) { au.name = el.value; clearTimeout(state._autoT); state._autoT = setTimeout(saveSettings, 500) } return }
@@ -18022,6 +18087,7 @@ async function doAction(action, el) {
     case "copy-bridge": return copyText(bridgeSource());
     case "copy-bridge-cmd": return copyText("node swarm-bridge.mjs --allow-cli");
     case "chats-toggle": state.chatsOpen = !state.chatsOpen; return render();
+    case "strip-toggle": state.stripOpen = !state.stripOpen; LS.set("swarmos.strip", state.stripOpen ? "1" : ""); return render();
     case "board-gen": { const sw = currentSwarm(); if (!sw) return; sw.board = boardFromText(sw.finalText); await saveSwarm(sw); toast(sw.board.length + " card(s)."); return render() }
     case "board-move": {
       const sw = currentSwarm(); const c = sw?.board?.find(x => x.id === el.dataset.card); if (!c) return;
@@ -18123,6 +18189,7 @@ async function doAction(action, el) {
       await saveSession(ss); return render();
     }
     case "msg-followup": { const t = el.dataset.text || ""; const ta = $("#chatInput"); if (ta) ta.value = t; state.draft = t; return send() }
+    case "fix-rounds": state.settings.dodFixRounds = el.checked ? 1 : 0; await saveSettings(); return render();
     case "free-toggle": {
       state.settings.freeMode = !state.settings.freeMode;
       if (state.settings.freeMode) {
@@ -21294,6 +21361,8 @@ function chatBar() {
   return `${newsLine()}${setupLine()}<div class="chat-bar">${f.open ? `<input id="chatFind" placeholder="Find in this chat" aria-label="Find in this chat" value="${esc(f.q)}" autocomplete="off"><span id="chatFindN" class="nowrap" role="status"></span><button class="icon-btn" data-action="chat-find-prev" aria-label="Previous match">${I.chevronUp}</button><button class="icon-btn" data-action="chat-find-next" aria-label="Next match">${I.chevronDown}</button><button class="icon-btn" data-action="chat-find" aria-label="Close find">${I.x}</button>`
     : `<button class="btn tiny" data-action="chat-find">${I.search} Find</button><button class="btn tiny" data-action="chat-copy-all">${I.copy} Copy chat</button>`}</div>`;
 }
+/* The box is as tall as its words. In the simple window it starts at one line, so the chat keeps the room. */
+function chatFit(el) { const low = state.layout === "simple" ? 37 : 82; el.style.height = "auto"; el.style.height = Math.min(280, Math.max(low, el.scrollHeight)) + "px" }
 function chatJump() { return `<div class="chat-jumpwrap"><button id="chatJump" class="btn small chat-jump" data-action="chat-jump" hidden>${I.arrowDown} <span>Jump to latest</span></button></div>${chatHook()}` }
 function chatScroller() { const m = $("#messages"); return !m ? null : m.scrollHeight > m.clientHeight + 4 ? m : state.layout === "simple" ? document.scrollingElement : m }
 /* Where the reader is: null at the end of the chat, else how far down. */
@@ -21958,7 +22027,7 @@ window.SWARM = {
 Object.assign(window.SWARM, {
   automationTick, dispatchTool,
   ctxFit, ctxClip, ctxShrink, ctxToolText, ctxRecall, ctxWindow, ctxPrepare, ctxTrail, ctxWrapUp, ctxLearn, CTX_STORE, CTX_LEARNED, handoffBrief, handoffJoin, agentSpec, runAgentTool, stopRun, unblockTool, unblockOn, unblockName, orchestratorTools, agentToolset,
-  runRecord, recallRun, uncovered, workEvidence, lightDoD, testRunFiles, artifactFind, editText, artifactLint, artifactCheck, artifactProbe, artifactTool,
+  agentNow, runRecord, recallRun, uncovered, workEvidence, lightDoD, testRunFiles, artifactFind, editText, artifactLint, artifactCheck, artifactProbe, artifactTool,
   cutJoin, toolCallsIn, toolsAsText, toolTurnsAsText, toolWay, looseJson, TOOLS_OFF, enginePlan, engineStep, engineRunGraph, engineLimits, engineLimitHit, engineCandidates, engineRanking, engineNextRound, engineBestOf, engineRefine,
 
   runsStop, runsRetry, runsContinue, runsWorkLog, runsSpans, runsUnfinished,
