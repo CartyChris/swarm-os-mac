@@ -72,6 +72,9 @@ jobs:
             # empty CSC_LINK as a path (the repo root) and try to sign with it.
             unset CSC_LINK CSC_KEY_PASSWORD APPLE_ID APPLE_APP_SPECIFIC_PASSWORD APPLE_TEAM_ID
             export CSC_IDENTITY_AUTO_DISCOVERY=false
+            # electron-builder signs nothing in a pull request unless told to, and the check below needs a
+            # signature. This branch has no certificate, so there is no secret a pull request could use.
+            export CSC_FOR_PULL_REQUEST=true
             npx electron-builder --mac --publish never -c.mac.identity=- -c.mac.hardenedRuntime=false
           fi
         env:
