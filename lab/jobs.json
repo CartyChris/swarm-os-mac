@@ -1,0 +1,1 @@
+[{"name":"elec","cmd":"rm -rf node_modules/electron && npm ci && SMOKE_NO_SANDBOX=1 xvfb-run -a npm run test:electron"},{"name":"eng","cmd":"node --test test/engine.e2e.mjs"},{"name":"engold","cmd":"git fetch -q --depth=1 origin main && git show FETCH_HEAD:app/renderer/swarm-os.html > app/renderer/swarm-os.html && node --test --test-name-pattern=redrawn test/engine.e2e.mjs"}]

@@ -15803,6 +15803,15 @@ function scheduleRender(delay = 90) {
   clearTimeout(_renderTimer);
   _renderTimer = setTimeout(() => { _renderPending = false; render() }, delay);
 }
+/* A button that is redrawn between press and release never gets its click, and while a swarm works the page is redrawn
+   several times a second. So drawing waits while something is held down, a slider for longer than a button. */
+const PRESS = { at: 0, most: 0 };
+if (typeof document !== "undefined") {
+  document.addEventListener("pointerdown", e => { const t = e.target.closest?.("#app button,#app a,#app summary,#app label,#app input,#app select,#app [data-action],#app [data-goto]"); PRESS.at = t ? Date.now() : 0; PRESS.most = t?.type === "range" ? 15000 : 1500 }, { capture: true, passive: true });
+  document.addEventListener("click", () => { PRESS.at = 0 }, true);      // before any handler, so what the click does is drawn at once
+  for (const n of ["pointerup", "pointercancel"]) document.addEventListener(n, () => setTimeout(() => { PRESS.at = 0 }, 0), { capture: true, passive: true });
+}
+const pressing = () => PRESS.at && Date.now() - PRESS.at < PRESS.most;
 
 const VIEWS = [
   { id: "orchestrator", glyph: I.waypoints, label: "Orchestrator", count: () => currentSession().messages.length || null },
@@ -16015,6 +16024,7 @@ async function versionCheck() {
   toast("A new version is ready.", { kind: "info", ms: 60000, action: { label: "Reload", run: () => location.reload() } });
 }
 function render() {
+  if (pressing()) return scheduleRender(50);
   shellBusy();
   const d = document.documentElement;
   d.dataset.theme = state.skin.base || state.settings.theme;

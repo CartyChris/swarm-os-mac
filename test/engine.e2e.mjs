@@ -146,11 +146,19 @@ test("the strip shows each agent and what it is doing, on a phone too", { skip }
   let go; const wait = new Promise((r) => (go = r));
   reply = async (b) => b.tools?.some((t) => t.function.name === "spawn_swarm") ? (toolsSoFar(b) ? { text: "Done." } : { call: { name: "spawn_swarm", args: { agents: [{ role: "coder", name: "Ada", task: "Write the parser" }, { role: "writer", name: "Ben", task: "Write the manual" }] } } }) : (await wait, { text: "ok" });
   const p = page.evaluate(() => SWARM.runOrchestrator("two agents")); await page.waitForFunction(() => SWARM.currentSwarm()?.agents.length === 2);
-  await page.click(".strip-head"); const t = await page.locator(".strip-list").innerText(); assert.match(t, /Ada/); assert.match(t, /Ben/); assert.match(t, /Waiting for the first words/);
+  await page.click("button.strip-head"); const t = await page.locator(".strip-list").innerText(); assert.match(t, /Ada/); assert.match(t, /Ben/); assert.match(t, /Waiting for the first words/);
   const box = await page.evaluate(() => { const s = document.querySelector(".working-strip").getBoundingClientRect(), i = document.querySelector(".simple-input").getBoundingClientRect(); return { in: s.left >= 0 && s.right <= innerWidth, apart: s.bottom <= i.top + 1, wide: document.documentElement.scrollWidth <= innerWidth, box: Math.round(i.height) }; });
   assert.deepEqual([box.in, box.apart, box.wide], [true, true, true]); assert.ok(box.box <= 110, "an empty box is one line and its buttons, not " + box.box);
   go(); await p; await page.waitForFunction(() => /2\/2 agents/.test(document.querySelector(".working-strip")?.innerText || "")); assert.match(await page.locator(".strip-list").innerText(), /Done/);
   await page.click(".strip-head"); assert.equal(await page.locator(".strip-list").count(), 0); await page.setViewportSize({ width: 1280, height: 860 });
+});
+
+test("a button pressed while the page is being redrawn still works", { skip }, async () => {
+  await set({ requireDoD: false }); let go; const wait = new Promise((r) => (go = r)); reply = async () => (await wait, { text: "late" });
+  const p = page.evaluate(() => { window.redraw = setInterval(() => SWARM.render(), 40); return SWARM.runOrchestrator("slow"); });
+  const b = await page.waitForSelector('[data-action="stop"]:visible'), r = await b.boundingBox();
+  await page.mouse.move(r.x + r.width / 2, r.y + r.height / 2); await page.mouse.down(); await page.waitForTimeout(250); await page.mouse.up();
+  await page.waitForFunction(() => !SWARM.RUN.active, null, { timeout: 4000 }); go(); await p; await page.evaluate(() => clearInterval(window.redraw));
 });
 
 test("a service that says too many requests gets fewer at once, and every agent still finishes", { skip }, async () => {
