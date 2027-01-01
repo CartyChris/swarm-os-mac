@@ -1,0 +1,1 @@
+[{"name":"shots","cmd":"ONLY=dock\\|controls\\|enforced\\|replay\\|live$ VIEWS=board node lab/shots.mjs"}]
