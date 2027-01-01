@@ -4525,6 +4525,7 @@ const DEFAULT_SETTINGS = {
   blueprint: "auto",
   temperature: .3, top_p: .9, top_k: "", max_tokens: 6000, reasoning_effort: "medium",
   stream: true, smartParams: true, useTools: true,
+  autoContinue: true,                    // an answer cut by its token limit, or by the connection, goes on where it stopped
   concurrency: 6, maxHops: 12, maxAgentsPerRun: 24, agentMaxTokens: 3000, timeoutSec: 240,
   agentMaxHops: 4,                       // tool-calling rounds allowed per agent
   contextTokens: 32000,                  // window to assume for a local model that does not say how large its own is
@@ -4595,9 +4596,9 @@ const DEFAULT_SETTINGS = {
   /* Agent Beacon — memory that spans every harness, not just this one. */
   beaconRead: true, beaconWrite: false, beaconAuto: true,
 
-  /* Tool calling. "native" uses the provider's own tool API; "prompt" falls
-     back to a JSON protocol so models without tool support are not excluded. */
-  toolMode: "auto",
+  /* Tool calling. "native" uses only the provider's own tool API; "prompt" gives
+     every model the tools as text; "auto" does that for models without one. */
+  toolMode: "auto",                      // auto | native | prompt
 
   osPos: {}, deskModel: "", deskMax: 20, termHistory: [], termSnippets: [], termFont: 13,
 
@@ -5506,12 +5507,13 @@ function buildAnthropicBody(pid, model, messages, opt) {
 }
 
 /* --------------------------------------------------------------- streaming */
-async function readSSE(res, onEvent, signal) {
+async function readSSE(res, onEvent, signal, alive) {
   const reader = res.body.getReader(), dec = new TextDecoder();
   let buf = "", evName = "", done = false, value;
   while (!done) {
     if (signal?.aborted) { try { await reader.cancel() } catch {} break }
     ({ done, value } = await reader.read());
+    alive?.();
     buf += done ? dec.decode() + "\n" : dec.decode(value, { stream: true });   // the last event may come without a newline
     const lines = buf.split("\n"); buf = lines.pop();
     for (let line of lines) {
@@ -5549,10 +5551,10 @@ function toolSlot(acc, at, tc) {
   at.set(i, key);
   return acc.get(key);
 }
-async function consumeOpenAIStream(res, onDelta, signal, onTool) {
+async function consumeOpenAIStream(res, onDelta, signal, onTool, alive) {
   let content = "", reasoning = "", usage = null, model = "", finish = null;
   const acc = new Map(), at = new Map();
-  await readSSE(res, (j, ev) => {
+  await cutKeeps(readSSE(res, (j, ev) => {
     if (j.error || ev === "error") throw streamError(j.error || j, { content, reasoning, toolCalls: finishToolCalls(acc) });
     if (j.model) model = j.model;
     if (j.usage) usage = j.usage;
@@ -5569,14 +5571,14 @@ async function consumeOpenAIStream(res, onDelta, signal, onTool) {
       if (tc.function?.arguments) cur.function.arguments += tc.function.arguments;
     }
     if (onTool && Array.isArray(d.tool_calls) && d.tool_calls.length) onTool(Array.from(acc.values()));
-  }, signal);
+  }, signal, alive), () => ({ content, reasoning, toolCalls: finishToolCalls(acc) }));
   return { content, reasoning, usage, model, finish, toolCalls: finishToolCalls(acc) };
 }
-async function consumeAnthropicStream(res, onDelta, signal, onTool) {
+async function consumeAnthropicStream(res, onDelta, signal, onTool, alive) {
   let content = "", reasoning = "", model = "", finish = null;
   const used = {}, count = u => { for (const k in u || {}) if (u[k] != null) used[k] = u[k] };   // later counts replace earlier ones
   const acc = new Map();
-  await readSSE(res, (j, ev) => {
+  await cutKeeps(readSSE(res, (j, ev) => {
     const type = j.type || ev;
     if (type === "error") throw streamError(j.error || j, { content, reasoning, toolCalls: finishToolCalls(acc) });
     if (type === "message_start") {
@@ -5597,7 +5599,7 @@ async function consumeAnthropicStream(res, onDelta, signal, onTool) {
       if (j.delta?.stop_reason) finish = j.delta.stop_reason;
       count(j.usage);
     }
-  }, signal);
+  }, signal, alive), () => ({ content, reasoning, toolCalls: finishToolCalls(acc) }));
   const usage = anthropicUsage(used);
   return { content, reasoning, usage, model, finish, toolCalls: finishToolCalls(acc) };
 }
@@ -5712,6 +5714,182 @@ function endSpan(span, result = {}) {
   });
 }
 
+/* ------------------------------------------------ answers that were cut off
+   A model stops writing when it reaches its token limit, and a connection can
+   drop in the middle of a sentence. Both used to look finished, or to start
+   again from nothing. Now what was written is kept and the same model is asked
+   to go on from there; cutJoin takes out what it says twice. */
+const CUT_LIMIT = /^(length|max_tokens|max_output_tokens|model_length)$/i, CUT_PARTS = 8, CUT_STALL = 90;
+const CUT_ASK = "Your answer was cut off at that point. Go on from exactly where it ends, in the middle of the line if it ends there. Do not repeat anything, do not comment on the cut, and do not open a code block again that is still open.";
+/* A stream that breaks carries what it had written. */
+async function cutKeeps(p, had) {
+  try { return await p } catch (e) { const got = had(); if (e && typeof e === "object" && !e.partial && (got.content || got.reasoning || got.toolCalls.length)) try { e.partial = got } catch { /* frozen */ } throw e }
+}
+/* One text out of two pieces. The second one may open the code block again, or repeat the line it goes on from. */
+function cutJoin(had, more) {
+  had = String(had || ""); more = String(more || "");
+  if (!had || !more) return had + more;
+  const open = engineOpenFence(had) >= 0;
+  if (open) {
+    const m = more.match(/^\s*((?!```)[^\n]{0,120}\n+)?[ \t]*```([^\n]*)\n/), fences = (more.match(/^[ \t]*```/gm) || []).length;
+    // A bare fence may also be the end of the open block: then the number of fences is odd.
+    if (m && (!m[1] || /^\s*(?:sure|ok|here|contin|going|picking|resum)/i.test(m[1])) && (m[2].trim() || fences % 2 === 0)) more = more.slice(m[0].length);
+  }
+  else more = more.replace(/^\s*(?:(?:sure|okay|ok|continuing|picking up)\b[^\n]{0,120}[:.]\s*\n+)/i, "");
+  for (let n = Math.min(had.length, more.length, 600); n >= 8; n--) if (had.endsWith(more.slice(0, n))) return had + more.slice(n);
+  const line = had.slice(had.lastIndexOf("\n") + 1);      // it starts the unfinished line again
+  if (line.trim().length >= 4 && more.trimStart().startsWith(line.trim())) return had.slice(0, had.length - line.length) + line.slice(0, line.length - line.trimStart().length) + more.trimStart();
+  return had + more;
+}
+/* The arguments of a tool call that the token limit cut in two cannot be used. */
+function cutCall(out) { const c = out.toolCalls?.at(-1); if (!c || !CUT_LIMIT.test(out.finish || "")) return false; try { JSON.parse(c.function.arguments || "{}"); return false } catch { return true } }
+/* One call, whole: as many requests as it takes until the answer ends by itself. */
+async function callWhole(pid, model, messages, opt, hold) {
+  const may = opt.stream && state.settings.autoContinue !== false && !opt.response_format && !/^(cli|peer)$/.test(providerCfg(pid).wire), t0 = performance.now();
+  let had = "", sum = null, cost = 0, parts = 0, breaks = 0, room = 0;
+  for (;;) {
+    const ask = had ? [...messages, { role: "assistant", content: had.trimEnd() }, { role: "user", content: CUT_ASK }] : messages;
+    const o = { ...opt, mayResume: may && breaks < 3 };
+    if (room) o.maxTokens = room;
+    if (had && opt.onDelta) o.onDelta = (d, full, kind) => opt.onDelta(d, kind === "content" ? cutJoin(had, full) : full, kind);
+    let out;
+    try { out = await callSend(pid, model, ask, o, hold) }
+    catch (e) {
+      if (e.resumeFrom) {                  // it broke off after writing something worth keeping
+        had = cutJoin(had, e.resumeFrom); breaks++; parts++;
+        logEvent("fallback", providerCfg(pid).label + " broke off its answer. Going on from what it had written.", { level: "warn", detail: { kept: had.length, error: String(e.message || e).slice(0, 200) } });
+        await callWait(hold, providerCfg(pid), 800 * Math.pow(2, breaks - 1), opt); continue;
+      }
+      // The larger answer that was asked for does not fit this model: what came before still counts.
+      if (!had || opt.signal?.aborted || (opt.run || RUN).abort?.signal.aborted) throw e;
+      logEvent("fallback", "Could not get the rest of a cut answer: " + String(e.message || e).slice(0, 160), { level: "warn" });
+      return { content: had, reasoning: "", toolCalls: [], usage: sum, model, provider: pid, ref: makeRef(pid, model), ms: Math.round(performance.now() - t0), cost, finish: "length", cut: true, parts };
+    }
+    const u = out.usage || {};
+    sum = sum ? Object.fromEntries([...new Set([...Object.keys(sum), ...Object.keys(u)])].map(k => [k, typeof (sum[k] ?? u[k]) === "number" ? (Number(sum[k]) || 0) + (Number(u[k]) || 0) : u[k] ?? sum[k]])) : out.usage;
+    cost += out.cost || 0;
+    const wrote = String(out.content || ""), text = had ? cutJoin(had, wrote) : wrote, cut = may && CUT_LIMIT.test(out.finish || "");
+    const asked = Number(o.maxTokens || state.settings.max_tokens) || 4096;
+    // All of it went into thinking, or a tool call was cut in two: only more room helps.
+    if (cut && asked < 32000 && parts < CUT_PARTS && (cutCall(out) || !out.toolCalls.length && !wrote.trim())) {
+      room = Math.min(32000, asked * 3); parts++; out.toolCalls = [];
+      logEvent("context", "The answer did not fit in " + fmtNum(asked) + " tokens. Asking again with " + fmtNum(room) + ".", { level: "info" });
+      continue;
+    }
+    if (cut && !out.toolCalls.length && wrote.trim() && parts < CUT_PARTS) {
+      had = text; parts++;
+      logEvent("context", "An answer reached its limit of " + fmtNum(asked) + " tokens. Asking for the rest (part " + (parts + 1) + ").", { level: "info", model: makeRef(pid, model) });
+      continue;
+    }
+    return parts ? { ...out, content: text, usage: sum, cost: out.cost == null && !cost ? out.cost : cost, parts, cut: cut || undefined, ms: Math.round(performance.now() - t0) } : cut ? { ...out, cut: true } : out;
+  }
+}
+
+/* ------------------------------------------------ tools for every model
+   Many free and local models have no tool calling of their own, and some
+   providers refuse a request that offers tools. Such a model gets the same
+   tools as text: it writes a <tool_call> block, the app runs it and sends the
+   result back as the next message. Models that do have tool calling sometimes
+   write the call into their answer instead; that is read too. */
+const TOOLS_OFF = new Set();             // models that refused tools since the page opened
+const TOOLS_REFUSED = /(does ?n[o']t|do not|not|without|no endpoints? .{0,20}) ?(currently )?supports? .{0,24}\b(tools?|function)|\b(tools?|function.?call\w*)\b.{0,30}(not (supported|available|enabled|allowed)|unsupported)|tool.?use.{0,20}not supported/i;
+function toolMode() { const m = state.settings.toolMode; return m === "native" || m === "prompt" ? m : "auto" }
+/* "native", "text" or "none": how this model can be given tools. */
+function toolWay(ref, { orch } = {}) {
+  const r = parseRef(ref), wire = providerCfg(r.provider).wire, mode = toolMode();
+  if (wire === "cli") return orch && mode !== "native" ? "text" : "native";      // a CLI has tools of its own; only as the orchestrator does it need the swarm's
+  if (/^(peer|horde|chromeai|webllm)$/.test(wire)) return "native";
+  if (mode === "prompt") return "text";
+  return modelSupports(r.model, "tools") && !TOOLS_OFF.has(makeRef(r.provider, r.model)) ? "native" : mode === "auto" ? "text" : "none";
+}
+function toolType(s, depth = 0) {
+  if (!s) return "any";
+  if (s.enum) return s.enum.length > 24 ? "string" : s.enum.map(x => JSON.stringify(x)).join("|");
+  if (s.type === "array") return "[" + toolType(s.items, depth) + "]";
+  if (s.type === "object" && s.properties && depth < 3) return "{" + toolArgs(s, depth + 1) + "}";
+  return [].concat(s.type || "any").join("|");
+}
+function toolArgs(s, depth = 0) { const need = new Set(s?.required || []); return Object.entries(s?.properties || {}).map(([k, v]) => k + (need.has(k) ? "" : "?") + ": " + toolType(v, depth)).join(", ") }
+function toolsAsText(tools) {
+  return "HOW TO USE TOOLS\nTo use a tool, write a block like this and then stop:\n<tool_call>\n{\"name\": \"tool_name\", \"arguments\": {\"key\": \"value\"}}\n</tool_call>\nWrite several blocks in a row to run several tools. Their results come back in the next message as <tool_result> blocks; never write those yourself. The block must be valid JSON, so a line break inside a string is \\n. When you need no more tools, answer normally and write no block.\n\nYOUR TOOLS (a question mark means the argument is optional)\n"
+    + tools.map(t => "- " + t.function.name + "(" + toolArgs(t.function.parameters) + "): " + t.function.description).join("\n");
+}
+/* Tool calls and results as plain turns, for a model that reads only text. */
+function toolTurnsAsText(messages, tools) {
+  const out = [];
+  for (const m of messages) {
+    if (m.role === "assistant" && m.tool_calls?.length) out.push({ role: "assistant", content: [m.content || "", ...m.tool_calls.map(c => { let a; try { a = JSON.parse(c.function.arguments || "{}") } catch { a = {} } return "<tool_call>\n" + JSON.stringify({ name: c.function.name, arguments: a }) + "\n</tool_call>" })].filter(Boolean).join("\n") });
+    else if (m.role === "tool") {
+      const text = "<tool_result name=\"" + (m.name || "tool") + "\">\n" + String(m.content ?? "") + "\n</tool_result>", last = out[out.length - 1];
+      if (last?._results) last.content += "\n" + text; else out.push({ role: "user", content: text, _results: true });
+    } else out.push(m);
+  }
+  const plain = out.map(({ _results, ...m }) => m), note = toolsAsText(tools), at = plain.findIndex(m => m.role === "system" && typeof m.content === "string");
+  if (at < 0) plain.unshift({ role: "system", content: note }); else plain[at] = { ...plain[at], content: plain[at].content + "\n\n" + note };
+  return plain;
+}
+/* JSON the way models write it: real line breaks inside strings, and a comma too many. */
+function looseJson(text) {
+  const s = String(text || "").trim();
+  try { return JSON.parse(s) } catch { /* mend it */ }
+  let out = "", str = false;
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
+    if (str) {
+      if (c === "\\") { out += /["\\/bfnrtu]/.test(s[i + 1] || "") ? c + s[i + 1] : "\\\\" + (s[i + 1] || ""); i++; continue }
+      if (c === '"') str = false;
+      out += c === "\n" ? "\\n" : c === "\r" ? "\\r" : c === "\t" ? "\\t" : c;
+    } else { if (c === '"') str = true; if (c === "," && /^\s*[}\]]/.test(s.slice(i + 1))) continue; out += c }
+  }
+  return JSON.parse(out);
+}
+/* The calls written into a text, and the text without them. Only names that were offered count. */
+function toolCallsIn(text, tools) {
+  let src = String(text || ""); const known = new Map((tools || []).map(t => [t.function.name, t.function.parameters || {}])), calls = [], bad = [];
+  const fake = src.search(/<tool_result\b/i); if (fake >= 0 && /<tool_call>|<function=/.test(src.slice(0, fake))) src = src.slice(0, fake);      // it made up the results: they are not used
+  const add = (name, args) => { if (!known.has(name)) { bad.push(name); return false } calls.push({ id: uid("call"), type: "function", function: { name, arguments: typeof args === "string" ? args : JSON.stringify(args ?? {}) } }); return true };
+  const one = (j) => { const f = j?.function && typeof j.function === "object" ? j.function : j, n = f?.name || j?.tool || j?.tool_name; let a = f?.arguments ?? f?.parameters ?? f?.args ?? j?.input; if (typeof a === "string") try { a = looseJson(a) } catch { /* as it is */ } return typeof n === "string" && add(n, a) };
+  const xml = (body) => { const m = body.match(/<function=([\w.-]+)>([\s\S]*)/); if (!m) return false; const a = {}, props = known.get(m[1])?.properties || {}; for (const p of m[2].matchAll(/<parameter=([\w.-]+)>\n?([\s\S]*?)\n?<\/parameter>/g)) { a[p[1]] = p[2]; if (props[p[1]]?.type !== "string") try { a[p[1]] = looseJson(p[2]) } catch { /* a string after all */ } } return add(m[1], a) };
+  const take = (body) => { const b = body.replace(/^\s*```\w*\n?|\n?```\s*$/g, "").trim(); if (/^<function=/.test(b)) return xml(b); try { const j = looseJson(b); return [].concat(j).map(one).some(Boolean) } catch { bad.push("?"); return false } };
+  let rest = src.replace(/<tool_call>([\s\S]*?)(?:<\/tool_call>|(?=<tool_call>)|$)/gi, (_, b) => { take(b); return "" })
+    .replace(/```tool_call\w*\n([\s\S]*?)```/gi, (_, b) => { take(b); return "" });
+  if (!calls.length) rest = rest.replace(/<function=[\w.-]+>[\s\S]*?<\/function>/g, (b) => xml(b) ? "" : b);
+  if (!calls.length) { const m = rest.match(/^\s*(?:\[TOOL_CALLS\]|<\|python_tag\|>)\s*([\s\S]+)$/); if (m && take(m[1].replace(/<\|[\w]+\|>\s*$/, ""))) rest = "" }
+  if (!calls.length) { const b = rest.trim().replace(/^```(?:json)?\s*\n?([\s\S]*?)\n?```$/, "$1").trim(); if (/^[\[{]/.test(b) && /"(name|function|tool)"/.test(b)) { const was = bad.length; if (take(b)) rest = ""; else bad.length = was } }
+  return { calls, bad, text: calls.length || bad.length ? rest.trim() : String(text || "") };
+}
+/* What may be shown while it is written: nothing from the first sign of a call on. */
+function toolTextShown(full) { const i = full.search(/<tool_call>|<function=|```tool_call|<tool_result\b/i); if (i >= 0) return full.slice(0, i).trimEnd(); const k = full.lastIndexOf("<"); return k >= 0 && k > full.length - 12 && /^<(t(o(o(l(_\w*)?)?)?)?|f(u\w*)?)?$/i.test(full.slice(k)) ? full.slice(0, k) : full }
+/* A call that offers tools, whatever the model can do with them. */
+async function callTooled(pid, model, messages, opt, hold) {
+  if (!opt.tools?.length) return callWhole(pid, model, messages, opt, hold);
+  const ref = makeRef(pid, model), way = toolWay(ref, { orch: opt.who?.role === "orchestrator" });
+  if (way === "native") {
+    try {
+      const out = await callWhole(pid, model, messages, opt, hold);
+      // Only as the last thing it wrote, and not inside a code block: a call it merely quotes is never run.
+      if (!out.toolCalls?.length && /(<\/tool_call>|<\/function>|[}\]]|`{3})\s*$/.test(out.content || "") && engineOpenFence(out.content.split(/<tool_call>|<function=/)[0]) < 0) { const got = toolCallsIn(out.content, opt.tools); if (got.calls.length && got.text.length < 600) { logEvent("tool", modelLabel(model) + " wrote " + got.calls.length + " tool call" + (got.calls.length === 1 ? "" : "s") + " as text. Running " + (got.calls.length === 1 ? "it" : "them") + ".", { level: "info", model: ref }); return { ...out, content: got.text, toolCalls: got.calls } } }
+      return out;
+    } catch (e) {
+      if (toolMode() !== "auto" || opt.signal?.aborted || !TOOLS_REFUSED.test(String(e.message || e))) throw e;
+      TOOLS_OFF.add(ref);
+      logEvent("tool", modelLabel(model) + " has no tool calling of its own. It gets the tools as text from now on.", { level: "info", model: ref });
+    }
+  } else if (way === "none") return callWhole(pid, model, messages, { ...opt, tools: undefined }, hold);
+  const cli = providerCfg(pid).wire === "cli", fit = cli ? { messages, tools: opt.tools } : ctxPrepare(ref, messages, opt);
+  if (fit.info) try { opt.onFit?.(fit.info) } catch { /* only for show */ }
+  const o = { ...opt, tools: undefined, onFit: undefined };
+  if (opt.onDelta) { let shown = null; o.onDelta = (d, full, kind) => { if (kind !== "content") return opt.onDelta(d, full, kind); const t = toolTextShown(full); if (t !== shown) { shown = t; opt.onDelta(d, t, kind) } if (opt.onToolDelta && t.length < full.length) opt.onToolDelta([...full.matchAll(/<tool_call>\s*\{\s*"name"\s*:\s*"([\w.-]+)"\s*,\s*"(?:arguments|parameters)"\s*:\s*([\s\S]*?)(?=<\/tool_call>|<tool_call>|$)/g)].map((m, i) => ({ id: "t" + i, type: "function", function: { name: m[1], arguments: m[2] } }))) } }
+  const ask = toolTurnsAsText(fit.messages, fit.tools || opt.tools);
+  let out = await callWhole(pid, model, ask, o, hold), got = toolCallsIn(out.content, opt.tools);
+  if (!got.calls.length && got.bad.length) {       // it tried: say what was wrong, once
+    const why = got.bad[0] === "?" ? "The tool_call block was not valid JSON, so nothing ran." : "There is no tool called " + got.bad[0] + ", so nothing ran.";
+    const again = await callWhole(pid, model, [...ask, { role: "assistant", content: out.content }, { role: "user", content: why + " Write the block again, or answer without tools." }], o, hold);
+    out = { ...again, cost: again.cost == null && out.cost == null ? null : (again.cost || 0) + (out.cost || 0), usage: again.usage || out.usage }; got = toolCallsIn(out.content, opt.tools);
+  }
+  return { ...out, content: got.text, toolCalls: got.calls, textTools: true };
+}
+
 /* ================================================================ callModel */
 function cacheKey(pid, body) { const { stream, ...rest } = body; return pid + "|" + JSON.stringify(rest) }
 
@@ -5806,7 +5984,7 @@ function budgetHold(hold, pid, model, tokensIn, maxOut, opt) {
 /* Whatever happens to the call, its reservation is released and its span is closed. */
 async function callOne(pid, model, messages, opt) {
   const hold = { usd: 0, span: null };
-  try { return await callSend(pid, model, messages, opt, hold) }
+  try { return await callTooled(pid, model, messages, opt, hold) }
   finally { RUN.holds.delete(hold); endSpan(hold.span, { ok: false, error: "aborted" }) }
 }
 /* Back off before a retry: said once per call, shown while it lasts, and over the moment someone presses Stop. */
@@ -5852,8 +6030,10 @@ async function callSend(pid, model, messages, opt, hold) {
   let lastErr = null;
 
   for (let attempt = 0; attempt <= 2; attempt++) {
-    const timeoutCtl = new AbortController();
-    const timer = setTimeout(() => timeoutCtl.abort(), Math.max(15, Number(s.timeoutSec) || 240) * 1000);
+    // The limit is for silence, not for the whole answer: a long answer that keeps coming is never cut.
+    const timeoutCtl = new AbortController(), most = Math.max(15, Number(s.timeoutSec) || 240);
+    let quiet = most, timer = setTimeout(() => timeoutCtl.abort(), most * 1000);
+    const alive = () => { quiet = Math.min(most, CUT_STALL); clearTimeout(timer); timer = setTimeout(() => timeoutCtl.abort(), quiet * 1000) };
     try {
       const res = await routedFetch(pid, url, {
         method: "POST", headers: authHeaders(pid), body: JSON.stringify(body),
@@ -5889,8 +6069,8 @@ async function callSend(pid, model, messages, opt, hold) {
       // Some providers ignore "stream": true and answer with one JSON body.
       if (wantStream && res.body && !/json/i.test(res.headers.get("content-type") || "")) {
         out = p.wire === "anthropic"
-          ? await consumeAnthropicStream(res, opt.onDelta, run.abort?.signal, opt.onToolDelta)
-          : await consumeOpenAIStream(res, opt.onDelta, run.abort?.signal, opt.onToolDelta);
+          ? await consumeAnthropicStream(res, opt.onDelta, run.abort?.signal, opt.onToolDelta, alive)
+          : await consumeOpenAIStream(res, opt.onDelta, run.abort?.signal, opt.onToolDelta, alive);
         clearTimeout(timer);
       } else {
         const data = await res.json();
@@ -5912,12 +6092,17 @@ async function callSend(pid, model, messages, opt, hold) {
       clearTimeout(timer);
       if (run.abort?.signal.aborted) { endSpan(span, { ok: false, error: "aborted" }); throw new Error("Stopped by user") }
       if (opt.signal?.aborted) { endSpan(span, { ok: false, error: "stopped" }); throw new Error("Stopped by user") }
+      // Enough was written to go on from: start again only when there is nothing to keep.
+      if (opt.mayResume && !e.final && !e.partial?.toolCalls?.length && String(e.partial?.content || "").trim().length >= 200) {
+        endSpan(span, { ok: false, error: timeoutCtl.signal.aborted ? "went silent" : String(e.message || e).slice(0, 200) });
+        throw Object.assign(new Error(p.label + (timeoutCtl.signal.aborted ? " went silent for " + quiet + " s in the middle of its answer." : " broke off its answer. " + String(e.message || e))), { resumeFrom: e.partial.content, partial: e.partial, status: e.status });
+      }
       if (timeoutCtl.signal.aborted) {
-        lastErr = new Error(p.label + " timed out after " + s.timeoutSec + "s");
+        lastErr = new Error(p.label + " timed out after " + quiet + "s without a word");
         if (attempt < 2) { await callWait(hold, p, 600, opt); continue }
         endSpan(span, { ok: false, error: lastErr.message }); throw lastErr;
       }
-      if (e instanceof TypeError && !needsBridge(pid)) {
+      if (e instanceof TypeError && !e.partial && !needsBridge(pid)) {
         lastErr = new Error(p.label + " could not be reached from the browser. If this keeps happening it is probably CORS — route it through the bridge.");
       } else lastErr = e;
       if (e.partial) e.message = p.label + " broke off its answer. " + e.message;
@@ -6968,12 +7153,12 @@ async function runAgent(spec, swarm, opts = {}) {
       swarm.blackboard.slice(-14).map(x => `- [${x.agent}, ${x.confidence}] ${x.finding}${x.source ? " (" + x.source + ")" : ""}`).join("\n") + (swarm.blackboard.length > 14 ? "\n(" + (swarm.blackboard.length - 14) + " earlier findings are not shown; read_findings returns them.)" : ""));
   }
 
-  const toolsSupported = s.agentTools && modelSupports(agent.model, "tools");
+  const way = toolWay(agent.ref), toolsSupported = s.agentTools && way !== "none";
 
   /* Models that cannot call tools still get evidence: run the search for them
      and hand the results over in the brief. Being unable to call a tool should
      not mean working blind. */
-  if (wantsWeb && !toolsSupported) {
+  if (wantsWeb && (!toolsSupported || way === "text")) {
     const pre = await webSearch(spec.search_query || spec.task.slice(0, 280), { max_results: s.webMaxResults, run, signal: anySignal([runsAgentSignal(agent), run.abort?.signal]) });
     if (pre.ok && pre.results.length) {
       agent.searched.push("(pre-fetched) " + (spec.search_query || spec.task.slice(0, 60)));
@@ -7941,7 +8126,7 @@ function renderProviders() {
     <div class="panel">
       <div class="panel-title"><div><h3>The swarm's line-up</h3><p>Pick the provider and model for each job. Mixing is the point — a cheap model can judge an expensive one.</p></div></div>
       <div class="cols2">
-        ${slot("orchestratorModel", "Orchestrator — the model you talk to", modelSupports(parseRef(s.orchestratorModel).model, "tools") ? "Supports tool calling" : "May not support tool calling, which the swarm needs")}
+        ${slot("orchestratorModel", "Orchestrator — the model you talk to", { native: "Supports tool calling", text: "No tool calling of its own, so it gets the swarm's tools as text", none: "Does not support tool calling, which the swarm needs. Set Tool calling to Automatic" }[toolWay(s.orchestratorModel, { orch: true })])}
         ${slot("defaultAgentModel", "Default agent", "Used when the orchestrator names no model.")}
         ${slot("judgeModel", "Judge", "Scores contributions. A different family from the agents is healthier.")}
         ${slot("verifierModel", "Verifier — checks the Definition of Done", "Independent of whoever did the work.")}
@@ -8032,7 +8217,8 @@ function renderProviders() {
         <div><label>Context window of local models (tokens)</label><input type="number" min="2000" max="2000000" step="1000" value="${Number(s.contextTokens) || 32000}" data-set-num="contextTokens"><p class="subtle" style="margin-top:4px">Match your local server's setting: many drop the start of a longer prompt without an error.</p></div>
         <div><label>Agent max tokens</label><input type="number" min="256" max="32000" step="256" value="${esc(s.agentMaxTokens)}" data-set-num="agentMaxTokens"></div>
         <div><label>Orchestrator max tokens</label><input type="number" min="512" max="64000" step="512" value="${esc(s.max_tokens)}" data-set-num="max_tokens"></div>
-        <div><label>Timeout per call (s)</label><input type="number" min="15" max="900" value="${esc(s.timeoutSec)}" data-set-num="timeoutSec"></div>
+        <div><label title="How long a model may say nothing. An answer that keeps coming is never cut.">Silence limit per call (s)</label><input type="number" min="15" max="900" value="${esc(s.timeoutSec)}" data-set-num="timeoutSec"></div>
+        <div><label title="Models without tool calling of their own can read the tools as text and ask for them in their answer.">Tool calling</label><select data-set="toolMode">${[["auto", "Automatic"], ["native", "Only the provider's own"], ["prompt", "Always as text"]].map(([v, l]) => `<option value="${v}" ${(s.toolMode || "auto") === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>
         <div><label>Budget ceiling ($)</label><input type="number" min="0" step="0.25" value="${esc(s.budgetUsd)}" data-set-num="budgetUsd"></div>
         <div><label>Judge threshold</label><input type="number" min="0" max="100" value="${esc(s.judgeThreshold)}" data-set-num="judgeThreshold"></div>
         <div><label>Minimum admitted before answering</label><input type="number" min="0" max="20" value="${Number(s.minAccepted) || 0}" data-set-num="minAccepted"><p class="subtle" style="margin-top:4px">0 = off. Below it, the orchestrator is told to dispatch more.</p></div>
@@ -12294,7 +12480,7 @@ async function runOrchestrator(userText, attachments = [], { resume } = {}) {
 
       assistant.streaming = true;
       // The last round is for the answer. A model that cannot call tools reads the earlier tool work as text.
-      const last = RUN.hop > 1 && RUN.hop === s.maxHops, canTools = s.useTools && modelSupports(orchRef, "tools"), used = messages.some(m => m.tool_calls);
+      const last = RUN.hop > 1 && RUN.hop === s.maxHops, canTools = s.useTools && toolWay(orchRef, { orch: true }) !== "none", used = messages.some(m => m.tool_calls);
       if (last) {
         await unblockFinish(swarm, "the run is on its last round");
         // Results nobody collected still belong in the answer.
@@ -21451,7 +21637,7 @@ window.SWARM = {
 Object.assign(window.SWARM, {
   automationTick, dispatchTool,
   ctxFit, ctxClip, ctxShrink, ctxToolText, ctxRecall, ctxWindow, ctxPrepare, ctxTrail, ctxWrapUp, ctxLearn, CTX_STORE, CTX_LEARNED, handoffBrief, handoffJoin, agentSpec, runAgentTool, stopRun, unblockTool, unblockOn, unblockName, orchestratorTools, agentToolset,
-  enginePlan, engineStep, engineRunGraph, engineLimits, engineLimitHit, engineCandidates, engineRanking, engineNextRound, engineBestOf, engineRefine,
+  cutJoin, toolCallsIn, toolsAsText, toolTurnsAsText, toolWay, looseJson, TOOLS_OFF, enginePlan, engineStep, engineRunGraph, engineLimits, engineLimitHit, engineCandidates, engineRanking, engineNextRound, engineBestOf, engineRefine,
 
   runsStop, runsRetry, runsContinue, runsWorkLog, runsSpans, runsUnfinished,
 
