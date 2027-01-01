@@ -1,0 +1,19 @@
+import { start, errors } from "./lib.mjs";
+const L = await start(), p = await L.open(), med = (a) => a.slice().sort((x, y) => x - y)[a.length >> 1];
+await p.evaluate(async () => {
+  const T = Date.now(), at = (i) => new Date(T - i * 6e5).toISOString(), w = "The queue keeps each edit with its base version and sends edits in order when the phone is back. ", txt = (n, s) => (s + " " + w.repeat(Math.ceil(n / w.length))).slice(0, n), D = SWARM.DB, put = async (st, l) => { await D._tx(st, (os) => l.forEach((x) => os(st).put(x))); };
+  const S = [], W = [], A = [], E = [];
+  for (let i = 0; i < 300; i++) S.push({ id: "s" + i, title: "Chat " + i, created: at(i * 3 + 2), updated: at(i * 3), messages: Array.from({ length: 30 }, (_, k) => ({ id: "m" + i + "_" + k, role: k % 2 ? "assistant" : "user", content: txt(k % 2 ? 1800 : 150, "c" + i + "k" + k), created: at(i * 3), artifactIds: [], swarmId: k % 2 ? "w" + i : undefined })) });
+  for (let i = 0; i < 250; i++) W.push({ id: "w" + i, sessionId: "s" + i, objective: "Objective " + i, created: at(i * 3), status: "complete", finished: at(i * 3 - 1), hops: 3, metrics: {}, blackboard: [], toolLog: [], dod: { objective: "o", criteria: [{ text: "a", how_verified: "b", status: "met" }], declaredBy: "orchestrator" }, agents: Array.from({ length: 10 }, (_, k) => ({ id: "a" + i + "_" + k, role: "coder", task: txt(300, "t"), status: "done", model: "m", ref: "custom:m", output: txt(6000, "o" + i), started: at(i * 3), finished: at(i * 3 - .5), ms: 1e4, tokens: 900, cost: .01, toolCalls: [] })) });
+  for (let i = 0; i < 400; i++) A.push({ id: "f" + i, name: "file" + i + ".html", language: "html", content: txt(12000, "<p>"), created: at(i), sessionId: "s" + (i % 300), version: 2, history: [{ version: 1, content: txt(11000, "<p>"), at: at(i + 1) }] });
+  for (let i = 0; i < 2500; i++) E.push({ id: "e" + i, type: "model", label: "call " + i, created: at(i), ms: 900, tokens: 500, cost: .002, model: "m", provider: "custom", refs: {}, detail: { prompt: txt(300, "p") } });
+  await put("sessions", S); await put("swarms", W); await put("artifacts", A); await put("events", E); await SWARM.saveSettings();
+});
+const t = [], h = []; for (let i = 0; i < 5; i++) { await p.addInitScript(() => { window.__t0 = performance.now(); const iv = setInterval(() => { if (window.SWARM?.state.ready) { window.__ready = performance.now(); clearInterval(iv); } }, 1); }); await p.reload(); await p.waitForFunction(() => window.__ready); t.push(await p.evaluate(() => window.__ready)); h.push(await p.evaluate(() => performance.memory.usedJSHeapSize / 1048576)); }
+console.log("@@PERF heavy_start_ms " + med(t).toFixed(0)); console.log("@@PERF heavy_heap_mb " + med(h).toFixed(0));
+const r = await p.evaluate(async () => { const m = async (f, n = 7) => { const a = []; for (let i = 0; i < n; i++) { const t = performance.now(); await f(); a.push(performance.now() - t); } return a.sort((x, y) => x - y)[n >> 1]; }, S = SWARM.state, o = {};
+  o.stores = await m(async () => { await Promise.all(["sessions", "swarms", "artifacts", "events", "runs", "files", "memories", "skills"].map((s) => SWARM.DB.all(s))); }, 3);
+  S.layout = "simple"; o.render_simple = await m(() => { SWARM.render(); document.body.offsetHeight; }); S.chatsOpen = true; o.chats_open = await m(() => { SWARM.render(); document.body.offsetHeight; }); S.chatsOpen = false; S.layout = "advanced";
+  for (const v of ["orchestrator", "swarm", "board", "artifacts", "runs", "activity", "usage", "memory", "monitor", "trace", "dod"]) { S.view = v; try { o["view_" + v] = await m(() => { SWARM.render(); document.body.offsetHeight; }, 5); } catch (e) { o["view_" + v] = -1; } }
+  o.save_session = await m(() => SWARM.saveSession(S.sessions[0])); return o; });
+for (const k in r) console.log("@@PERF " + k + " " + r[k].toFixed(1)); console.log("@@ERR " + JSON.stringify(errors)); await L.stop();

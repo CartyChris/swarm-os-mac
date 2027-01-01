@@ -1,0 +1,1 @@
+[{"name":"eng","cmd":"node --test test/engine.e2e.mjs"},{"name":"base","cmd":"git checkout -q HEAD~1 -- app/renderer/swarm-os.html; node --test --test-name-pattern=\"judged worse\" test/engine.e2e.mjs"}]
