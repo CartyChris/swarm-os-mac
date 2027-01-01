@@ -1103,10 +1103,10 @@ input:focus-visible,select:focus-visible,textarea:focus-visible{outline:none}
   .page-head p{-webkit-line-clamp:2}
   /* One row that slides instead of three rows of buttons: the page below it is what someone came for. */
   .page-head{flex-wrap:nowrap;flex-direction:column;align-items:stretch}.page-head>*{flex:none}
-  .ph-actions,.board-bar>.board-row:last-child{flex-wrap:nowrap;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:none;margin-inline:-16px;padding-inline:16px}
+  .slides>.ph-actions,.board-bar>.board-row:last-child{flex-wrap:nowrap;-webkit-mask-image:linear-gradient(90deg,#000 calc(100% - 26px),transparent);mask-image:linear-gradient(90deg,#000 calc(100% - 26px),transparent);overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:none;margin-inline:-16px;padding-inline:16px}
   .board-bar>.board-row:last-child{margin-inline:-12px;padding-inline:12px}
   .ph-actions::-webkit-scrollbar,.board-bar>.board-row:last-child::-webkit-scrollbar{display:none}
-  .ph-actions>*,.board-bar>.board-row:last-child>*{flex:none}
+  .slides>.ph-actions>*,.board-bar>.board-row:last-child>*{flex:none}
   .metrics{grid-template-columns:repeat(auto-fit,minmax(78px,1fr));gap:7px}.metric{padding:9px 7px}.metric b{font-size:15px}.metric span{font-size:9.5px;letter-spacing:.04em;overflow-wrap:anywhere}
   .simple .chat-bar{padding-top:4px}.simple-foot{margin-top:5px}.simple-composer{padding-bottom:max(8px,env(safe-area-inset-bottom))}
   table.data{display:block;overflow-x:auto;-webkit-overflow-scrolling:touch}
@@ -1310,7 +1310,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { pipeline } from "node:stream";
 import { fileURLToPath } from "node:url";
 
-export const VERSION = "1.2.0";
+export const VERSION = "1.3.0";
 
 export const DEFAULT_ALLOWED_HOSTS = [
   "openrouter.ai", "api.z.ai", "open.bigmodel.cn",
@@ -3680,8 +3680,8 @@ if __name__ == '__main__':
 "use strict";
 
 const APP = "SWARM OS";
-const APP_VERSION = "1.2.0";
-const BUILD = "2026-12-29";
+const APP_VERSION = "1.3.0";
+const BUILD = "2027-01-01";
 /* Set by the macOS app's preload script: the built-in bridge's URL and a fresh
    pairing token. In a plain browser tab this is undefined and nothing changes. */
 const NATIVE = (typeof window !== "undefined" && window.swarmNative) || null;
@@ -16140,7 +16140,9 @@ function renderTopbar(g) {
 /* Every view opens with a one-line header: title, a short lede (hover or tap
    for the rest), and its main actions — all above the fold. */
 function hero(title, body, actions = "") {
-  return `<section class="page-head">
+  // Where a phone needs the room for the work below, a long row of buttons slides sideways instead of stacking up.
+  const slides = ["orchestrator", "chat", "board", "swarm", "dod", "tasks"].includes(state.view);
+  return `<section class="page-head ${slides ? "slides" : ""}">
     <div class="ph-text"><h2>${title}</h2>${body ? `<p tabindex="0">${body}</p>` : ""}</div>
     ${actions ? `<div class="ph-actions">${actions}</div>` : ""}
   </section>`;
@@ -21762,12 +21764,12 @@ document.addEventListener("click", e => { if (e.target.classList?.contains("app-
 
 /* Newest first. Change APP_VERSION or BUILD with it: that is what brings the line back. `find` also opens the search box. */
 const WHATS_NEW = [
-  { title: "Never lose a chat", text: "If the page closes during a run, your question and the answer so far are kept, and Resume in the chat carries on from there.", view: "runs" },
-  { title: "See what you approve", text: "Every waiting request is shown in full, and clicking or typing in a browser now asks first; you can change that in Terminal, Settings.", view: "terminal" },
-  { title: "True costs", text: "The new Usage page shows what you spent on which models and how near your limits are, and an unknown price is never shown as $0.", view: "usage" },
-  { title: "Backup and safe import", text: "Export everything except your keys, go back to a daily copy, and see what a file holds before you import it.", view: "backup" },
-  { title: "Search everything", text: `Press ${MOD}K to find text in chats, artifacts, memories, files and runs, and open it at the match.`, view: "orchestrator", find: true },
-  { title: "Compare versions", text: "See what changed between two versions of an artifact, and download all your artifacts as one file.", view: "artifacts" }
+  { title: "Files that are tested", text: "Every app, page and data file a run makes is run out of sight. Errors go back to the swarm, and a mark beside the file shows the result.", view: "artifacts" },
+  { title: "Work that gets put right", text: "When the final check finds something missing, the orchestrator repairs it and is checked again. You choose how often, or switch it off, in Done criteria.", view: "dod" },
+  { title: "Watch a run again", text: "Replay on the Board plays a finished run from the first agent to the last, with a slider and a step for every moment.", view: "board" },
+  { title: "See who does what", text: "Press the line above the message box while a swarm works: it lists every agent, its newest words and its time.", view: "orchestrator" },
+  { title: "Answers to the end", text: "An answer that reaches its length limit, or loses its connection, goes on from where it stopped.", view: "orchestrator" },
+  { title: "Search everything", text: `Press ${MOD}K to find text in chats, artifacts, memories, files and runs, and open it at the match.`, view: "orchestrator", find: true }
 ];
 const NEWS = { show: false, mark: APP_VERSION + " " + BUILD };
 function newsBoot(first) { const seen = LS.get("swarmos.seen"); if (seen === NEWS.mark) return; if (first && !seen) newsSeen(); else NEWS.show = true }

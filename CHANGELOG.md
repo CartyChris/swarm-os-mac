@@ -6,6 +6,40 @@ What changed in SWARM OS, newest first. The format follows [Keep a Changelog](ht
 
 Nothing yet.
 
+## [1.3.0] - Unreleased
+
+### Added
+
+- Every file a run makes is tested: pages and apps run out of sight in a sealed frame at phone size, and JSON, CSV and JavaScript are read for mistakes. A mark beside the file shows the result, and the panel has a Test button.
+- Agents and the orchestrator can test a file with a short script (`test_artifact`) that presses its buttons and types into it, and can change a file in place (`edit_artifact`) instead of writing all of it again.
+- Put right: what the final check finds unmet, or what fails when a file is run, goes back to the orchestrator, which repairs it and is checked again. The better of the two answers stays. Choose 0 to 3 rounds in Done criteria.
+- An answer that is cut off at its length limit, or by a broken or silent connection, goes on from where it stopped. So does a long file.
+- Models without tool calling of their own can lead a swarm: they read the tools as text and ask for them in their answer. Providers, Run controls has the setting.
+- Replay: watch a finished run again on the Board or the graph, with a slider, a step for every moment and a pause.
+- The line above the message box opens into a list of every agent with its newest words or tool and its time.
+- The graph shows which agent built on whose work.
+- The next question in a chat knows which agents and files stood behind the last answer, and can read an agent's whole work back (`recall_run`).
+- A test that every tool, action, setting, view and saved store is still there.
+
+### Changed
+
+- The final check reads the files themselves and what happened when they ran, not only what the answer says about them. A plain reply without files or agents takes one checking call instead of two.
+- The limit per call counts silence, not total time, so a long answer that keeps coming is never cut. Once an answer has begun, 90 seconds of silence end it.
+- After "too many requests", a service gets fewer calls at once and none until the time it asked for is over, then gradually more again. A limit that lasts longer than about a minute moves the work to another service at once.
+- The same brief twice on the same model runs once, and the orchestrator hears which criteria no agent is responsible for.
+- Two agents that save a file under one name are told about each other.
+- Versions of a file belong to one chat. A file of the same name in another chat is another file, and temporary chats stay apart.
+- The library for the 3D graph loads when that graph is opened, not at every start.
+- On phones the message box starts at one line, rows of buttons slide instead of stacking up, and the criteria under a reply use the full width.
+- The swarm map draws faster with many agents.
+
+### Fixed
+
+- An answer that ran into its length limit counted as finished, and a file that was cut in half was saved as if it were whole.
+- The "prompt" way of calling tools was offered in the code but did nothing.
+- `read_artifact` could return a file from another chat.
+- A slow connection to the library for the 3D graph held up the start of the whole app.
+
 ## [1.2.0] - Unreleased
 
 ### Added
