@@ -1,0 +1,1 @@
+[{"name":"phone","cmd":"ONLY='phone-(light|dark)-(linuxos|runs|providers|activity|workspace)$' VIEWS=linuxos,runs,providers,activity,workspace node lab/shots.mjs"},{"name":"usage","cmd":"node --test --test-concurrency=1 test/usage.e2e.mjs test/eyes.e2e.mjs"}]
