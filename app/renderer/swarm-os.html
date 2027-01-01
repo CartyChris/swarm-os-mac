@@ -852,6 +852,10 @@ html[data-theme=paper] .rt-chart,html[data-theme=light] .rt-chart,html[data-them
 @media (max-width:760px){.runs-tl{--runs-lab:104px}.runs-axis span:nth-child(2),.runs-axis span:nth-child(4){display:none}.runs-head{flex-wrap:wrap}.runs-facts{flex:1 1 100%;justify-content:flex-start}.runs-steer select{max-width:100%;flex:1 1 140px}}
 
 
+.replay-bar{display:flex;align-items:center;gap:6px 10px;flex-wrap:wrap;padding:8px 12px;border:1px solid color-mix(in srgb,var(--accent) 45%,var(--line));border-radius:var(--r2);background:var(--panel);font-size:12.5px}
+.replay-bar input[type=range]{flex:1 1 180px;min-width:120px;padding:0;accent-color:var(--accent)}.replay-time{font-variant-numeric:tabular-nums;color:var(--muted);white-space:nowrap}
+.replay-what{flex:1 1 200px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+@media(max-width:640px){.replay-bar input[type=range]{min-width:80px;flex-basis:80px}.replay-x{order:1}.replay-time{order:2}.replay-what{order:3;flex-basis:40%}}
 .board-bar{display:grid;gap:8px}
 .board-row{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
 .board-search{position:relative;flex:1 1 220px;max-width:360px}
@@ -6023,6 +6027,25 @@ async function callWait(hold, p, ms, opt) {
   finally { clearInterval(tick); waits.delete(w); run.waiting = [...waits].pop() || null; scheduleRender() }
 }
 function waitText(run = RUN) { const w = run.waiting; return w ? "Waiting " + Math.max(1, Math.ceil((w.until - Date.now()) / 1000)) + " s for " + w.provider : "" }
+/* A service that says "too many requests" gets fewer calls at once from then on, and none until the time it asked
+   for is over. Every answer that comes through lets it have a little more again. Nothing is held before the first refusal. */
+const PACE = new Map();
+function paceOf(pid) { let p = PACE.get(pid); if (!p) PACE.set(pid, p = { active: 0, limit: Infinity, until: 0, good: 0, queue: [] }); return p }
+function paceNext(p) { while (p.queue.length && p.active < p.limit && Date.now() >= p.until) { p.active++; p.queue.shift()() } if (p.queue.length && Date.now() < p.until && !p.timer) p.timer = setTimeout(() => { p.timer = 0; paceNext(p) }, p.until - Date.now() + 5) }
+function paceHit(pid, ms) { const p = paceOf(pid); p.limit = Math.max(1, Math.floor(Math.min(p.limit, Math.max(1, p.active)) / 2)); p.good = 0; p.until = Math.max(p.until, Date.now() + ms) }
+/* Takes a place and gives back what returns it: done(true) after an answer. */
+async function paceIn(pid, label, hold, opt) {
+  const p = paceOf(pid), run = opt.run || RUN;
+  if (p.active >= p.limit || Date.now() < p.until || p.queue.length) {
+    let mine; const turn = new Promise(r => { mine = r; p.queue.push(r) }); paceNext(p);
+    const w = { provider: label, until: Math.max(p.until, Date.now() + 1000) }, waits = run.waits ||= new Set(); waits.add(w); run.waiting = w; scheduleRender();
+    try { await ctxRace(turn, [run.abort?.signal, opt.signal]) }
+    catch (e) { const i = p.queue.indexOf(mine); if (i >= 0) p.queue.splice(i, 1); else { p.active--; paceNext(p) } throw e }
+    finally { waits.delete(w); run.waiting = [...waits].pop() || null; scheduleRender() }
+  } else p.active++;
+  let over = false;
+  return (ok) => { if (over) return; over = true; p.active--; if (ok && p.limit < Infinity && ++p.good >= p.limit) { p.good = 0; if (++p.limit > 16) p.limit = Infinity } paceNext(p) };
+}
 async function callSend(pid, model, messages, opt, hold) {
   const s = state.settings, p = providerCfg(pid), run = opt.run || RUN, cache = run.cache ||= new Map();
   if (p.wire === "cli") return callCliAgent(pid, model, messages, opt);
@@ -6055,6 +6078,7 @@ async function callSend(pid, model, messages, opt, hold) {
   let lastErr = null;
 
   for (let attempt = 0; attempt <= 2; attempt++) {
+    let leave; try { leave = await paceIn(pid, p.label, hold, opt) } catch (e) { endSpan(span, { ok: false, error: "stopped" }); throw new Error("Stopped by user") }
     // The limit is for silence, not for the whole answer: a long answer that keeps coming is never cut.
     const timeoutCtl = new AbortController(), most = Math.max(15, Number(s.timeoutSec) || 240);
     let quiet = most, timer = setTimeout(() => timeoutCtl.abort(), most * 1000);
@@ -6071,22 +6095,26 @@ async function callSend(pid, model, messages, opt, hold) {
         lastErr.retryAfter = res.headers.get("retry-after");
         // It does not know the option that asks for token counts: leave it out from now on.
         if ([400, 422].includes(res.status) && body.stream_options && /stream_options/i.test(t)) {
-          STREAM_USAGE_OFF.add(pid); body = build(); attempt--;
+          STREAM_USAGE_OFF.add(pid); body = build(); attempt--; leave();
           logEvent("fallback", p.label + " cannot report usage while streaming. Asking again without it.", { level: "info" });
           continue;
         }
         // Too long for this model: learn its real window, prune to fit, and send again.
         if ([400, 413, 422, 500].includes(res.status) && refits < 4 && (res.status === 413 || CTX_OVERFLOW.test(t))) {
-          refits++; attempt--;
+          refits++; attempt--; leave();
           const now = ctxLearn(here, t); fitted(); body = build();
           logEvent("context", p.label + " said the request was too long for " + model + ". Trimmed it to " + fmtNum(now) + " tokens and sent it again.", { level: "warn", detail: { error: t.slice(0, 300) } });
           continue;
         }
         // Asking again cannot fix a refused key, a missing model or a bad request.
         if (res.status >= 400 && res.status < 500 && ![408, 409, 425, 429].includes(res.status)) lastErr.final = true;
-        if ((res.status === 429 || res.status >= 500) && attempt < 2) {
-          const wait = Number(res.headers.get("retry-after")) * 1000 || 800 * Math.pow(2, attempt);
-          await callWait(hold, p, Math.min(20000, wait), opt); continue;
+        if (res.status === 429 || res.status >= 500) {
+          const asked = res.status === 429 ? routeRetryMs(lastErr, Date.now()) : Number(res.headers.get("retry-after")) * 1000, wait = asked || 800 * Math.pow(2, attempt);
+          // Used-up credit does not come back in seconds, and neither does a limit for the hour or the day: the next service is the better bet.
+          const long = res.status === 429 && (wait > 65000 || routeErrorKind(lastErr) === "credit");
+          if (res.status === 429) paceHit(pid, long ? 0 : wait);
+          if (long) lastErr.final = true;
+          else if (attempt < 2) { leave(); await callWait(hold, p, Math.min(res.status === 429 ? 65000 : 20000, wait), opt); continue }
         }
         throw lastErr;
       }
@@ -6102,6 +6130,7 @@ async function callSend(pid, model, messages, opt, hold) {
         clearTimeout(timer);
         out = p.wire === "anthropic" ? parseAnthropicResponse(data, model) : parseOpenAIResponse(data, model);
       }
+      leave(true);
       out.model = out.model || model;
       out.provider = pid;
       out.ref = makeRef(pid, out.model);
@@ -6114,7 +6143,7 @@ async function callSend(pid, model, messages, opt, hold) {
       if (s.cacheResponses && !wantStream && !out.toolCalls.length) cache.set(key, out);
       return out;
     } catch (e) {
-      clearTimeout(timer);
+      clearTimeout(timer); leave();
       if (run.abort?.signal.aborted) { endSpan(span, { ok: false, error: "aborted" }); throw new Error("Stopped by user") }
       if (opt.signal?.aborted) { endSpan(span, { ok: false, error: "stopped" }); throw new Error("Stopped by user") }
       // Enough was written to go on from: start again only when there is nothing to keep.
@@ -10227,21 +10256,24 @@ function boardScene(sw) {
   // One graph, two renderings. Nodes carry what both views need.
   const nodes = [], edges = [];
   if (!sw) return { nodes, edges };
-  nodes.push({ id: "orch", kind: "orchestrator", label: "Orchestrator", sub: refLabel(state.settings.orchestratorModel), status: RUN.active && state.currentSwarmId === sw.id ? "running" : sw.status || "done", col: 0 });
+  nodes.push({ id: "orch", kind: "orchestrator", label: "Orchestrator", sub: refLabel(state.settings.orchestratorModel), status: !sw._at && RUN.active && state.currentSwarmId === sw.id ? "running" : sw.status || "done", col: 0 });
   const agents = sw.agents || [], byId = new Map(agents.map((a) => [a.id, a]));
-  const depth = (a) => { let d = 1; const seen = new Set([a.id]); for (let up; (up = byId.get(a.resumeOf || a.parentId)) && !seen.has(up.id); d++) { a = up; seen.add(a.id) } return d };
+  // An agent stands to the right of the ones it took over from, helps, or builds on.
+  const fed = (a) => objs(a.needs).map((n) => byId.get(n.agentId)).filter((x) => x && x.id !== a.id), deep = new Map();
+  const depth = (a, seen = new Set()) => { if (deep.has(a.id)) return deep.get(a.id); if (seen.has(a.id)) return 0; seen.add(a.id); const d = 1 + Math.max(0, ...[byId.get(a.resumeOf || a.parentId), ...fed(a)].filter(Boolean).map((x) => depth(x, seen))); deep.set(a.id, d); return d };
   let deepest = 1;
   agents.forEach((a, i) => {
     const col = depth(a); deepest = Math.max(deepest, col);
     nodes.push({ id: a.id, kind: "agent", agent: a, label: runsWho(a), sub: a.ref || a.model, status: a.stoodDown ? "stood down" : a.status, col, i, cost: a.cost, ms: a.ms, tools: (a.toolCalls || []).length });
     const up = byId.get(a.resumeOf || a.parentId);
-    edges.push({ from: up ? up.id : "orch", to: a.id, kind: a.resumeOf ? "handoff" : "spawn", live: a.status === "running" });
+    const from = fed(a).filter((x) => x !== up); for (const x of from) edges.push({ from: x.id, to: a.id, kind: "needs", live: a.status === "running" });
+    if (up || !from.length) edges.push({ from: up ? up.id : "orch", to: a.id, kind: a.resumeOf ? "handoff" : "spawn", live: a.status === "running" });
   });
-  for (const art of state.artifacts.filter((x) => x.swarmId === sw.id).slice(0, 24)) {
+  for (const art of state.artifacts.filter((x) => x.swarmId === sw.id && !(sw._at && Date.parse(x.created) > sw._at)).slice(0, 24)) {
     nodes.push({ id: art.id, kind: "artifact", label: art.name, sub: art.language + " · v" + art.version, status: "done", col: deepest + 1, artifact: art });
     edges.push({ from: art.agentId && byId.has(art.agentId) ? art.agentId : "orch", to: art.id, kind: "output" });
   }
-  for (const q of state.approvalQueue) { nodes.push({ id: q.id, kind: "approval", label: "Approve: " + q.tool, sub: q.agent, status: "waiting", col: 1 }); edges.push({ from: "orch", to: q.id, kind: "spawn" }) }
+  if (!sw._at) for (const q of state.approvalQueue) { nodes.push({ id: q.id, kind: "approval", label: "Approve: " + q.tool, sub: q.agent, status: "waiting", col: 1 }); edges.push({ from: "orch", to: q.id, kind: "spawn" }) }
   return { nodes, edges };
 }
 function pipelineScene(run) {
@@ -10287,7 +10319,7 @@ function renderNodeBoard(scene) {
         <span class="board-node-ic">${boardNodeIcon(n)}</span>
         <span class="board-node-body"><b class="nowrap">${esc(n.label)}</b>
         <span class="nowrap subtle">${esc(a ? boardModel(a) : n.sub || "")}</span>
-        ${a ? `<span class="nb-meta"><i class="board-dot st-${STATUS_CLASS(a.status)}"></i>${esc(a.status)} · <span data-board-time="${esc(a.id)}">${boardDur(boardElapsed(a))}</span> · ${fmtMoney(a.cost)}${n.tools ? ` · ${n.tools} tool${n.tools === 1 ? "" : "s"}` : ""}</span>` : n.kind !== "reviewer" ? `<span class="nb-meta"><i class="board-dot st-${STATUS_CLASS(n.status)}"></i>${esc(n.status || "")}</span>` : ""}</span>
+        ${a ? `<span class="nb-meta"><i class="board-dot st-${STATUS_CLASS(a.status)}"></i>${esc(a.status)} · <span data-board-time="${esc(a.id)}">${boardDur(boardElapsed(a))}</span>${a._at ? "" : " · " + fmtMoney(a.cost)}${n.tools ? ` · ${n.tools} tool${n.tools === 1 ? "" : "s"}` : ""}</span>` : n.kind !== "reviewer" ? `<span class="nb-meta"><i class="board-dot st-${STATUS_CLASS(n.status)}"></i>${esc(n.status || "")}</span>` : ""}</span>
       </button>` }).join("")}
     </div>
     <svg class="board-mini" id="boardMini" width="150" height="92" data-scale="${ms}" aria-hidden="true">${scene.nodes.map((n) => { const p = L.pos[n.id]; return `<rect class="st-${STATUS_CLASS(n.status)}" x="${p.x * ms}" y="${p.y * ms}" width="${L.W * ms}" height="${L.H * ms}" rx="1.5"/>` }).join("")}<rect class="board-mini-view" id="boardMiniView"/></svg>
@@ -10299,7 +10331,7 @@ function renderKanban(sw) {
   const lanes = Object.fromEntries(KANBAN_LANES.map((l) => [l.id, []])), totals = {};
   for (const a of all) totals[agentLane(a, sw)] = (totals[agentLane(a, sw)] || 0) + 1;
   for (const a of agents) lanes[agentLane(a, sw)].push(a);
-  const waiting = state.approvalQueue;
+  const waiting = sw?._at ? [] : state.approvalQueue;
   const empty = { working: "Nothing is running.", waiting: "No approvals waiting.", review: "Nothing to review.", done: "Nothing finished yet.", stopped: "No failures." };
   return `<div class="kanban board-kanban">${KANBAN_LANES.map((l) => { const n = lanes[l.id].length, t = totals[l.id] || 0; return `<section class="board-col" data-lane="${l.id}" aria-label="${esc(l.label)}" ondragover="event.preventDefault();this.classList.add('over')" ondragleave="this.classList.remove('over')" ondrop="this.classList.remove('over');SWARM.kanbanDrop(event,'${l.id}')">
       <div class="board-h"><span>${esc(l.label)}</span><span class="pill">${l.id === "waiting" ? waiting.length : n === t ? t : n + " of " + t}</span></div>
@@ -10312,13 +10344,16 @@ async function kanbanDrop(ev, lane) {
   ev.preventDefault();
   const id = ev.dataTransfer.getData("text/plain"), sw = boardSwarm(), a = sw?.agents.find((x) => x.id === id);
   if (!a) return;
+  if (REPLAY.id) return toast("This is a replay. Close it to move cards.");
   if (lane === "working" && (a.status === "failed" || a.status === "interrupted")) return doAction("agent-resume", { dataset: { id } });
   if (lane === "review" || lane === "done") { a.manualLane = lane; logEvent("agent", (ROLES[a.role]?.label || a.role) + " moved to " + lane + " by you", { level: "info", refs: { agent: a.id, swarm: sw.id } }); await saveSwarm(sw); return render() }
   toast("Cards move themselves as agents work. Drag a stopped card to Working to resume it.");
 }
 function renderBoardView() {
   const src = state.boardSource || "swarm", mode = src === "workflow" ? "nodes" : boardMode();
-  const sw = boardSwarm(), run = (state.pipelines || []).find((p) => p.id === state.selectedPipeline) || (state.pipelines || [])[0];
+  const real = boardSwarm(), run = (state.pipelines || []).find((p) => p.id === state.selectedPipeline) || (state.pipelines || [])[0];
+  if (REPLAY.id && (src !== "swarm" || REPLAY.id !== real?.id || real.status === "running")) replayStop();
+  const sw = REPLAY.id ? swarmAt(real, REPLAY.t) : real;
   const scene = src === "workflow" ? pipelineScene(run) : mode === "nodes" ? boardScene(sw) : { nodes: [], edges: [] };
   boardKeep();
   if (mode === "nodes") queueMicrotask(() => boardAfterNodes(src + ":" + (src === "workflow" ? run?.id : sw?.id)));
@@ -10328,13 +10363,86 @@ function renderBoardView() {
     ${hero("Swarm board", "See who is working, on which model, at what cost, and what they handed over.",
       `${src === "swarm" ? `<div class="seg board-seg">${tab("kanban", I.squareKanban, "Kanban")}${tab("nodes", I.network, "Graph")}${tab("table", I.table, "Table")}</div>` : ""}
        <div class="seg"><button class="${src === "swarm" ? "active" : ""}" data-action="board-src" data-s="swarm">Swarm</button><button class="${src === "workflow" ? "active" : ""}" data-action="board-src" data-s="workflow" ${run ? "" : `disabled title="Run a workflow first"`}>Workflow</button><button class="${src === "room" ? "active" : ""}" data-action="board-src" data-s="room" title="Swarms other people in your room are sharing">Room${MP.peers.size ? " · " + MP.peers.size : ""}</button></div>
-       ${state.swarms.length > 1 && src === "swarm" ? `<select data-action-change="board-swarm" aria-label="Swarm to show" style="width:auto;max-width:240px">${state.swarms.slice(0, 30).map((x) => `<option value="${esc(x.id)}" ${x.id === sw?.id ? "selected" : ""}>${esc((x.objective || "run").slice(0, 40))} · ${x.agents.length}</option>`).join("")}</select>` : ""}`)}
+       ${state.swarms.length > 1 && src === "swarm" ? `<select data-action-change="board-swarm" aria-label="Swarm to show" style="width:auto;max-width:240px">${state.swarms.slice(0, 30).map((x) => `<option value="${esc(x.id)}" ${x.id === sw?.id ? "selected" : ""}>${esc((x.objective || "run").slice(0, 40))} · ${x.agents.length}</option>`).join("")}</select>` : ""}
+       ${src === "swarm" && !REPLAY.id && canReplay(real) ? `<button class="btn" data-action="replay-open" title="Watch this run again, from the first agent to the last">${I.history} Replay</button>` : ""}`)}
     ${src === "room" ? renderRoomBoard()
       : src === "swarm" && !hasAgents ? boardEmpty(sw)
-      : `${src === "swarm" ? boardFilterBar(sw) : ""}${mode === "kanban" ? renderKanban(sw) : mode === "table" ? boardTable(sw) : renderNodeBoard(scene)}`}
+      : `${REPLAY.id ? replayBar() : ""}${src === "swarm" ? boardFilterBar(real) : ""}<div id="boardBody" style="min-width:0">${boardBody(sw, mode, scene)}</div>`}
     ${boardDrawer(sw, run, src)}
   </div>`;
 }
+function boardBody(sw, mode, scene) { return mode === "kanban" ? renderKanban(sw) : mode === "table" ? boardTable(sw) : renderNodeBoard(scene) }
+
+/* ---- replay: a finished run, watched again ----
+   Nothing extra is recorded for it. Every agent, tool call and file already
+   carries its time, so the run as it stood at any moment can be worked out. */
+const REPLAY = { id: null, t: 0, t0: 0, t1: 0, playing: false, timer: 0, last: 0, moments: [], key: "" };
+function canReplay(sw) { return !!sw && sw.status !== "running" && (sw.agents || []).some((a) => Date.parse(a.started) && (a.finished || a.ms)) }
+const agentEnd = (a) => Date.parse(a.finished) || (Date.parse(a.started) || 0) + (a.ms || 0);
+/* The run as it stood at time t. What is not known for that moment, like half-written text, is left out rather than made up. */
+function swarmAt(sw, t) {
+  const agents = (sw.agents || []).filter((a) => (Date.parse(a.started) || 0) <= t).map((a) => {
+    const calls = (a.toolCalls || []).filter((c) => !(Date.parse(c.at) > t));
+    if (agentEnd(a) <= t) return { ...a, toolCalls: calls };
+    return { ...a, status: "running", output: "", reasoning: "", error: undefined, verdict: undefined, manualLane: undefined, stoodDown: undefined, stoppedByUser: undefined, tokens: 0, cost: 0, finished: undefined, toolCalls: calls, _at: t };
+  });
+  return { ...sw, agents, toolLog: (sw.toolLog || []).filter((x) => !(Date.parse(x.at || x.created) > t)), blackboard: (sw.blackboard || []).filter((x) => !(Date.parse(x.at || x.created) > t)), status: t < REPLAY.t1 ? "running" : sw.status, _at: t };
+}
+/* Everything that happened, in order: what the two step buttons jump between. */
+function runMoments(sw) {
+  const out = [], add = (t, text) => { if (t) out.push({ t, text }) };
+  for (const a of sw.agents || []) {
+    const who = runsWho(a), st = a.stoodDown ? "was stood down" : { done: "finished", failed: "failed", interrupted: "was interrupted" }[a.status] || "ended";
+    add(Date.parse(a.started), who + (a.resumeOf ? " took over" : " started"));
+    for (const c of a.toolCalls || []) add(Date.parse(c.at), who + " used " + c.name + (c.ok === false ? ", which failed" : ""));
+    add(agentEnd(a), who + " " + st);
+  }
+  for (const x of state.artifacts) if (x.swarmId === sw.id) add(Date.parse(x.created), x.name + " v" + x.version + " was saved");
+  return out.sort((x, y) => x.t - y.t);
+}
+function replayOpen(sw, play = true) {
+  const m = runMoments(sw); if (!m.length) return toast("This run has no times to replay.");
+  Object.assign(REPLAY, { id: sw.id, moments: m, t0: m[0].t, t1: Math.max(m[0].t + 1000, m[m.length - 1].t), key: "" }); REPLAY.t = REPLAY.t0;
+  state.view = "board"; state.boardSource = "swarm"; state.boardSwarmId = sw.id; state.boardFitKey = null; if (play) replayPlay(); render();
+}
+function replayStop() { clearInterval(REPLAY.timer); Object.assign(REPLAY, { id: null, playing: false, timer: 0, moments: [] }) }
+function replayPlay() {
+  clearInterval(REPLAY.timer); if (REPLAY.t >= REPLAY.t1) REPLAY.t = REPLAY.t0;
+  REPLAY.playing = true; REPLAY.last = Date.now();
+  // A run of any length takes between 6 and 25 seconds to watch.
+  const span = REPLAY.t1 - REPLAY.t0, pace = span / clamp(span / 4, 6000, 25000);
+  REPLAY.timer = setInterval(() => {
+    if (state.view !== "board" || !$("#replayBar")) { REPLAY.playing = false; clearInterval(REPLAY.timer); return }
+    const now = Date.now(); replayTo(REPLAY.t + (now - REPLAY.last) * pace); REPLAY.last = now;
+    if (REPLAY.t >= REPLAY.t1) { REPLAY.playing = false; clearInterval(REPLAY.timer); replayPaint() }
+  }, 100);
+}
+function replayTo(t) { REPLAY.t = clamp(t, REPLAY.t0, REPLAY.t1); replayPaint() }
+function replayNow() { let m = REPLAY.moments[0]; for (const x of REPLAY.moments) { if (x.t > REPLAY.t) break; m = x } return m }
+function replayBar() {
+  const at = Math.round((REPLAY.t - REPLAY.t0) / (REPLAY.t1 - REPLAY.t0) * 1000), m = replayNow();
+  return `<div class="replay-bar" id="replayBar" role="group" aria-label="Replay of this run">
+    <button class="icon-btn" data-action="replay-play" id="replayPlay" aria-label="${REPLAY.playing ? "Pause" : "Play"}">${REPLAY.playing ? I.pause : I.play}</button>
+    <button class="icon-btn" data-action="replay-step" data-dir="-1" aria-label="Previous moment">${I.chevronLeft}</button><button class="icon-btn" data-action="replay-step" data-dir="1" aria-label="Next moment">${I.chevronRight}</button>
+    <input type="range" id="replayAt" min="0" max="1000" value="${at}" aria-label="Time in the run" aria-valuetext="${esc(runsDur(REPLAY.t - REPLAY.t0))}">
+    <span class="replay-time" id="replayTime">${runsDur(REPLAY.t - REPLAY.t0)} of ${runsDur(REPLAY.t1 - REPLAY.t0)}</span>
+    <span class="replay-what" id="replayWhat">${esc(m?.text || "")}</span>
+    <button class="icon-btn replay-x" data-action="replay-close" aria-label="Close replay" title="Close replay">${I.x}</button></div>`;
+}
+/* Only what changed is drawn: the slider stays the one you hold. */
+function replayPaint() {
+  const sw = state.swarms.find((x) => x.id === REPLAY.id), bar = $("#replayBar"); if (!sw || !bar) return;
+  const now = swarmAt(sw, REPLAY.t), mode = boardMode(), key = mode + now.status + now.agents.map((a) => a.id + a.status + a.toolCalls.length).join() + state.artifacts.filter((x) => x.swarmId === sw.id && Date.parse(x.created) <= REPLAY.t).length;
+  const s = $("#replayAt"), at = String(Math.round((REPLAY.t - REPLAY.t0) / (REPLAY.t1 - REPLAY.t0) * 1000)), put = (q, x) => { const el = $(q); if (el && el.textContent !== x) el.textContent = x };
+  if (s.value !== at) s.value = at; s.setAttribute("aria-valuetext", runsDur(REPLAY.t - REPLAY.t0));
+  put("#replayTime", runsDur(REPLAY.t - REPLAY.t0) + " of " + runsDur(REPLAY.t1 - REPLAY.t0)); put("#replayWhat", replayNow()?.text || "");
+  const b = $("#replayPlay"), word = REPLAY.playing ? "Pause" : "Play"; if (b.getAttribute("aria-label") !== word) { b.setAttribute("aria-label", word); b.innerHTML = REPLAY.playing ? I.pause : I.play }
+  if (key !== REPLAY.key) {
+    REPLAY.key = key; boardKeep(); $("#boardBody").innerHTML = boardBody(now, mode, mode === "nodes" ? boardScene(now) : null); if (mode === "nodes") boardAfterNodes("replay:" + sw.id);
+    const d = $("#boardDrawer"); if (d) d.outerHTML = boardDrawer(now, null, "swarm") || "";
+  } else for (const a of now.agents) if (a.status === "running") $$(`#boardBody [data-board-time="${safeCss(a.id)}"]`).forEach((el) => { el.textContent = boardDur(boardElapsed(a)) });
+}
+document.addEventListener("input", (e) => { if (e.target?.id !== "replayAt") return; clearInterval(REPLAY.timer); REPLAY.playing = false; replayTo(REPLAY.t0 + Number(e.target.value) / 1000 * (REPLAY.t1 - REPLAY.t0)) });
 function nbPanStart(ev) {
   if (ev.target.closest(".nb-node,.nb-tools")) return;
   const start = { x: ev.clientX, y: ev.clientY, px: state.nbPan?.x || 0, py: state.nbPan?.y || 0 };
@@ -16341,6 +16449,7 @@ function renderSwarmView() {
        <button class="btn" data-action="runs-worklog" title="One Markdown file another person or model can pick the work up from">${I.download} Work log</button>
        <button class="btn" data-action="export-run">Export run as Markdown</button>
        <button class="btn" data-action="export-run-json">Export JSON</button>
+       ${canReplay(sw) ? `<button class="btn" data-action="replay-open" data-id="${esc(sw.id)}" title="Watch this run again on the Board">${I.history} Replay</button>` : ""}
        ${RUN.active ? `<button class="btn danger" data-action="stop">Stop</button>` : ""}`)}
 
     <div class="metrics">
@@ -18288,6 +18397,14 @@ async function doAction(action, el) {
     case "board-chip": { const k = el.dataset.kind, v = el.dataset.v, l = boardPrefs()[k]; boardSave({ [k]: l.includes(v) ? l.filter((x) => x !== v) : [...l, v] }); return render() }
     case "board-clear": { boardSave({ q: "", roles: [], statuses: [] }); if ($("#boardSearch")) { $("#boardSearch").value = ""; $("#boardSearch").blur() } return render() }
     case "board-sort": { const k = el.dataset.k, p = boardPrefs(); boardSave(p.sort === k ? { dir: -p.dir } : { sort: k, dir: ["time", "tokens", "cost", "score"].includes(k) ? -1 : 1 }); return render() }
+    case "replay-open": { const sw = el?.dataset.id ? state.swarms.find((x) => x.id === el.dataset.id) : boardSwarm(); return sw && replayOpen(sw) }
+    case "replay-close": { replayStop(); return render() }
+    case "replay-play": { if (REPLAY.playing) { clearInterval(REPLAY.timer); REPLAY.playing = false } else replayPlay(); return replayPaint() }
+    case "replay-step": {
+      clearInterval(REPLAY.timer); REPLAY.playing = false;
+      const back = el.dataset.dir === "-1", m = back ? REPLAY.moments.filter((x) => x.t < REPLAY.t - 1).at(-1) : REPLAY.moments.find((x) => x.t > REPLAY.t);
+      return replayTo(m ? m.t : back ? REPLAY.t0 : REPLAY.t1);
+    }
     case "board-open": return boardOpen(el.dataset.id);
     case "board-close": return boardClose();
     case "board-copy": { const a = boardSwarm()?.agents.find((x) => x.id === el.dataset.id); return copyText(a?.output || "") }
@@ -20194,7 +20311,7 @@ function boardRoleIcon(role) {
 function boardNodeIcon(n) { return n.agent ? boardRoleIcon(n.agent.role) : I[{ orchestrator: "brain", artifact: "fileText", approval: "pause", stage: "workflow", reviewer: "eye" }[n.kind]] || I.circle }
 function boardElapsed(a) {
   const st = Date.parse(a.started || "");
-  if (a.status === "running") return isNaN(st) ? null : Math.max(0, Date.now() - st);
+  if (a.status === "running") return isNaN(st) ? null : Math.max(0, (a._at || Date.now()) - st);
   return a.ms || (a.finished && !isNaN(st) ? Date.parse(a.finished) - st : null);
 }
 function boardDur(ms) {
@@ -20214,12 +20331,12 @@ function boardPulse(a) { const q = boardQuiet(a); return { w: clamp(100 - q / 1.
 function boardPill(st) { return `<span class="pill ${{ run: "info", ok: "ok", bad: "bad", wait: "warn" }[STATUS_CLASS(st)] || ""}">${esc(st)}</span>` }
 function boardModel(a) { return String(modelLabel(a.ref || a.model) || a.model || "").replace(/^:+/, "") }
 function boardCard(a) {
-  const tool = a.toolCalls?.at(-1), p = a.status === "running" ? boardPulse(a) : null, label = runsWho(a), shown = a.stoodDown ? "stood down" : a.status, stopped = !a.stoodDown && (a.status === "failed" || a.status === "interrupted");
+  const tool = a.toolCalls?.at(-1), p = a.status === "running" && !a._at ? boardPulse(a) : null, label = runsWho(a), shown = a.stoodDown ? "stood down" : a.status, stopped = !a.stoodDown && (a.status === "failed" || a.status === "interrupted");
   return `<div class="kb-card st-${STATUS_CLASS(shown)}" tabindex="0" role="button" aria-label="${esc(label + ", " + shown + ". " + (a.task || ""))}" draggable="true" ondragstart="event.dataTransfer.setData('text/plain',this.dataset.id)" data-board-card="${esc(a.id)}" data-action="board-open" data-id="${esc(a.id)}">
     <div class="spread"><b class="board-ic">${boardRoleIcon(a.role)}<span class="nowrap">${esc(label)}</span></b>${boardPill(shown)}</div>
     <p class="board-task">${esc((a.task || "").slice(0, 200))}</p>
     <p class="subtle nowrap" title="${esc(a.ref || a.model)}">${esc(boardModel(a))}</p>
-    <div class="board-facts"><span data-board-time="${esc(a.id)}">${boardDur(boardElapsed(a))}</span><span>${fmtNum(a.tokens)} tokens</span><span>${fmtMoney(a.cost)}</span>${a.verdict ? `<span>score ${esc(a.verdict.score)}</span>` : ""}${a.resumeOf ? "<span>took over</span>" : a.parentId ? "<span>helper</span>" : ""}</div>
+    <div class="board-facts"><span data-board-time="${esc(a.id)}">${boardDur(boardElapsed(a))}</span>${a._at ? "" : `<span>${fmtNum(a.tokens)} tokens</span><span>${fmtMoney(a.cost)}</span>`}${a.verdict ? `<span>score ${esc(a.verdict.score)}</span>` : ""}${a.resumeOf ? "<span>took over</span>" : a.parentId ? "<span>helper</span>" : ""}</div>
     ${tool ? `<p class="board-tool">${I.wrench}<span class="nowrap">${esc(tool.name)}${tool.ok === false ? " (failed)" : ""}${a.toolCalls.length > 1 ? " · " + a.toolCalls.length + " calls" : ""}</span></p>` : ""}
     ${p ? `<div class="board-pulse" title="${esc(p.text)}"><i class="${p.cls}" data-board-pulse="${esc(a.id)}" style="width:${p.w}%"></i></div><p class="subtle" style="font-size:11px" data-board-quiet="${esc(a.id)}">${esc(p.text)}</p>` : ""}
     ${stopped ? `<p class="subtle nowrap" title="${esc(a.error || "")}">${esc(a.error || "Stopped before it finished")}</p><button class="btn tiny" data-action="agent-resume" data-id="${esc(a.id)}">${I.rotateCw} Resume on another model</button>` : ""}
@@ -20352,7 +20469,7 @@ if (typeof document !== "undefined") {
   });
   ["pointerup", "pointercancel"].forEach((n) => document.addEventListener(n, (e) => { pts.delete(e.pointerId); gap = 0 }));
   setInterval(() => {
-    if (state.view !== "board" || document.hidden) return;
+    if (state.view !== "board" || document.hidden || REPLAY.id) return;
     for (const a of boardSwarm()?.agents || []) if (a.status === "running") {
       const id = safeCss(a.id), p = boardPulse(a);
       $$(`[data-board-time="${id}"]`).forEach((el) => { el.textContent = boardDur(boardElapsed(a)) });
@@ -22046,7 +22163,7 @@ window.SWARM = {
 Object.assign(window.SWARM, {
   automationTick, dispatchTool,
   ctxFit, ctxClip, ctxShrink, ctxToolText, ctxRecall, ctxWindow, ctxPrepare, ctxTrail, ctxWrapUp, ctxLearn, CTX_STORE, CTX_LEARNED, handoffBrief, handoffJoin, agentSpec, runAgentTool, stopRun, unblockTool, unblockOn, unblockName, orchestratorTools, agentToolset,
-  currentSwarm, newSession, drawGraph, agentNow, runRecord, recallRun, uncovered, workEvidence, lightDoD, testRunFiles, artifactFind, editText, artifactLint, artifactCheck, artifactProbe, artifactTool,
+  swarmAt, runMoments, REPLAY, boardSwarm, PACE, currentSwarm, newSession, drawGraph, agentNow, runRecord, recallRun, uncovered, workEvidence, lightDoD, testRunFiles, artifactFind, editText, artifactLint, artifactCheck, artifactProbe, artifactTool,
   cutJoin, toolCallsIn, toolsAsText, toolTurnsAsText, toolWay, looseJson, TOOLS_OFF, enginePlan, engineStep, engineRunGraph, engineLimits, engineLimitHit, engineCandidates, engineRanking, engineNextRound, engineBestOf, engineRefine,
 
   runsStop, runsRetry, runsContinue, runsWorkLog, runsSpans, runsUnfinished,
