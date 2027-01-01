@@ -38,6 +38,7 @@ Nothing yet.
 - An answer that ran into its length limit counted as finished, and a file that was cut in half was saved as if it were whole.
 - The "prompt" way of calling tools was offered in the code but did nothing.
 - `read_artifact` could return a file from another chat.
+- A button pressed while a swarm was working could miss its click, because the page was redrawn between press and release. That included Stop.
 - A slow connection to the library for the 3D graph held up the start of the whole app.
 
 ## [1.2.0] - Unreleased
