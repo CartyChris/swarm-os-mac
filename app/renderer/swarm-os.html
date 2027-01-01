@@ -351,6 +351,7 @@ input[type=checkbox]{width:auto;accent-color:var(--accent);cursor:pointer}
 .dod>h4{margin:0 0 4px;font-size:12px;text-transform:uppercase;letter-spacing:.13em;color:var(--accent);display:flex;gap:8px;align-items:center}
 .dod-fold{padding:9px 14px}.dod-fold>summary{cursor:pointer;font-size:12.5px;color:var(--muted)}.dod-fold>summary svg{color:var(--green);vertical-align:-3px}.dod-fold[open]>summary{margin-bottom:12px}
 .dod .objective{margin:0 0 11px;font-size:13px;color:var(--text)}
+.runs-cards>.agent-card:not(.open){content-visibility:auto;contain-intrinsic-size:auto 128px}
 .fixes{margin-top:10px;font-size:12.5px;color:var(--muted)}.fixes summary{cursor:pointer}.fixes summary svg{width:13px;height:13px;vertical-align:-2px}.fixes ul{margin:6px 0 0;padding-left:18px;font-size:12px;overflow-wrap:anywhere}
 .art-check{display:inline-flex;vertical-align:-2px}.art-check svg{width:12px;height:12px}.art-check.ok,.dock-check.ok{color:var(--green)}.art-check.bad,.dock-check.bad{color:var(--danger)}
 .dod-item{display:grid;grid-template-columns:22px minmax(0,1fr) auto;gap:9px;align-items:start;padding:9px 0;border-top:1px solid var(--line)}
@@ -522,7 +523,7 @@ body[data-layout=simple] .msg{max-width:100%}
   .simple{--simple-pad:12px}.simple-bar{padding-block:10px}.simple-main{padding-block:18px 8px}
   .simple-composer{padding-block:8px 14px}
   .working-strip,.simple .working-strip{margin:0 12px;padding:6px 7px 6px 12px}
-  .working-strip .strip-chips{flex:0 1 auto;min-width:0;overflow:hidden}
+  .working-strip .strip-chips{flex:0 1 auto;min-width:0;overflow:hidden}.strip-chip{flex:none}.strip-calls{display:none}.strip-head>.nowrap{flex:none;max-width:60%}
   .strip-head{min-height:32px}.strip-chev{margin-left:auto}
   .dod-item{grid-template-columns:22px minmax(0,1fr)}.dod-item>.pill{grid-column:2;justify-self:start}
   .dod-foot{gap:4px 8px;line-height:1.5}
@@ -1097,12 +1098,12 @@ input:focus-visible,select:focus-visible,textarea:focus-visible{outline:none}
   input,select,textarea{font-size:16px}
   .page-head p{-webkit-line-clamp:2}
   /* One row that slides instead of three rows of buttons: the page below it is what someone came for. */
-  .page-head{flex-wrap:nowrap;flex-direction:column;align-items:stretch}
+  .page-head{flex-wrap:nowrap;flex-direction:column;align-items:stretch}.page-head>*{flex:none}
   .ph-actions,.board-bar>.board-row:last-child{flex-wrap:nowrap;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:none;margin-inline:-16px;padding-inline:16px}
   .board-bar>.board-row:last-child{margin-inline:-12px;padding-inline:12px}
   .ph-actions::-webkit-scrollbar,.board-bar>.board-row:last-child::-webkit-scrollbar{display:none}
   .ph-actions>*,.board-bar>.board-row:last-child>*{flex:none}
-  .metrics{grid-template-columns:repeat(auto-fit,minmax(78px,1fr));gap:7px}.metric{padding:9px 8px}.metric b{font-size:16px}.metric span{font-size:9.5px;letter-spacing:.04em;overflow-wrap:anywhere}
+  .metrics{grid-template-columns:repeat(auto-fit,minmax(78px,1fr));gap:7px}.metric{padding:9px 7px}.metric b{font-size:15px}.metric span{font-size:9.5px;letter-spacing:.04em;overflow-wrap:anywhere}
   .simple .chat-bar{padding-top:4px}.simple-foot{margin-top:5px}.simple-composer{padding-bottom:max(8px,env(safe-area-inset-bottom))}
   table.data{display:block;overflow-x:auto;-webkit-overflow-scrolling:touch}
 }
@@ -3659,7 +3660,6 @@ def main():
 if __name__ == '__main__':
     main()
 </script>
-<script defer src="https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.min.js" onerror="window.__THREE_FAILED=true"></script>
 <script>
 /* ============================================================================
    SWARM OS — Agentic Super Harness
@@ -11633,7 +11633,7 @@ function renderWorkingStrip(sw, busy) {
   return `<div class="working-strip ${open ? "open" : ""}">
     ${agents.length ? `<button class="strip-head" data-action="strip-toggle" aria-expanded="${open}" ${open ? `aria-controls="stripList"` : ""} title="${open ? "Hide the agents" : "Show what each agent is doing"}">` : `<div class="strip-head">`}
       ${busy ? `<span class="typing"><i></i><i></i><i></i></span>` : failed ? `<span class="pill warn">${failed} failed</span>` : `<span class="pill ok">done</span>`}
-      <span class="nowrap" style="font-size:12px">${agents.length ? `${done}/${agents.length} agents` : stripText()}${sw?.toolLog?.length ? ` · ${toolCount(sw)}` : ""}</span>
+      <span class="nowrap" style="font-size:12px">${agents.length ? `${done}/${agents.length} agents` : stripText()}${sw?.toolLog?.length ? `<span class="strip-calls"> · ${toolCount(sw)}</span>` : ""}</span>
       ${busy && RUN.waiting ? `<span class="nowrap subtle" id="waitNote" role="status">${esc(waitText())}</span>` : ""}
       <div class="strip-chips">
         ${agents.slice(-6).map(a => `<span class="strip-chip ${esc(a.status)}" title="${esc(ROLES[a.role]?.label || a.role)} · ${esc(a.ref || a.model)} · ${RUNS_LABEL[runsStatus(a)] || esc(a.status)}">${runsIcon(a.role)}</span>`).join("")}
@@ -12037,6 +12037,11 @@ async function testRunFiles(swarm) {
   const todo = runFiles(swarm).filter(a => a.check?.version !== a.version || !a.check.at).filter(a => { const k = artifactKind(a.language, a.name, a.content); return CHECK_RUNS.has(k) || CHECK_READS.has(k) }).slice(0, 8);
   for (const a of todo) { if (RUN.abort?.signal.aborted) return; RUN.toolNow = "a test of " + a.name; scheduleRender(); await artifactCheck(a, { signal: RUN.abort?.signal }).catch(() => null) }
   RUN.toolNow = "";
+}
+/* One chip per file under an answer: the newest version, whoever saved it. */
+function chipFiles(m, swarm) {
+  const by = new Map(); for (const a of [...(m.artifactIds || []).map(id => state.artifacts.find(x => x.id === id)).filter(Boolean), ...runFiles(swarm).slice(0, 24).reverse()]) by.set(a.name, a.id);
+  m.artifactIds = [...by.values()];
 }
 function fileFaults(swarm) { return runFiles(swarm).filter(a => a.check && a.check.version === a.version && !a.check.ok).map(a => ({ name: a.name, version: a.version, errors: a.check.errors || [] })) }
 function workEvidence(swarm, answer, summary) {
@@ -12753,6 +12758,7 @@ async function runOrchestrator(userText, attachments = [], { resume } = {}) {
   const settle = async () => {
   // The files first: they are what the check looks at.
   if (s.autoArtifacts) await artifactsFromMessage(assistant, session.id, swarm.id);
+  chipFiles(assistant, swarm);
   const whole = !["stopped", "budget", "error"].includes(stoppedReason);
   if (whole) await testRunFiles(swarm);
   // After an error or a used-up limit there is nothing finished to check, and checking would cost another call.
@@ -12790,6 +12796,7 @@ async function runOrchestrator(userText, attachments = [], { resume } = {}) {
       Object.assign(assistant, { content: was.content, artifactIds: was.artifactIds, model: was.model }); swarm.dod = assistant.dod = was.dod || swarm.dod; swarm.dodReport = assistant.dodReport = was.report;
       // A file that worked before and no longer does gets its earlier content back, as the newest version.
       for (const f of was.files) { const now = runFiles(swarm).find(x => x.name === f.name); if (now && now.id !== f.id && f.check?.ok && now.check?.ok === false) await addArtifact({ name: f.name, language: f.language, content: f.content, description: f.description, source: "restored", sessionId: f.sessionId, swarmId: f.swarmId, agentId: f.agentId }) }
+      chipFiles(assistant, swarm);
     };
     if (stoppedReason || !finalText.trim()) { note.result = stoppedReason === "stopped" ? "stopped" : "unfinished"; await back(); stoppedReason = null; break }      // the answer from before was whole: it stands
     assistant.content = finalText;
@@ -14550,10 +14557,12 @@ function artifactProbe(a, files, opt = {}) {
   const go = () => new Promise(done => {
     if (opt.signal?.aborted) return done({ stopped: true });
     const id = uid("probe"), f = document.createElement("iframe"), kind = artifactKind(a.language, a.name, a.content), most = clamp(Number(opt.seconds) || 8, 1, 30) * 1000;
-    let doc = artifactDoc(kind, a.content, a.name, files).html; doc = doc.includes(FRAME_SHIM) ? doc.replace(FRAME_SHIM, () => PROBE_SHIM + FRAME_SHIM) : PROBE_SHIM + doc;
+    const made = artifactDoc(kind, a.content, a.name, files); let doc = made.html; doc = doc.includes(FRAME_SHIM) ? doc.replace(FRAME_SHIM, () => PROBE_SHIM + FRAME_SHIM) : PROBE_SHIM + doc;
+    // The lines that the app puts on top do not count: a line number has to fit the file as it was written.
+    const extra = kind === "html" && !made.used.length ? doc.split("\n").length - String(a.content).split("\n").length : null;
     let over = false, t1, t2;
     const end = (r) => { if (over) return; over = true; clearTimeout(t1); clearTimeout(t2); removeEventListener("message", hear); opt.signal?.removeEventListener("abort", stop); f.remove(); done(r) }, stop = () => end({ stopped: true });
-    const hear = (e) => { if (e.source === f.contentWindow && e.data?.__swarmProbe === 1 && e.data.id === id) end(e.data) };
+    const hear = (e) => { if (e.source === f.contentWindow && e.data?.__swarmProbe === 1 && e.data.id === id) { if (Array.isArray(e.data.log)) for (const x of e.data.log) if (x?.[0] === "error") x[1] = String(x[1]).replace(/ \(line (\d+)\)$/, (_, n) => extra != null && n - extra > 0 ? " (line " + (n - extra) + ")" : ""); end(e.data) } };
     const ask = () => { clearTimeout(t1); setTimeout(() => { if (!over) f.contentWindow?.postMessage({ __swarmProbe: 1, id, script: opt.script ? String(opt.script).slice(0, 20000) : "" }, "*") }, kind === "react" ? 1200 : 450) };
     addEventListener("message", hear); opt.signal?.addEventListener("abort", stop);
     f.setAttribute("sandbox", "allow-scripts"); f.setAttribute("aria-hidden", "true"); f.inert = true; f.tabIndex = -1;      // inert: it cannot take the focus from someone who is typing
@@ -14575,7 +14584,9 @@ async function artifactCheck(a, opt = {}) {
     if (r.silent) c.errors.push("The page did not answer within " + r.silent + " seconds: an endless loop, or too much work at once.");
     else {
       const uniq = (k) => [...new Set((r.log || []).filter(x => x?.[0] === k).map(x => String(x[1])))];
-      c.errors.push(...uniq("error").slice(0, 10)); c.warnings.push(...uniq("missing").slice(0, 8), ...uniq("warn").slice(0, 4));
+      // Things the frame forbids and a real window allows are no fault of the page.
+      const only = (x) => /SecurityError|allow-same-origin|sandboxed/i.test(x);
+      c.errors.push(...uniq("error").filter(x => !only(x)).slice(0, 10)); c.warnings.push(...uniq("error").filter(only).slice(0, 2).map(x => "Blocked in the test, works in a window of its own: " + x.replace(/^Uncaught\s+/, "").slice(0, 160)),...uniq("missing").slice(0, 8), ...uniq("warn").slice(0, 4));
       if (r.blank && !r.hidden) c.errors.push("The page is blank: no text, no picture, nothing drawn.");
       if (r.wide > 8) c.warnings.push("At phone width (390 px) it is " + Math.round(r.wide) + " px too wide and scrolls sideways.");
       c.title = String(r.title || "").slice(0, 200); c.text = String(r.text || ""); c.buttons = (r.buttons || []).map(String); c.log = uniq("log").slice(0, 10);
@@ -16975,7 +16986,15 @@ function drawGraph() {
   const c = $("#graphCanvas"); if (!c) return;
   const data = buildGraphData();
   if (window.THREE && !window.__THREE_FAILED) { try { return drawThree(data, c) } catch (e) { console.warn("Three.js graph unavailable, using 2D:", e.message) } }
-  drawGraph2D(data, c);
+  drawGraph2D(data, c); threeLoad();
+}
+/* The 3D graph's library is fetched the first time the graph is on screen, so a slow network never holds up the start. Until it is here, and without it, the graph is drawn flat. */
+function threeLoad() {
+  if (window.THREE || window.__THREE_FAILED || threeLoad.asked) return;
+  const s = document.createElement("script"); threeLoad.asked = true; s.async = true; s.src = "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.min.js";
+  s.onload = () => { const c = $("#graphCanvas"); if (!c || !window.THREE) return; c.replaceWith(c.cloneNode()); drawGraph() };      // a canvas that was drawn flat cannot turn 3D
+  s.onerror = () => { window.__THREE_FAILED = true };
+  document.head.append(s);
 }
 let threeCtx = null;
 function drawThree(data, canvas) {
@@ -22027,7 +22046,7 @@ window.SWARM = {
 Object.assign(window.SWARM, {
   automationTick, dispatchTool,
   ctxFit, ctxClip, ctxShrink, ctxToolText, ctxRecall, ctxWindow, ctxPrepare, ctxTrail, ctxWrapUp, ctxLearn, CTX_STORE, CTX_LEARNED, handoffBrief, handoffJoin, agentSpec, runAgentTool, stopRun, unblockTool, unblockOn, unblockName, orchestratorTools, agentToolset,
-  agentNow, runRecord, recallRun, uncovered, workEvidence, lightDoD, testRunFiles, artifactFind, editText, artifactLint, artifactCheck, artifactProbe, artifactTool,
+  currentSwarm, newSession, drawGraph, agentNow, runRecord, recallRun, uncovered, workEvidence, lightDoD, testRunFiles, artifactFind, editText, artifactLint, artifactCheck, artifactProbe, artifactTool,
   cutJoin, toolCallsIn, toolsAsText, toolTurnsAsText, toolWay, looseJson, TOOLS_OFF, enginePlan, engineStep, engineRunGraph, engineLimits, engineLimitHit, engineCandidates, engineRanking, engineNextRound, engineBestOf, engineRefine,
 
   runsStop, runsRetry, runsContinue, runsWorkLog, runsSpans, runsUnfinished,
