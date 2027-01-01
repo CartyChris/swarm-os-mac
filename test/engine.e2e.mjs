@@ -154,6 +154,28 @@ test("the strip shows each agent and what it is doing, on a phone too", { skip }
   await page.click(".strip-head"); assert.equal(await page.locator(".strip-list").count(), 0); await page.setViewportSize({ width: 1280, height: 860 });
 });
 
+test("what you add while it works reaches the swarm before its next step, and stays in the chat", { skip }, async () => {
+  await set({ requireDoD: false }); let go; const wait = new Promise((r) => (go = r));
+  const user = (b) => b.messages.filter((m) => m.role === "user").map((m) => m.content).join("\n"), lead = (b) => b.tools?.some((t) => t.function.name === "spawn_swarm");
+  reply = async (b) => lead(b) ? (toolsSoFar(b) ? { text: "Done." } : { call: { name: "spawn_swarm", args: { agents: [{ role: "coder", name: "Ada", task: "Write the parser" }] } } }) : /in Python/.test(user(b)) ? { text: "python parser" } : (await wait, { text: "js parser" });
+  const p = page.evaluate(() => SWARM.runOrchestrator("write a parser")); await page.waitForFunction(() => SWARM.currentSwarm()?.agents[0]?.status === "running");
+  await page.fill("#chatInput", "Write it in Python instead"); await page.press("#chatInput", "Enter");
+  await page.click('[data-action="chat-qtell"]'); assert.equal(await page.locator(".chat-att.queued").count(), 0); assert.match(await page.innerText(".added"), /You added, it reads this before its next step\s+Write it in Python instead/);
+  go(); await p; assert.equal(await page.innerText(".msg.assistant:last-of-type .added"), (await page.innerText(".msg.assistant:last-of-type .added")).replace(/, it reads.*/, ""));
+  assert.match(user(calls.filter(lead).at(-1)), /THE USER ADDED THIS WHILE YOU WORKED[\s\S]*in Python/); assert.equal(await page.evaluate(() => SWARM.currentSwarm().agents[0].output), "python parser");
+  const seen = calls.length; reply = () => ({ text: "Sure." }); await run("and now tests", { fresh: false }); assert.match(user(calls[seen]), /write a parser\s+Write it in Python instead/, "the next question knows it was said");
+});
+
+test("what you add too late is sent as a message of its own, never lost", { skip }, async () => {
+  let go; const wait = new Promise((r) => (go = r)); reply = async (b) => isCheck(b) ? (await wait, marks("met")) : { text: "Done." };
+  await set({ dodFixRounds: 0 }); reply = ((was) => async (b) => !isCheck(b) && b.tools && !toolsSoFar(b) && /write it/.test(JSON.stringify(b.messages.at(-1))) ? done("It is written") : was(b))(reply);
+  const p = page.evaluate(() => SWARM.runOrchestrator("write it")); await page.waitForFunction(() => SWARM.currentSession().messages.at(-1).content === "Done.");
+  while (!calls.some(isCheck)) await new Promise((r) => setTimeout(r, 30));
+  await page.fill("#chatInput", "Also add a title"); await page.press("#chatInput", "Enter"); await page.click('[data-action="chat-qtell"]'); go(); await p;
+  await page.waitForFunction(() => !SWARM.RUN.active && SWARM.currentSession().messages.length === 4, null, { timeout: 8000 });
+  assert.deepEqual(await page.evaluate(() => SWARM.currentSession().messages.map((m) => [m.role, m.role === "user" ? m.content : !!m.added])), [["user", "write it"], ["assistant", false], ["user", "Also add a title"], ["assistant", false]]);
+});
+
 test("a button pressed while the page is being redrawn still works", { skip }, async () => {
   await set({ requireDoD: false }); let go; const wait = new Promise((r) => (go = r)); reply = async () => (await wait, { text: "late" });
   const p = page.evaluate(() => { window.redraw = setInterval(() => SWARM.render(), 40); return SWARM.runOrchestrator("slow"); });
