@@ -113,7 +113,7 @@ function appTests(engineName, browser) {
       await show(page, "advanced", view);
       await page.waitForTimeout(120);
       await phoneChrome(page, p);
-      await page.screenshot({ path: path.join(outDir, `${engineName}-view-${view}.png`) });
+      await page.screenshot({ path: path.join(outDir, `${engineName}-view-${view}.jpg`), type: "jpeg", quality: 60, scale: "css" });
       const r = await page.evaluate(() => {
         const page = document.scrollingElement, stage = document.querySelector("#stage"), bar = document.querySelector(".topbar");
         stage.scrollTop = stage.scrollHeight;
@@ -123,7 +123,7 @@ function appTests(engineName, browser) {
         page.scrollTop = 400;
         return { pageMoved: page.scrollTop, barTop: bar.getBoundingClientRect().top, wide: Math.max(page.scrollWidth - innerWidth, stage.scrollWidth - stage.clientWidth), hidden: Math.round(lowest - nav.top), cut };
       });
-      await page.screenshot({ path: path.join(outDir, `${engineName}-view-${view}-end.png`) });
+      await page.screenshot({ path: path.join(outDir, `${engineName}-view-${view}-end.jpg`), type: "jpeg", quality: 60, scale: "css" });
       await page.evaluate(() => document.getElementById("fake-phone").remove());
       if (r.pageMoved) problems.push(`${view}: the whole page scrolls`);
       if (r.barTop !== 0) problems.push(`${view}: the top bar moved to ${r.barTop}`);
@@ -154,7 +154,7 @@ function appTests(engineName, browser) {
         await page.evaluate(() => { window.__keys = 380; visualViewport.dispatchEvent(new Event("resize")); });
         await page.waitForTimeout(200);
         const r = await page.evaluate((header) => ({ head: document.querySelector(header).getBoundingClientRect().top, box: document.querySelector("#chatInput").getBoundingClientRect(), nav: document.querySelector("#mobileNav").getClientRects().length, left: innerHeight - window.__keys }), layout === "simple" ? ".simple-bar" : ".topbar");
-        await page.screenshot({ path: path.join(outDir, `${engineName}-keyboard-${layout}-${view}.png`) });
+        await page.screenshot({ path: path.join(outDir, `${engineName}-keyboard-${layout}-${view}.jpg`), type: "jpeg", quality: 60, scale: "css" });
         assert.equal(r.head, 0, `${view}: header moved`);
         assert.ok(r.box.top >= p.sat && r.box.bottom <= r.left + 1, `${view}: the message box is at ${Math.round(r.box.top)} to ${Math.round(r.box.bottom)}, the keyboard starts at ${r.left}`);
         assert.equal(r.nav, 0, `${view}: the bottom bar sits on the keyboard`);
