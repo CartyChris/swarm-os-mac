@@ -95,7 +95,8 @@ a{color:var(--blue)}
 :root{--side-w:220px;--top-h:52px}
 /* A Home Screen app on iPhone draws under the clock and over the home bar. Whatever touches an edge of the screen
    leaves that edge's room itself, through these four, so a test can stand in for a phone by setting them. */
-:root{--sat:env(safe-area-inset-top,0px);--sar:env(safe-area-inset-right,0px);--sab:env(safe-area-inset-bottom,0px);--sal:env(safe-area-inset-left,0px)}
+:root{--sat:env(safe-area-inset-top,0px);--sar:env(safe-area-inset-right,0px);--sab:env(safe-area-inset-bottom,0px);--sal:env(safe-area-inset-left,0px);
+  --nav-pad:max(6px,min(var(--sab),14px),var(--sab) - 14px)}
 html{scroll-padding-top:calc(var(--top-h) + var(--sat))}
 @media (display-mode:standalone){html,body{overscroll-behavior-y:none}}
 html[data-side=collapsed]{--side-w:62px}
@@ -450,13 +451,13 @@ canvas.spark{width:100%;height:140px;display:block;border:1px solid var(--line);
   .topbar .top-menu{display:grid}
   .top-status .nowrap{display:none}
   .topbar{padding:var(--sat) max(10px,var(--sar)) 0 max(10px,var(--sal));gap:6px}
-  .stage{padding:12px 12px calc(68px + max(6px,var(--sab) - 14px))}
+  .stage{padding:12px 12px calc(68px + var(--nav-pad))}
   .side-panel{position:static}
   .grid.view-fit{height:auto;display:grid}
   .view-fit .chat-shell{height:auto;min-height:64dvh}
   .view-fit .messages{max-height:62dvh}
   .mobile-nav{display:flex;position:fixed;left:0;right:0;bottom:0;z-index:35;background:var(--panel2);
-    border-top:1px solid var(--line);backdrop-filter:blur(var(--blur));padding:6px max(6px,var(--sar)) max(6px,var(--sab) - 14px) max(6px,var(--sal));gap:3px;justify-content:space-around}
+    border-top:1px solid var(--line);backdrop-filter:blur(var(--blur));padding:6px max(6px,var(--sar)) var(--nav-pad) max(6px,var(--sal));gap:3px;justify-content:space-around}
   .mobile-nav button{position:relative;flex:1;display:grid;gap:2px;justify-items:center;font-size:10px;color:var(--muted);padding:6px 2px;border-radius:10px}
   .mobile-nav button.active{color:var(--accent);background:var(--panel3)}
   .mobile-nav .glyph{font-size:17px}
@@ -528,7 +529,7 @@ button.strip-head{cursor:pointer}.strip-chev{display:inline-flex;color:var(--mut
 .strip-chip.failed{border-color:color-mix(in srgb,var(--danger) 55%,transparent)}
 body[data-layout=simple] .msg{max-width:100%}
 @media(max-width:700px){
-  .simple{--simple-pad:12px}.simple-bar{padding-block:10px}.simple-main{padding-block:18px 8px}
+  .simple{--simple-pad:12px}.simple-bar{padding-block:calc(10px + var(--sat)) 10px}.simple-main{padding-block:18px 8px}
   .simple-composer{padding-block:8px 14px}
   .working-strip,.simple .working-strip{margin:0 12px;padding:6px 7px 6px 12px}
   .working-strip .strip-chips{flex:0 1 auto;min-width:0;overflow:hidden}.strip-chip{flex:none}.strip-calls{display:none}.strip-head>.nowrap{flex:none;max-width:60%}
@@ -602,7 +603,7 @@ body:has(>.dock-pill:not([hidden])) .stage:not(:has(>.view-fit)){padding-bottom:
 .art-card .art-txt b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .art-card .art-txt span{font-size:12px;color:var(--muted)}
 .art-card .art-go{font-size:12px;font-weight:700;color:var(--accent);white-space:nowrap}
-@media (max-width:899px){.dock{left:0;width:auto;padding-left:var(--sal)}.dock-pill{bottom:calc(70px + max(6px,var(--sab) - 14px))}}
+@media (max-width:899px){.dock{left:0;width:auto;padding-left:var(--sal)}.dock-pill{bottom:calc(70px + var(--nav-pad))}}
 /* Two versions of an artifact next to each other */
 .cmp{position:fixed;inset:0;z-index:92;display:flex;flex-direction:column;background:var(--bg);color:var(--text);padding:var(--sat) var(--sar) var(--sab) var(--sal)}
 .cmp[hidden],.cmp [hidden]{display:none}
