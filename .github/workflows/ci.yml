@@ -66,18 +66,6 @@ jobs:
         env:
           CHROME_PATH: /usr/bin/google-chrome
           REQUIRE_ENGINES: "1"
-      - name: The same test fails on main's layout (temporary, removed before merge)
-        run: |
-          git fetch --depth=1 origin main
-          git show FETCH_HEAD:app/renderer/swarm-os.html > "$RUNNER_TEMP/old.html"
-          if APP_HTML="$RUNNER_TEMP/old.html" PHONE_SHOTS=test-results/phone/before npm run test:phone; then echo "the old layout passed, so the test proves nothing"; exit 1; fi
-        env:
-          CHROME_PATH: /usr/bin/google-chrome
-          REQUIRE_ENGINES: "1"
-        if: always()
-      - name: Print the pictures into the log (temporary, removed before merge)
-        if: always()
-        run: find test-results/phone -name '*.jpg' | sort | while read -r f; do echo "@@SHOT $f $(base64 -w0 "$f")"; done
       - name: Keep the pictures
         if: always()
         uses: actions/upload-artifact@v4
