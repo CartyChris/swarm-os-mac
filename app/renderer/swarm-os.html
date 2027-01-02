@@ -1255,11 +1255,11 @@ html[data-glass] .board-col{box-shadow:0 1px 2px rgba(0,0,0,.08)}
   .stage>.view-fit>.chat-layout{display:block;height:auto}
   .stage>.view-fit .chat-shell{min-height:0}
   .stage>.view-fit>.chat-layout>.chat-shell{height:100%}
-  .stage>.view-fit>.chat-layout>.side-panel{margin-top:var(--gap);padding-bottom:calc(68px + var(--nav-pad))}
+  .stage>.view-fit>.chat-layout>.side-panel{max-height:none;overflow:visible;margin-top:var(--gap);padding-bottom:calc(68px + var(--nav-pad))}
   .stage>.view-fit .messages{max-height:none;min-height:0}
   .stage>.view-fit .composer{padding:8px 10px;gap:6px}
   .stage>.view-fit .composer textarea{min-height:68px;max-height:30dvh}
-  .stage>.view-fit .composer-row{flex-wrap:nowrap;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:none}
+  .stage>.view-fit .composer-row{flex-wrap:nowrap;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:none;padding-right:22px;-webkit-mask-image:linear-gradient(90deg,#000 calc(100% - 22px),transparent);mask-image:linear-gradient(90deg,#000 calc(100% - 22px),transparent)}
   .stage>.view-fit .composer-row::-webkit-scrollbar{display:none}
   .stage>.view-fit .composer-row>*{flex:none}
   .stage>.view-fit .composer-row>select{flex:1 0 auto!important;min-width:0!important;width:auto}
