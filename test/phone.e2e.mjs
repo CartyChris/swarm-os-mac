@@ -67,13 +67,13 @@ async function open(browser, t, name) {
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
   await page.goto(base);
-  await page.waitForFunction(() => document.querySelector("#app")?.children.length > 0);
+  await page.waitForFunction(() => window.SWARM?.state?.ready, null, { timeout: 30000 });
   await page.addStyleTag({ content: `:root{--sat:${p.sat}px!important;--sar:${p.sar}px!important;--sab:${p.sab}px!important;--sal:${p.sal}px!important}*{animation:none!important;transition:none!important}` });
   return { page, p, errors };
 }
 
 const show = (page, layout, view) => page.evaluate(([layout, view]) => {
-  state.layout = layout; if (view) state.view = view; state.sideDrawer = false; state.chatsOpen = false; render(); window.scrollTo(0, 0);
+  Object.assign(SWARM.state, { layout, view, sideDrawer: false, chatsOpen: false }); SWARM.render(); window.scrollTo(0, 0);
 }, [layout, view]);
 
 /** Controls that the phone's own furniture lies on. Rows that slide sideways may run past the side edges. */
@@ -124,11 +124,11 @@ for (const [engineName, engine, options] of [["chromium", chromium, { executable
 
       await show(page, "advanced", "providers");
       if (p.width <= 940) {
-        await page.evaluate(() => { state.sideDrawer = true; render(); });
+        await page.evaluate(() => { SWARM.state.sideDrawer = true; SWARM.render(); });
         await shot("menu");
         await check("menu", ".side-top button, .side-new");
       }
-      await page.evaluate(() => { state.sideDrawer = false; state.chatsOpen = true; render(); });
+      await page.evaluate(() => { SWARM.state.sideDrawer = false; SWARM.state.chatsOpen = true; SWARM.render(); });
       await shot("chats");
       await check("chat list", ".chats-drawer .chats-head button");
 
