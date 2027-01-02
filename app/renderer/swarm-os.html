@@ -93,11 +93,16 @@ a{color:var(--blue)}
 
 /* ---------- layout: shell = side menu + (top bar, stage) ---------- */
 :root{--side-w:220px;--top-h:52px}
+/* A Home Screen app on iPhone draws under the clock and over the home bar. Whatever touches an edge of the screen
+   leaves that edge's room itself, through these four, so a test can stand in for a phone by setting them. */
+:root{--sat:env(safe-area-inset-top,0px);--sar:env(safe-area-inset-right,0px);--sab:env(safe-area-inset-bottom,0px);--sal:env(safe-area-inset-left,0px)}
+html{scroll-padding-top:calc(var(--top-h) + var(--sat))}
+@media (display-mode:standalone){html,body{overscroll-behavior-y:none}}
 html[data-side=collapsed]{--side-w:62px}
 .shell{min-height:100dvh;display:grid;grid-template-columns:var(--side-w) minmax(0,1fr)}
 .main{min-width:0;display:flex;flex-direction:column}
 .stage{padding:var(--pad);max-width:var(--maxw);margin:0 auto;width:100%;display:grid;grid-template-columns:minmax(0,1fr);gap:var(--gap);align-content:start;min-width:0}
-.side{position:sticky;top:0;height:100dvh;display:flex;flex-direction:column;gap:8px;padding:10px 9px;border-right:1px solid var(--line);
+.side{position:sticky;top:0;height:100dvh;display:flex;flex-direction:column;gap:8px;padding:calc(10px + var(--sat)) 9px calc(10px + var(--sab)) max(9px,var(--sal));border-right:1px solid var(--line);
   background:color-mix(in srgb,var(--bg) 86%,transparent);backdrop-filter:blur(var(--blur));overflow:hidden auto;z-index:40;scrollbar-width:none}
 .logo{width:44px;height:44px;border-radius:14px;background:linear-gradient(135deg,var(--accent),var(--blue));
   display:grid;place-items:center;font-weight:900;letter-spacing:-.08em;color:var(--on-logo,#08101c);box-shadow:var(--glow);
@@ -135,7 +140,7 @@ html[data-side=collapsed] .side-top{flex-direction:column;gap:6px}
 html[data-side=collapsed] .side-toggle{margin:0}
 html[data-side=collapsed] .side-new,html[data-side=collapsed] .gnav button,html[data-side=collapsed] .side-link,html[data-side=collapsed] .side-status{justify-content:center;padding-left:0;padding-right:0}
 html[data-side=collapsed] .badge{position:absolute;top:2px;right:3px;margin:0;min-width:15px;padding:0 4px;font-size:9px}
-.topbar{position:sticky;top:0;z-index:30;display:flex;align-items:center;gap:10px;padding:0 var(--pad);height:var(--top-h);border-bottom:1px solid var(--line);
+.topbar{position:sticky;top:0;z-index:30;display:flex;align-items:center;gap:10px;padding:var(--sat) max(var(--pad),var(--sar)) 0 max(var(--pad),var(--sal));height:calc(var(--top-h) + var(--sat));flex:none;border-bottom:1px solid var(--line);
   background:color-mix(in srgb,var(--bg) 80%,transparent);backdrop-filter:blur(var(--blur))}
 .topbar .top-menu{display:none}
 .subtabs{display:flex;gap:3px;overflow-x:auto;scrollbar-width:none;flex:1;min-width:0;height:100%;align-items:center}
@@ -161,7 +166,7 @@ html[data-side=collapsed] .badge{position:absolute;top:2px;right:3px;margin:0;mi
 .ph-actions{display:flex;gap:6px;flex-wrap:wrap}
 .ph-actions .btn{padding:7px 11px;font-size:12px}
 /* Chat views fill the window: the composer is always on screen, only the messages scroll. */
-.grid.view-fit{height:calc(100dvh - var(--top-h) - var(--pad) * 2);display:flex;flex-direction:column}
+.grid.view-fit{height:calc(100dvh - var(--top-h) - var(--sat) - var(--pad) * 2);display:flex;flex-direction:column}
 .view-fit>.chat-layout,.view-fit>.chat-shell{flex:1;min-height:0}
 .view-fit .chat-layout{height:100%}
 @media(min-width:1181px){.view-fit .chat-layout{grid-template-rows:minmax(0,1fr)}}      /* a definite row: a long chat is not measured in full on every render */
@@ -292,7 +297,7 @@ input[type=checkbox]{width:auto;accent-color:var(--accent);cursor:pointer}
 .chat-layout{display:grid;grid-template-columns:minmax(0,1fr) 336px;gap:var(--gap);align-items:start}
 @media(max-width:1180px){.chat-layout{grid-template-columns:minmax(0,1fr)}}
 /* One column: the chat keeps the window and the side cards follow below it, instead of sharing one height. */
-@media(min-width:941px) and (max-width:1180px){.view-fit>.chat-layout{flex:none;height:auto}.view-fit .chat-layout>.chat-shell{height:max(440px,calc(100dvh - var(--top-h) - 190px))}}
+@media(min-width:941px) and (max-width:1180px){.view-fit>.chat-layout{flex:none;height:auto}.view-fit .chat-layout>.chat-shell{height:max(440px,calc(100dvh - var(--top-h) - var(--sat) - 190px))}}
 .chat-shell{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);display:flex;flex-direction:column;
   min-height:60dvh;overflow:hidden;box-shadow:var(--shadow);backdrop-filter:blur(var(--blur))}
 .messages{flex:1;overflow:auto;padding:var(--pad);display:grid;grid-template-columns:minmax(0,1fr);gap:14px;align-content:start;max-height:64dvh;scroll-behavior:smooth}
@@ -439,19 +444,19 @@ canvas.spark{width:100%;height:140px;display:block;border:1px solid var(--line);
 
 @media(max-width:940px){
   .shell{grid-template-columns:minmax(0,1fr)}
-  .side{position:fixed;left:0;top:0;bottom:0;width:260px;transform:translateX(-105%);transition:transform .2s ease;box-shadow:18px 0 60px rgba(0,0,0,.45)}
+  .side{position:fixed;left:0;top:0;bottom:0;width:calc(260px + var(--sal));height:auto;transform:translateX(-105%);transition:transform .2s ease;box-shadow:18px 0 60px rgba(0,0,0,.45)}
   html[data-side=drawer] .side{transform:none}
   html[data-side=drawer] .side-label,html[data-side=drawer] .side-name{display:inline}
   .topbar .top-menu{display:grid}
   .top-status .nowrap{display:none}
-  .topbar{padding:0 10px;gap:6px}
-  .stage{padding:12px 12px 86px}
+  .topbar{padding:var(--sat) max(10px,var(--sar)) 0 max(10px,var(--sal));gap:6px}
+  .stage{padding:12px 12px calc(68px + max(6px,var(--sab) - 14px))}
   .side-panel{position:static}
   .grid.view-fit{height:auto;display:grid}
   .view-fit .chat-shell{height:auto;min-height:64dvh}
   .view-fit .messages{max-height:62dvh}
   .mobile-nav{display:flex;position:fixed;left:0;right:0;bottom:0;z-index:35;background:var(--panel2);
-    border-top:1px solid var(--line);backdrop-filter:blur(var(--blur));padding:6px 6px calc(6px + env(safe-area-inset-bottom));gap:3px;justify-content:space-around}
+    border-top:1px solid var(--line);backdrop-filter:blur(var(--blur));padding:6px max(6px,var(--sar)) max(6px,var(--sab) - 14px) max(6px,var(--sal));gap:3px;justify-content:space-around}
   .mobile-nav button{position:relative;flex:1;display:grid;gap:2px;justify-items:center;font-size:10px;color:var(--muted);padding:6px 2px;border-radius:10px}
   .mobile-nav button.active{color:var(--accent);background:var(--panel3)}
   .mobile-nav .glyph{font-size:17px}
@@ -462,11 +467,11 @@ canvas.spark{width:100%;height:140px;display:block;border:1px solid var(--line);
    One column, one box. The advanced console is one keystroke away, so nothing
    here needs to compete for room with it. */
 body[data-layout=simple] .mobile-nav{display:none!important}
-.simple{--simple-w:clamp(900px,60vw,1120px);--simple-pad:18px;--simple-gutter:max(var(--simple-pad),calc((100% - var(--simple-w)) / 2 + var(--simple-pad)));
+.simple{--simple-w:clamp(900px,60vw,1120px);--simple-pad:max(18px,var(--sal),var(--sar));--simple-gutter:max(var(--simple-pad),calc((100% - var(--simple-w)) / 2 + var(--simple-pad)));
   container:simple / inline-size;min-height:100dvh;display:flex;flex-direction:column;width:100%;min-width:0;overflow-x:hidden}
 .simple>*{flex:none}
 /* The bars and the scroll area span the whole window; --simple-gutter centres what is inside them. */
-.simple-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px var(--simple-gutter);min-width:0;
+.simple-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:calc(12px + var(--sat)) var(--simple-gutter) 12px;min-width:0;
   border-bottom:1px solid var(--line);background:color-mix(in srgb,var(--bg) 84%,transparent);
   backdrop-filter:blur(var(--blur));position:sticky;top:0;z-index:20}
 .simple-model{min-width:0;width:230px;max-width:230px;font-size:12px;padding:6px 9px}
@@ -543,10 +548,10 @@ body[data-layout=simple] .msg{max-width:100%}
 body.dock-open #app,body.dock-open #mobileNav{margin-right:var(--dock-fit)}
 /* An open dock takes about half the window, so the rules for narrow windows apply on wide ones too. */
 @media(max-width:2200px){body.dock-open .ticker{display:none}body.dock-open .chat-layout{grid-template-columns:minmax(0,1fr)}
-  body.dock-open .view-fit .chat-layout{flex:none;height:auto}body.dock-open .view-fit .chat-layout>.chat-shell{height:max(440px,calc(100dvh - var(--top-h) - 220px))}}
+  body.dock-open .view-fit .chat-layout{flex:none;height:auto}body.dock-open .view-fit .chat-layout>.chat-shell{height:max(440px,calc(100dvh - var(--top-h) - var(--sat) - 220px))}}
 body.dock-resizing,body.dock-resizing *{cursor:col-resize!important;user-select:none}
 body.dock-resizing .dock-frame{pointer-events:none}
-.dock{position:fixed;top:0;right:0;bottom:0;width:var(--dock-fit);z-index:60;display:flex;flex-direction:column;background:var(--panel2);border-left:1px solid var(--line2);box-shadow:-18px 0 60px rgba(0,0,0,.35);backdrop-filter:blur(var(--blur))}
+.dock{position:fixed;top:0;right:0;bottom:0;width:var(--dock-fit);z-index:60;display:flex;flex-direction:column;background:var(--panel2);border-left:1px solid var(--line2);box-shadow:-18px 0 60px rgba(0,0,0,.35);backdrop-filter:blur(var(--blur));padding:var(--sat) var(--sar) var(--sab) 0}
 .dock[hidden]{display:none}
 .dock.full{left:0;width:auto;z-index:90}
 .dock-grip{position:absolute;left:-4px;top:0;bottom:0;width:8px;cursor:col-resize;z-index:2}
@@ -584,8 +589,8 @@ body.dock-resizing .dock-frame{pointer-events:none}
 .dock-pill{position:fixed;right:16px;bottom:18px;z-index:70;display:inline-flex;gap:8px;align-items:center;font:700 12.5px var(--font);color:var(--text);background:var(--panel2);border:1px solid var(--line2);border-radius:999px;padding:10px 15px;box-shadow:var(--shadow);cursor:pointer;max-width:70vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .dock-pill[hidden],body:has(.side-scrim)>.dock-pill{display:none}
 /* In the simple window the corner belongs to the message box until there is a margin beside it. */
-@media(max-width:1240px){body[data-layout=simple] .dock-pill{top:70px;bottom:auto;left:max(12px,calc((100vw - 900px) / 2 + 18px));right:auto;padding:5px 12px;font-size:12px}}
-@media(max-width:700px){body[data-layout=simple] .dock-pill{top:66px}}
+@media(max-width:1240px){body[data-layout=simple] .dock-pill{top:calc(70px + var(--sat));bottom:auto;left:max(12px,calc((100vw - 900px) / 2 + 18px));right:auto;padding:5px 12px;font-size:12px}}
+@media(max-width:700px){body[data-layout=simple] .dock-pill{top:calc(66px + var(--sat))}}
 /* Room at the end of a page, so the last row can be scrolled out from under the pill. */
 body:has(>.dock-pill:not([hidden])) .stage:not(:has(>.view-fit)){padding-bottom:76px}
 @media(max-width:899px){body:has(>.dock-pill:not([hidden])) .stage:not(:has(>.view-fit)){padding-bottom:142px}}
@@ -597,9 +602,9 @@ body:has(>.dock-pill:not([hidden])) .stage:not(:has(>.view-fit)){padding-bottom:
 .art-card .art-txt b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .art-card .art-txt span{font-size:12px;color:var(--muted)}
 .art-card .art-go{font-size:12px;font-weight:700;color:var(--accent);white-space:nowrap}
-@media (max-width:899px){.dock{left:0;width:auto}.dock-pill{bottom:84px}}
+@media (max-width:899px){.dock{left:0;width:auto;padding-left:var(--sal)}.dock-pill{bottom:calc(70px + max(6px,var(--sab) - 14px))}}
 /* Two versions of an artifact next to each other */
-.cmp{position:fixed;inset:0;z-index:92;display:flex;flex-direction:column;background:var(--bg);color:var(--text)}
+.cmp{position:fixed;inset:0;z-index:92;display:flex;flex-direction:column;background:var(--bg);color:var(--text);padding:var(--sat) var(--sar) var(--sab) var(--sal)}
 .cmp[hidden],.cmp [hidden]{display:none}
 .cmp:focus-visible,.cmp [tabindex="-1"]:focus-visible{outline:none}
 .cmp-head{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;padding:10px 14px;border-bottom:1px solid var(--line);background:var(--panel2)}
@@ -635,7 +640,7 @@ body:has(>.dock-pill:not([hidden])) .stage:not(:has(>.view-fit)){padding-bottom:
 .sr-only{position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 :is(.dock,.chats-drawer,.side):focus-visible{outline:none}
 .chats-scrim{position:fixed;inset:0;z-index:74;background:rgba(0,0,0,.35)}
-.chats-drawer{position:fixed;top:0;left:0;bottom:0;width:min(340px,88vw);z-index:75;display:flex;flex-direction:column;background:var(--panel2);border-right:1px solid var(--line2);box-shadow:18px 0 60px rgba(0,0,0,.4);backdrop-filter:blur(var(--blur))}
+.chats-drawer{position:fixed;top:0;left:0;bottom:0;width:min(340px + var(--sal),88vw);padding:var(--sat) 0 var(--sab) var(--sal);z-index:75;display:flex;flex-direction:column;background:var(--panel2);border-right:1px solid var(--line2);box-shadow:18px 0 60px rgba(0,0,0,.4);backdrop-filter:blur(var(--blur))}
 .chats-head{display:flex;justify-content:space-between;align-items:center;padding:14px 12px 10px;font-size:15px}
 .chats-list{flex:1;overflow:auto;padding:0 8px 12px}
 .chat-group{margin:6px 0 10px}.chat-group-h,.chat-group summary{font:700 11px var(--font);text-transform:uppercase;letter-spacing:.08em;color:var(--muted);padding:6px 6px;cursor:default}
@@ -919,7 +924,7 @@ html[data-theme=paper] .rt-chart,html[data-theme=light] .rt-chart,html[data-them
 .board-table tbody tr{cursor:pointer}.board-table tbody tr:hover{background:var(--panel2)}
 .board-table .num{text-align:right;font-variant-numeric:tabular-nums}.board-table th.num button{justify-content:flex-end}
 .board-table td.board-tasktd{max-width:300px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.board-drawer{position:fixed;top:0;right:0;bottom:0;width:min(480px,100vw);z-index:900;overflow:auto;overscroll-behavior:contain;background:var(--panel);background-color:var(--bg);border-left:1px solid var(--line2);box-shadow:-24px 0 60px rgba(0,0,0,.35);padding:16px;display:grid;gap:14px;align-content:start}
+.board-drawer{position:fixed;top:0;right:0;bottom:0;width:min(480px,100vw);z-index:900;overflow:auto;overscroll-behavior:contain;background:var(--panel);background-color:var(--bg);border-left:1px solid var(--line2);box-shadow:-24px 0 60px rgba(0,0,0,.35);padding:calc(16px + var(--sat)) max(16px,var(--sar)) calc(16px + var(--sab)) 16px;display:grid;gap:14px;align-content:start}
 .board-drawer h4{margin:0 0 4px;font-size:12px;color:var(--muted);font-weight:600}
 .board-drawer section{min-width:0}
 .board-drawer .board-out{max-height:46dvh;overflow:auto;border:1px solid var(--line);border-radius:12px;background:var(--panel2);padding:10px 12px;font-size:13px;overflow-wrap:anywhere}
@@ -1031,7 +1036,7 @@ input:focus-visible,select:focus-visible,textarea:focus-visible{outline:none}
 .shell-empty-actions{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;margin-top:10px}
 
 /* ---- toasts ---- */
-#toast.toast{left:auto;right:max(18px,env(safe-area-inset-right));bottom:calc(18px + var(--lift,0px) + env(safe-area-inset-bottom));transform:none;display:grid;gap:8px;justify-items:end;
+#toast.toast{left:auto;right:max(18px,var(--sar));bottom:calc(18px + var(--lift,0px) + var(--sab));transform:none;display:grid;gap:8px;justify-items:end;
   width:min(380px,calc(100vw - 24px));max-width:none;padding:0;border:0;background:none;box-shadow:none;border-radius:0;backdrop-filter:none;opacity:1;pointer-events:none;z-index:260}
 .shell-toast{display:flex;align-items:flex-start;gap:10px;max-width:100%;padding:10px 8px 10px 12px;border-radius:12px;pointer-events:auto;text-align:left;
   background:color-mix(in srgb,var(--bg2) 94%,var(--text) 6%);color:var(--text);border:1px solid var(--line2);box-shadow:0 12px 34px rgba(0,0,0,.28);font-size:13px;line-height:1.45;animation:shellIn .2s var(--shell-ease)}
@@ -1050,7 +1055,7 @@ input:focus-visible,select:focus-visible,textarea:focus-visible{outline:none}
 .shell-toast-x .i{width:14px;height:14px}
 
 /* ---- command palette ---- */
-.cmdk{padding:11vh 12px 0}
+.cmdk{padding:max(11vh,var(--sat)) max(12px,var(--sar)) 0 max(12px,var(--sal))}
 .cmdk-box{width:min(680px,100%);max-height:min(620px,74vh);display:flex;flex-direction:column;overflow:hidden;border-radius:16px;background:color-mix(in srgb,var(--bg2) 97%,var(--text) 3%);animation:shellIn .16s var(--shell-ease)}
 .cmdk-box input{flex:none;font-size:16px;padding:16px 18px;min-height:56px}
 .cmdk-list{flex:1;min-height:0;padding:4px 8px 8px;scroll-padding:34px 0 8px}
@@ -1081,8 +1086,8 @@ input:focus-visible,select:focus-visible,textarea:focus-visible{outline:none}
 .shell-keys kbd,.shell-sheet kbd{display:inline-grid;place-items:center;min-width:21px;height:21px;padding:0 6px;border-radius:6px;font:600 11px/1 var(--font);color:var(--soft);background:var(--panel3);border:1px solid var(--line2);border-bottom-width:2px}
 
 /* ---- shortcuts sheet ---- */
-.shell-sheet{position:fixed;inset:0;z-index:210;display:grid;place-items:center;padding:16px;background:rgba(0,0,0,.55);backdrop-filter:blur(6px)}
-.shell-sheet-box{width:min(820px,100%);max-height:min(720px,86dvh);display:flex;flex-direction:column;overflow:hidden;border-radius:16px;border:1px solid var(--line2);background:color-mix(in srgb,var(--bg2) 97%,var(--text) 3%);box-shadow:var(--shadow);animation:shellIn .18s var(--shell-ease)}
+.shell-sheet{position:fixed;inset:0;z-index:210;display:grid;place-items:center;padding:max(16px,var(--sat)) max(16px,var(--sar)) max(16px,var(--sab)) max(16px,var(--sal));background:rgba(0,0,0,.55);backdrop-filter:blur(6px)}
+.shell-sheet-box{width:min(820px,100%);max-height:min(720px,86dvh,100dvh - var(--sat) - var(--sab) - 32px);display:flex;flex-direction:column;overflow:hidden;border-radius:16px;border:1px solid var(--line2);background:color-mix(in srgb,var(--bg2) 97%,var(--text) 3%);box-shadow:var(--shadow);animation:shellIn .18s var(--shell-ease)}
 .shell-sheet header{display:flex;align-items:center;justify-content:space-between;padding:14px 14px 12px 20px;border-bottom:1px solid var(--line)}
 .shell-sheet h2{margin:0;font-size:17px;letter-spacing:-.015em}
 .shell-sheet-body{overflow:auto;padding:16px 20px;columns:2 300px;column-gap:32px}
@@ -1097,13 +1102,13 @@ input:focus-visible,select:focus-visible,textarea:focus-visible{outline:none}
 
 /* ---- phones ---- */
 @media (max-width:940px){
-  .stage{padding-left:max(12px,env(safe-area-inset-left));padding-right:max(12px,env(safe-area-inset-right))}
-  #toast.toast{right:12px;left:12px;width:auto;justify-items:stretch;bottom:calc(max(78px,var(--lift,0px)) + env(safe-area-inset-bottom))}
+  .stage{padding-left:max(12px,var(--sal));padding-right:max(12px,var(--sar))}
+  #toast.toast{right:12px;left:12px;width:auto;justify-items:stretch;bottom:calc(max(78px,var(--lift,0px)) + var(--sab))}
   .subtabs button{min-height:40px}
   .gnav button,.side-link{min-height:44px}
 }
 @media (max-width:640px){
-  .cmdk{padding-top:max(12px,env(safe-area-inset-top))}
+  .cmdk{padding-top:max(12px,var(--sat))}
   .cmdk-box{max-height:min(560px,76dvh)}
   .cmdk-item{min-height:44px}
   .shell-cmdk-foot,.cmdk-item .shell-keys{display:none}
@@ -1120,7 +1125,7 @@ input:focus-visible,select:focus-visible,textarea:focus-visible{outline:none}
   .metrics{grid-template-columns:repeat(auto-fit,minmax(78px,1fr));gap:7px}.metrics:has(>:nth-child(5)):not(:has(>:nth-child(7))){grid-template-columns:repeat(3,1fr)}
   .os-top{gap:6px;padding:6px 10px}.os-top .os-status{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.os-top .btn.tiny{flex:none;width:auto}
   td.runs-what{min-width:200px}.metric{padding:9px 7px}.metric b{font-size:15px}.metric span{font-size:9.5px;letter-spacing:.04em;overflow-wrap:anywhere}
-  .simple .chat-bar{padding-top:4px}.simple-foot{margin-top:5px}.simple-composer{padding-bottom:max(8px,env(safe-area-inset-bottom))}
+  .simple .chat-bar{padding-top:4px}.simple-foot{margin-top:5px}.simple-composer{padding-bottom:max(8px,var(--sab) - 10px)}
   table.data{display:block;overflow-x:auto;-webkit-overflow-scrolling:touch}
 }
 @media (prefers-reduced-motion:reduce){.shell-toast,.cmdk-box,.shell-sheet-box{animation:none!important}}
@@ -1135,7 +1140,6 @@ select:not([multiple]):not([size]){background-size:6px 6px,6px 6px!important;bac
 @media (max-width:940px){
   .top-right{flex:none}
   .subtabs{mask-image:linear-gradient(90deg,transparent 0,#000 10px,#000 calc(100% - 18px),transparent);-webkit-mask-image:linear-gradient(90deg,transparent 0,#000 10px,#000 calc(100% - 18px),transparent)}
-  .mobile-nav{padding-bottom:max(6px,env(safe-area-inset-bottom))}
   .mobile-nav button{min-height:48px;touch-action:manipulation}
 }
 html[data-theme] .seg button.on,html[data-theme] .seg button.active,html[data-theme] .seg .on,html[data-theme] .seg .active{color:var(--on-accent-solid,#0b0f18)}

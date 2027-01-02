@@ -22,6 +22,7 @@
     "dist:mac": "electron-builder --mac --publish never",
     "dist:dir": "electron-builder --dir --publish never",
     "test:cdn": "node --test test/cdn.e2e.mjs",
+    "test:phone": "node --test --test-concurrency=1 test/phone.e2e.mjs",
     "build:web": "node scripts/build-web.mjs"
   },
   "build": {

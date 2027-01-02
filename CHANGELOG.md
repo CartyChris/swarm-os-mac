@@ -4,7 +4,10 @@ What changed in SWARM OS, newest first. The format follows [Keep a Changelog](ht
 
 ## [Unreleased]
 
-Nothing yet.
+### Fixed
+
+- On an iPhone, from the Home Screen, the top bar sat under the clock and could not be pressed. It now starts below the status bar, and so do the menu, the chat list, the preview panel, sheets and the simple window.
+- The bar at the bottom leaves less empty room under its words.
 
 ## [1.3.0] - Unreleased
 
