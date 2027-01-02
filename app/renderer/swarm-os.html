@@ -1238,6 +1238,60 @@ html[data-glass] .board-col{box-shadow:0 1px 2px rgba(0,0,0,.08)}
 .usage-note{margin:10px 0 0}.usage-pace{margin:0 0 14px;font-size:13.5px}
 .usage-empty p{max-width:56ch;margin:6px auto 12px}
 .insight-dupe{border:1px solid var(--line2);border-radius:var(--r3);padding:10px 12px;margin-bottom:8px;font-size:12.5px}.insight-dupe p{margin:0 0 6px}
+/* ---------- phones, as an app ----------
+   The bars stand still and one area scrolls between them, so nothing drags the whole app about. */
+@media screen and (max-width:940px),screen and (pointer:coarse) and (max-height:500px){
+  html,body{height:100%;overflow:hidden;overscroll-behavior:none}
+  .shell{height:var(--app-h,var(--app-full,100dvh));min-height:0;overflow:hidden;overflow:clip;grid-template-rows:minmax(0,1fr)}
+  .main{min-height:0;height:100%}
+  .side{height:100%}
+  .stage{flex:1;min-height:0;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;grid-auto-rows:max-content}
+  .simple{height:var(--app-h,var(--app-full,100dvh))}
+  /* A chat fills the screen: its messages scroll and the message box stays put. What else the view has is below. */
+  .stage>.grid.view-fit{display:flex;flex-direction:column;height:100%;min-height:0}
+  .stage>.view-fit>*{flex:none}
+  .stage>.view-fit>.chat-layout,.stage>.view-fit>.chat-shell{flex:1 0 360px}
+  .stage>.view-fit>.chat-layout{display:block;height:auto}
+  .stage>.view-fit .chat-shell{min-height:0}
+  .stage>.view-fit>.chat-layout>.chat-shell{height:100%}
+  .stage>.view-fit>.chat-layout>.side-panel{margin-top:var(--gap);padding-bottom:calc(68px + var(--nav-pad))}
+  .stage>.view-fit .messages{max-height:none;min-height:0}
+  /* The keyboard is up: the app is as tall as what is left above it. */
+  html[data-kb=on]{--sab:0px}
+  html[data-kb=on] .mobile-nav{display:none}
+  html[data-kb=on] .stage{padding-bottom:12px}
+  html[data-kb=on] .stage>.view-fit>.page-head{display:none}
+  html[data-kb=on] .stage>.view-fit>.chat-layout,html[data-kb=on] .stage>.view-fit>.chat-shell{flex-basis:200px}
+}
+/* From the Home Screen the whole screen is ours, and only vh says how tall that is on every iPhone. */
+@media (display-mode:standalone) and (pointer:coarse){:root{--app-full:100vh}}
+@media screen and (max-height:500px) and (pointer:coarse){
+  .stage>.view-fit>.chat-layout,.stage>.view-fit>.chat-shell{flex-basis:260px}
+  .page-head p{display:none}
+}
+/* ---------- phones: room to read and to tap ---------- */
+@media (max-width:640px){
+  .page-head p{-webkit-line-clamp:unset;display:block}
+  .page-head:not(.slides)>.ph-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+  .page-head:not(.slides)>.ph-actions>*{min-height:44px;width:100%;margin:0}
+  .page-head:not(.slides)>.ph-actions>:first-child:nth-last-child(odd){grid-column:1/-1}
+  /* Figures in rows with no hole: three across, and a last row of one or two shares the width. */
+  .metrics,.metrics:has(>:nth-child(5)):not(:has(>:nth-child(7))){grid-template-columns:repeat(6,minmax(0,1fr))}
+  .metrics>*{grid-column:span 2}
+  .metrics>:nth-child(3n+2):last-child,.metrics>:nth-child(3n+1):nth-last-child(2){grid-column:span 3}
+  .metrics:has(>:nth-child(3n+1):last-child)>:nth-last-child(-n+4){grid-column:span 3}
+  .metrics>:only-child{grid-column:1/-1}
+  .panel>.panel-title:last-child{margin-bottom:0}
+  .composer-row>select{min-width:0!important;flex:1 1 40%!important}
+  .composer-row>select:first-child{flex-basis:100%!important}
+}
+@media (pointer:coarse){
+  .btn{min-height:40px}
+  .btn.small{min-height:36px}
+  .btn.tiny{min-height:32px}
+  input:not([type=checkbox]):not([type=radio]):not([type=range]),select,textarea{font-size:16px}
+  button,a,label,summary,select,input{touch-action:manipulation}
+}
 /* A page under test. It has to count as on screen, or the browser would pause its animation. */
 .probe-frame{position:fixed;left:0;top:0;width:390px;height:720px;border:0;opacity:0;pointer-events:none;z-index:-1}
 </style>
@@ -16113,6 +16167,7 @@ function draw() {
     ? { id: ae.id, s: ae.selectionStart, e: ae.selectionEnd, v: ae.value, t: ae.type } : null;
   const back = !keep && focusMark(ae);
   MSGS.nodes = new Map($$("#messages>[data-mid]").map(n => [n.dataset.mid, n]));
+  const oldStage = $("#stage"), stageAt = oldStage && { view: oldStage.dataset.view, top: oldStage.scrollTop };
 
   if (state.layout === "simple") {
     document.body.dataset.layout = "simple";
@@ -16125,7 +16180,7 @@ function draw() {
     state.groupLast = { ...(state.groupLast || {}), [g.id]: state.view };
     PULSE.unseen[g.id] = 0;
     d.dataset.side = sideMode();
-    appHtml(`<div class="shell">${renderRail()}<div class="main">${renderTopbar(g)}<div class="stage" id="stage">${renderView()}</div></div></div>`
+    appHtml(`<div class="shell">${renderRail()}<div class="main">${renderTopbar(g)}<div class="stage" id="stage" data-view="${esc(state.view)}">${renderView()}</div></div></div>`
       + (state.sideDrawer ? `<div class="side-scrim" data-action="side-toggle"></div>` : "") + renderChatsDrawer() + sheetHtml());
     // Rewrite the bottom bar only when it changes: replacing a button between
     // finger-down and finger-up turns the tap into a click on the bar itself.
@@ -16135,6 +16190,8 @@ function draw() {
     if (navHtml !== state._navHtml) { state._navHtml = navHtml; $("#mobileNav").innerHTML = navHtml }
   }
 
+  const stage = $("#stage");
+  if (stage && stageAt) stage.scrollTop = stageAt.view === stage.dataset.view ? stageAt.top : 0;
   if (state.draft !== undefined && $("#chatInput")) $("#chatInput").value = state.draft;
   if (back) focusBack(back);
   if (keep) {
@@ -17674,7 +17731,7 @@ function searchToText(root, words) {
   const el = hit ? hit.startContainer.parentElement.closest("pre,.rowitem,.agent-card,.panel,.nb-node") || root : root;
   if (!el.hasAttribute("tabindex")) el.tabIndex = -1;
   el.focus({ preventScroll: true });
-  if (!hit) return root.id === "stage" ? window.scrollTo({ top: 0, behavior: "instant" }) : el.scrollIntoView({ block: "center", behavior: "instant" });   // the stage starts under the sticky bar
+  if (!hit) return root.id === "stage" ? (window.scrollTo({ top: 0, behavior: "instant" }), root.scrollTo({ top: 0, behavior: "instant" })) : el.scrollIntoView({ block: "center", behavior: "instant" });   // the stage starts under the sticky bar
   const sel = getSelection(); sel.removeAllRanges(); sel.addRange(hit);
   for (let x = hit.startContainer.parentElement; x; x = x.parentElement) if (x.scrollHeight > x.clientHeight + 4 && (x === document.scrollingElement || /auto|scroll/.test(getComputedStyle(x).overflowY))) {
     const a = hit.getBoundingClientRect(), top = x === document.scrollingElement ? 0 : x.getBoundingClientRect().top;
@@ -17697,7 +17754,7 @@ function gotoRef(ref) {
   if (kind === "audit") { state.auditFilter = { ...(state.auditFilter || {}), ref: ref.slice(6) }; return go("activity") }
   if (kind === "view") return go(a);
 }
-function go(view) { state.sideDrawer = false; sheetClose(); state.view = view; state.selectedRun = null; render(); window.scrollTo({ top: 0, behavior: state.skin.motion === "none" ? "auto" : "smooth" }) }
+function go(view) { state.sideDrawer = false; sheetClose(); state.view = view; state.selectedRun = null; render(); const to = { top: 0, behavior: state.skin.motion === "none" ? "auto" : "smooth" }; window.scrollTo(to); $("#stage")?.scrollTo(to) }
 function newSession(opts = {}) {
   const s = { id: uid("sess"), title: opts.temporary ? "Temporary chat" : "New session", created: ts(), updated: ts(), messages: [], temporary: !!opts.temporary };
   state.sessions.unshift(s); state.currentSessionId = s.id; state.currentSwarmId = null;
@@ -21585,6 +21642,23 @@ function chatBar() {
 /* The box is as tall as its words. In the simple window it starts at one line, so the chat keeps the room. */
 function chatFit(el) { const low = state.layout === "simple" ? 37 : 82; el.style.height = "auto"; el.style.height = Math.min(280, Math.max(low, el.scrollHeight)) + "px" }
 function chatJump() { return `<div class="chat-jumpwrap"><button id="chatJump" class="btn small chat-jump" data-action="chat-jump" hidden>${I.arrowDown} <span>Jump to latest</span></button></div>${chatHook()}` }
+/* The iPhone keyboard covers the page instead of shrinking it, then slides the page up to show the field, which
+   takes the header with it. Size the app to what is left above the keys, and put the page back. */
+function phoneKeyboard() {
+  const v = window.visualViewport, root = document.documentElement; if (!v) return;
+  const typing = !!document.activeElement?.matches?.("textarea,[contenteditable]:not([contenteditable=false]),input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=button]):not([type=submit]):not([type=file]):not([type=color])");
+  const open = typing && v.scale < 1.05 && Math.max(window.innerHeight, root.clientHeight) - v.height > 120 && matchMedia("(max-width: 940px), (pointer: coarse)").matches;
+  const was = root.dataset.kb === "on";
+  if (!open && !was) return;
+  if (open) { root.style.setProperty("--app-h", Math.round(v.height) + "px"); root.dataset.kb = "on" }
+  else { root.style.removeProperty("--app-h"); delete root.dataset.kb }
+  if (window.scrollY) window.scrollTo(0, 0);
+  if (open && !was) requestAnimationFrame(() => document.activeElement?.scrollIntoView?.({ block: "nearest" }));
+}
+if (window.visualViewport) for (const t of ["resize", "scroll"]) window.visualViewport.addEventListener(t, phoneKeyboard);
+document.addEventListener("focusin", () => setTimeout(phoneKeyboard, 60));
+document.addEventListener("focusout", () => setTimeout(phoneKeyboard, 60));
+
 function chatScroller() { const m = $("#messages"); return !m ? null : m.scrollHeight > m.clientHeight + 4 ? m : state.layout === "simple" ? document.scrollingElement : m }
 /* Where the reader is: null at the end of the chat, else how far down. */
 function chatPlace() { const sc = chatScroller(); if (!sc) return; CHATX.top = sc.scrollHeight - sc.scrollTop - sc.clientHeight < 90 ? null : sc.scrollTop; chatJumpPaint() }

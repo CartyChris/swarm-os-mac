@@ -59,11 +59,12 @@ async function phoneChrome(page, p) {
   }, p);
 }
 
-async function open(browser, t, name) {
+async function open(browser, t, name, init) {
   const p = PHONES[name];
   const ctx = await browser.newContext({ viewport: { width: p.width, height: p.height }, deviceScaleFactor: 2, hasTouch: true, serviceWorkers: "block" });
   t.after(() => ctx.close());
   const page = await ctx.newPage();
+  if (init) await page.addInitScript(init);
   const errors = [];
   // Blocking service workers makes Playwright touch them inside the sealed preview frames too; that complaint is its own.
   page.on("pageerror", (e) => { if (!/sandboxed and lacks/.test(e.message)) errors.push(e.message); });
@@ -91,6 +92,80 @@ const covered = (page, p, within) => page.evaluate(([p, within]) => {
   return bad;
 }, [p, within]);
 
+const VIEWS = ["orchestrator", "chat", "board", "swarm", "multiplayer", "tasks", "dod", "jev", "router", "arena",
+  "artifacts", "linuxos", "terminal", "desktop", "automations", "workflows", "workspace", "ops", "sandbox",
+  "memory", "dreams", "activity", "usage", "monitor", "trace", "evals", "runs",
+  "browser", "tools", "skills", "library", "bridge", "providers", "free", "studio", "backup"];
+
+/** The keyboard of a phone: the page keeps its height and only the part you can see gets shorter. */
+const KEYBOARD = `(() => {
+  const v = new EventTarget();
+  window.__keys = 0;
+  Object.defineProperties(v, { height: { get: () => innerHeight - window.__keys }, width: { get: () => innerWidth }, offsetTop: { get: () => 0 }, offsetLeft: { get: () => 0 }, scale: { get: () => 1 } });
+  Object.defineProperty(window, "visualViewport", { configurable: true, get: () => v });
+})()`;
+
+function appTests(engineName, browser) {
+  test(`${engineName}: every screen fits a phone, and only the middle scrolls`, async (t) => {
+    const { page, p, errors } = await open(browser, t, "air");
+    const problems = [], cut = [];
+    for (const view of VIEWS) {
+      await show(page, "advanced", view);
+      await page.waitForTimeout(120);
+      await phoneChrome(page, p);
+      await page.screenshot({ path: path.join(outDir, `${engineName}-view-${view}.png`) });
+      const r = await page.evaluate(() => {
+        const page = document.scrollingElement, stage = document.querySelector("#stage"), bar = document.querySelector(".topbar");
+        stage.scrollTop = stage.scrollHeight;
+        const nav = document.querySelector("#mobileNav").getBoundingClientRect(), last = [...stage.querySelectorAll("*")].filter((e) => e.getClientRects().length && !e.closest("[style*='position:absolute']"));
+        const lowest = Math.max(0, ...last.filter((e) => !e.children.length).map((e) => { let b = e.getBoundingClientRect().bottom; for (let x = e.parentElement; x && x !== stage; x = x.parentElement) if (/auto|scroll|hidden|clip/.test(getComputedStyle(x).overflowY)) b = Math.min(b, x.getBoundingClientRect().bottom); return b; }));
+        const cut = [...stage.querySelectorAll("h2,h3,h4,p,button,.btn,.metric b,.metric span,label")].filter((e) => { const c = getComputedStyle(e); return e.clientWidth && c.overflow !== "visible" && (e.scrollWidth > e.clientWidth + 1 || e.scrollHeight > e.clientHeight + 2); }).map((e) => e.textContent.trim().slice(0, 40));
+        page.scrollTop = 400;
+        return { pageMoved: page.scrollTop, barTop: bar.getBoundingClientRect().top, wide: Math.max(page.scrollWidth - innerWidth, stage.scrollWidth - stage.clientWidth), hidden: Math.round(lowest - nav.top), cut };
+      });
+      await page.screenshot({ path: path.join(outDir, `${engineName}-view-${view}-end.png`) });
+      await page.evaluate(() => document.getElementById("fake-phone").remove());
+      if (r.pageMoved) problems.push(`${view}: the whole page scrolls`);
+      if (r.barTop !== 0) problems.push(`${view}: the top bar moved to ${r.barTop}`);
+      if (r.wide > 1) problems.push(`${view}: ${r.wide}px too wide`);
+      if (r.hidden > 1) problems.push(`${view}: ${r.hidden}px of the end stays under the bottom bar`);
+      if (r.cut.length) cut.push(`${view}: ${r.cut.join(" | ")}`);
+    }
+    if (cut.length) console.log("Cut off text:\n" + cut.join("\n"));
+    assert.deepEqual(problems, []);
+    assert.deepEqual(errors, []);
+  });
+
+  test(`${engineName}: a redraw keeps your place, and another screen starts at its top`, async (t) => {
+    const { page } = await open(browser, t, "air");
+    await show(page, "advanced", "providers");
+    const at = await page.evaluate(() => { const s = document.querySelector("#stage"); s.scrollTop = 500; SWARM.render(); return document.querySelector("#stage").scrollTop; });
+    assert.equal(at, 500);
+    await page.click('#mobileNav [data-gnav="memory"]');
+    assert.equal(await page.evaluate(() => document.querySelector("#stage").scrollTop), 0);
+  });
+
+  for (const layout of ["advanced", "simple"]) {
+    test(`${engineName}: with the keyboard up, the header and the message box stay on screen (${layout})`, async (t) => {
+      const { page, p } = await open(browser, t, "air", KEYBOARD);
+      for (const view of layout === "simple" ? ["orchestrator"] : ["orchestrator", "chat"]) {
+        await show(page, layout, view);
+        await page.focus("#chatInput");
+        await page.evaluate(() => { window.__keys = 380; visualViewport.dispatchEvent(new Event("resize")); });
+        await page.waitForTimeout(200);
+        const r = await page.evaluate((header) => ({ head: document.querySelector(header).getBoundingClientRect().top, box: document.querySelector("#chatInput").getBoundingClientRect(), nav: document.querySelector("#mobileNav").getClientRects().length, left: innerHeight - window.__keys }), layout === "simple" ? ".simple-bar" : ".topbar");
+        await page.screenshot({ path: path.join(outDir, `${engineName}-keyboard-${layout}-${view}.png`) });
+        assert.equal(r.head, 0, `${view}: header moved`);
+        assert.ok(r.box.top >= p.sat && r.box.bottom <= r.left + 1, `${view}: the message box is at ${Math.round(r.box.top)} to ${Math.round(r.box.bottom)}, the keyboard starts at ${r.left}`);
+        assert.equal(r.nav, 0, `${view}: the bottom bar sits on the keyboard`);
+        await page.evaluate(() => { document.activeElement.blur(); window.__keys = 0; visualViewport.dispatchEvent(new Event("resize")); });
+        await page.waitForTimeout(200);
+        assert.equal(await page.evaluate(() => document.documentElement.dataset.kb || ""), "");
+      }
+    });
+  }
+}
+
 for (const [engineName, engine, options] of [["chromium", chromium, { executablePath: CHROME }], ["webkit", webkit, {}]]) {
   let browser;
   try { browser = await engine.launch(options); } catch (e) {
@@ -99,6 +174,7 @@ for (const [engineName, engine, options] of [["chromium", chromium, { executable
     continue;
   }
   after(() => browser.close());
+  appTests(engineName, browser);
 
   for (const name of Object.keys(PHONES)) {
     test(`${engineName} ${name}: the bars stay clear of the clock and the home bar`, async (t) => {
