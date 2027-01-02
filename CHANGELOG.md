@@ -4,7 +4,15 @@ What changed in SWARM OS, newest first. The format follows [Keep a Changelog](ht
 
 ## [Unreleased]
 
-Nothing yet.
+### Changed
+
+- On a phone the top and bottom bars stand still and one area scrolls between them. A chat fills the screen with its message box in view, and the keyboard leaves the header where it is.
+- Ledes show whole, buttons and figures sit in even rows, buttons are taller to tap, and menus are solid enough to read.
+
+### Fixed
+
+- On an iPhone, from the Home Screen, the top bar sat under the clock and could not be pressed. It now starts below the status bar, and so do the menu, the chat list, the preview panel, sheets and the simple window.
+- The bar at the bottom leaves less empty room under its words.
 
 ## [1.3.0] - Unreleased
 

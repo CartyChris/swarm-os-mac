@@ -46,6 +46,33 @@ jobs:
         env:
           SMOKE_NO_SANDBOX: "1"
 
+  phone:
+    name: iPhone layout (Chromium + WebKit)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
+      - name: Install Safari's engine
+        run: npx playwright-core install --with-deps webkit
+      - name: Safe areas at iPhone sizes
+        run: npm run test:phone
+        env:
+          CHROME_PATH: /usr/bin/google-chrome
+          REQUIRE_ENGINES: "1"
+      - name: Keep the pictures
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: phone-screens
+          path: test-results/phone/
+
   mac:
     name: macOS app (build + smoke)
     needs: test
