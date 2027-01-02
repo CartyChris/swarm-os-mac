@@ -117,7 +117,7 @@ function appTests(engineName, browser) {
       const r = await page.evaluate(() => {
         const page = document.scrollingElement, stage = document.querySelector("#stage"), bar = document.querySelector(".topbar");
         stage.scrollTop = stage.scrollHeight;
-        const nav = document.querySelector("#mobileNav").getBoundingClientRect(), last = [...stage.querySelectorAll("*")].filter((e) => e.getClientRects().length && !e.closest("[style*='position:absolute']"));
+        const nav = document.querySelector("#mobileNav").getBoundingClientRect(), last = [...stage.querySelectorAll("*")].filter((e) => e.getClientRects().length && (!e.checkVisibility || e.checkVisibility()) && !e.closest("[style*='position:absolute']"));
         const lowest = Math.max(0, ...last.filter((e) => !e.children.length).map((e) => { let b = e.getBoundingClientRect().bottom; for (let x = e.parentElement; x && x !== stage; x = x.parentElement) if (/auto|scroll|hidden|clip/.test(getComputedStyle(x).overflowY)) b = Math.min(b, x.getBoundingClientRect().bottom); return b; }));
         const cut = [...stage.querySelectorAll("h2,h3,h4,p,button,.btn,.metric b,.metric span,label")].filter((e) => { const c = getComputedStyle(e); return e.clientWidth && c.overflow !== "visible" && (e.scrollWidth > e.clientWidth + 1 || e.scrollHeight > e.clientHeight + 2); }).map((e) => e.textContent.trim().slice(0, 40));
         page.scrollTop = 400;
@@ -129,6 +129,13 @@ function appTests(engineName, browser) {
       if (r.barTop !== 0) problems.push(`${view}: the top bar moved to ${r.barTop}`);
       if (r.wide > 1) problems.push(`${view}: ${r.wide}px too wide`);
       if (r.hidden > 1) problems.push(`${view}: ${r.hidden}px of the end stays under the bottom bar`);
+      const tab = await page.evaluate(() => { const nav = document.querySelector(".topbar .subtabs"), on = nav.querySelector("button.active"); const a = nav.getBoundingClientRect(), b = on.getBoundingClientRect(); return b.left >= a.left - 1 && b.right <= a.right + 1; });
+      if (!tab) problems.push(`${view}: its tab is out of sight`);
+      if (view === "orchestrator" || view === "chat") {
+        const room = await page.evaluate(() => { document.querySelector("#stage").scrollTop = 0; const m = document.querySelector("#messages"), send = document.querySelector('.composer [data-action="send"]'), nav = document.querySelector("#mobileNav").getBoundingClientRect(); return { messages: m.clientHeight, send: send.getBoundingClientRect().bottom, nav: nav.top }; });
+        if (room.messages < 120) problems.push(`${view}: only ${room.messages}px for messages`);
+        if (room.send > room.nav + 1) problems.push(`${view}: Send is under the bottom bar`);
+      }
       if (r.cut.length) cut.push(`${view}: ${r.cut.join(" | ")}`);
     }
     if (cut.length) console.log("Cut off text:\n" + cut.join("\n"));
@@ -153,10 +160,11 @@ function appTests(engineName, browser) {
         await page.focus("#chatInput");
         await page.evaluate(() => { window.__keys = 380; visualViewport.dispatchEvent(new Event("resize")); });
         await page.waitForTimeout(200);
-        const r = await page.evaluate((header) => ({ head: document.querySelector(header).getBoundingClientRect().top, box: document.querySelector("#chatInput").getBoundingClientRect(), nav: document.querySelector("#mobileNav").getClientRects().length, left: innerHeight - window.__keys }), layout === "simple" ? ".simple-bar" : ".topbar");
+        const r = await page.evaluate((header) => ({ head: document.querySelector(header).getBoundingClientRect().top, box: document.querySelector("#chatInput").getBoundingClientRect(), send: document.querySelector('[data-action="send"]').getBoundingClientRect().bottom, nav: document.querySelector("#mobileNav").getClientRects().length, left: innerHeight - window.__keys }), layout === "simple" ? ".simple-bar" : ".topbar");
         await page.screenshot({ path: path.join(outDir, `${engineName}-keyboard-${layout}-${view}.jpg`), type: "jpeg", quality: 60, scale: "css" });
         assert.equal(r.head, 0, `${view}: header moved`);
         assert.ok(r.box.top >= p.sat && r.box.bottom <= r.left + 1, `${view}: the message box is at ${Math.round(r.box.top)} to ${Math.round(r.box.bottom)}, the keyboard starts at ${r.left}`);
+        assert.ok(r.send <= r.left + 1, `${view}: Send ends at ${Math.round(r.send)}, the keyboard starts at ${r.left}`);
         assert.equal(r.nav, 0, `${view}: the bottom bar sits on the keyboard`);
         await page.evaluate(() => { document.activeElement.blur(); window.__keys = 0; visualViewport.dispatchEvent(new Event("resize")); });
         await page.waitForTimeout(200);

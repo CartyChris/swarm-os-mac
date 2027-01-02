@@ -1248,26 +1248,37 @@ html[data-glass] .board-col{box-shadow:0 1px 2px rgba(0,0,0,.08)}
   .stage{flex:1;min-height:0;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;grid-auto-rows:max-content}
   .simple{height:var(--app-h,var(--app-full,100dvh))}
   /* A chat fills the screen: its messages scroll and the message box stays put. What else the view has is below. */
+  .stage:has(>.view-fit){grid-template-rows:100%}
   .stage>.grid.view-fit{display:flex;flex-direction:column;height:100%;min-height:0}
   .stage>.view-fit>*{flex:none}
-  .stage>.view-fit>.chat-layout,.stage>.view-fit>.chat-shell{flex:1 0 360px}
+  .stage>.view-fit>.chat-layout,.stage>.view-fit>.chat-shell{flex:1 0 420px}
   .stage>.view-fit>.chat-layout{display:block;height:auto}
   .stage>.view-fit .chat-shell{min-height:0}
   .stage>.view-fit>.chat-layout>.chat-shell{height:100%}
   .stage>.view-fit>.chat-layout>.side-panel{margin-top:var(--gap);padding-bottom:calc(68px + var(--nav-pad))}
   .stage>.view-fit .messages{max-height:none;min-height:0}
+  .stage>.view-fit .composer{padding:8px 10px;gap:6px}
+  .stage>.view-fit .composer textarea{min-height:68px;max-height:30dvh}
+  .stage>.view-fit .composer-row{flex-wrap:nowrap;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:none}
+  .stage>.view-fit .composer-row::-webkit-scrollbar{display:none}
+  .stage>.view-fit .composer-row>*{flex:none}
+  .stage>.view-fit .composer-row>select{flex:1 0 auto!important;min-width:0!important;width:auto}
   /* The keyboard is up: the app is as tall as what is left above it. */
   html[data-kb=on]{--sab:0px}
   html[data-kb=on] .mobile-nav{display:none}
   html[data-kb=on] .stage{padding-bottom:12px}
-  html[data-kb=on] .stage>.view-fit>.page-head{display:none}
-  html[data-kb=on] .stage>.view-fit>.chat-layout,html[data-kb=on] .stage>.view-fit>.chat-shell{flex-basis:200px}
+  html[data-kb=on] .stage>.view-fit>.page-head,html[data-kb=on] .stage>.view-fit>.chat-layout>.side-panel,
+  html[data-kb=on] .stage>.view-fit .composer-row:has(>select){display:none}
+  html[data-kb=on] .stage>.view-fit>.chat-layout,html[data-kb=on] .stage>.view-fit>.chat-shell{flex:1 1 0;min-height:0}
+  html[data-kb=on] .stage>.view-fit .composer textarea{min-height:52px;max-height:96px}
 }
 /* From the Home Screen the whole screen is ours, and only vh says how tall that is on every iPhone. */
 @media (display-mode:standalone) and (pointer:coarse){:root{--app-full:100vh}}
 @media screen and (max-height:500px) and (pointer:coarse){
-  .stage>.view-fit>.chat-layout,.stage>.view-fit>.chat-shell{flex-basis:260px}
-  .page-head p{display:none}
+  .stage>.view-fit>.chat-layout,.stage>.view-fit>.chat-shell{flex-basis:230px}
+  .page-head p,.stage>.view-fit>.page-head h2{display:none}
+  .stage>.view-fit .composer textarea{min-height:48px;max-height:72px}
+  .metric b{font-size:15px}
 }
 /* ---------- phones: room to read and to tap ---------- */
 @media (max-width:640px){
@@ -1282,8 +1293,14 @@ html[data-glass] .board-col{box-shadow:0 1px 2px rgba(0,0,0,.08)}
   .metrics:has(>:nth-child(3n+1):last-child)>:nth-last-child(-n+4){grid-column:span 3}
   .metrics>:only-child{grid-column:1/-1}
   .panel>.panel-title:last-child{margin-bottom:0}
-  .composer-row>select{min-width:0!important;flex:1 1 40%!important}
-  .composer-row>select:first-child{flex-basis:100%!important}
+}
+@media (max-width:940px){
+  /* Long button names take a second line instead of running out of their button. */
+  .ph-actions .btn{white-space:normal;line-height:1.25}
+  .slides>.ph-actions .btn{white-space:nowrap}
+  /* Menus and the bottom bar are solid enough to read, whatever is behind them. */
+  .side,.chats-drawer,html[data-glass=on] .side{background:color-mix(in srgb,var(--bg2) 96%,transparent)}
+  .mobile-nav,html[data-glass=on] .mobile-nav{background:color-mix(in srgb,var(--bg) 90%,transparent)}
 }
 @media (pointer:coarse){
   .btn{min-height:40px}
@@ -16192,6 +16209,7 @@ function draw() {
 
   const stage = $("#stage");
   if (stage && stageAt) stage.scrollTop = stageAt.view === stage.dataset.view ? stageAt.top : 0;
+  shellTabIntoView();
   if (state.draft !== undefined && $("#chatInput")) $("#chatInput").value = state.draft;
   if (back) focusBack(back);
   if (keep) {
@@ -16359,7 +16377,7 @@ function renderOrchestrator() {
               ${Object.entries(ORCH_PRESETS).map(([k, p]) => `<option value="${k}" ${state.settings.preset === k ? "selected" : ""}>${esc(p.label)}</option>`).join("")}
             </select>
           </div>
-          <textarea id="chatInput" rows="3" placeholder="Ask for something real. &quot;Audit the files I imported for auth bugs and give me patches.&quot; · &quot;Research the current state of X and tell me what&#39;s actually settled.&quot; · &quot;/ops vuln&quot; to jump straight to a lane."></textarea>
+          <textarea id="chatInput" rows="3" placeholder="${window.innerWidth < 640 ? "Ask for something real." : `Ask for something real. &quot;Audit the files I imported for auth bugs and give me patches.&quot; · &quot;Research the current state of X and tell me what&#39;s actually settled.&quot; · &quot;/ops vuln&quot; to jump straight to a lane.`}"></textarea>
           <div class="composer-row">
             ${busy
               ? `<button class="btn danger" data-action="stop">Stop</button><button class="btn" data-action="send" title="Sends when this run ends">Queue</button><span class="typing"><i></i><i></i><i></i></span><span class="subtle" data-run-line>${runLine()}</span>`
@@ -21559,7 +21577,7 @@ function shellOnAccent(a, b) { const worst = (t) => Math.min(shellContrast(t, a)
 function shellTabIntoView() {
   const nav = $(".topbar .subtabs"), on = nav?.querySelector("button.active"); if (!on) return;
   const l = on.offsetLeft - nav.offsetLeft, r = l + on.offsetWidth;
-  if (l < nav.scrollLeft) nav.scrollLeft = Math.max(0, l - 16); else if (r > nav.scrollLeft + nav.clientWidth) nav.scrollLeft = r - nav.clientWidth + 16;
+  if (l < nav.scrollLeft) nav.scrollLeft = Math.max(0, l - 16); else if (r > nav.scrollLeft + nav.clientWidth - 20) nav.scrollLeft = r - nav.clientWidth + 24;
 }
 
 
@@ -21640,7 +21658,7 @@ function chatBar() {
     : `<button class="btn tiny" data-action="chat-find">${I.search} Find</button><button class="btn tiny" data-action="chat-copy-all">${I.copy} Copy chat</button>`}</div>`;
 }
 /* The box is as tall as its words. In the simple window it starts at one line, so the chat keeps the room. */
-function chatFit(el) { const low = state.layout === "simple" ? 37 : 82; el.style.height = "auto"; el.style.height = Math.min(280, Math.max(low, el.scrollHeight)) + "px" }
+function chatFit(el) { const phone = matchMedia("(max-width: 940px)").matches, low = state.layout === "simple" ? 37 : phone ? 52 : 82; el.style.height = "auto"; el.style.height = Math.min(280, Math.max(low, el.scrollHeight)) + "px" }
 function chatJump() { return `<div class="chat-jumpwrap"><button id="chatJump" class="btn small chat-jump" data-action="chat-jump" hidden>${I.arrowDown} <span>Jump to latest</span></button></div>${chatHook()}` }
 /* The iPhone keyboard covers the page instead of shrinking it, then slides the page up to show the field, which
    takes the header with it. Size the app to what is left above the keys, and put the page back. */
