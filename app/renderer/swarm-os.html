@@ -1271,6 +1271,7 @@ html[data-glass] .board-col{box-shadow:0 1px 2px rgba(0,0,0,.08)}
   html[data-kb=on] .stage>.view-fit .composer-row:has(>select){display:none}
   html[data-kb=on] .stage>.view-fit>.chat-layout,html[data-kb=on] .stage>.view-fit>.chat-shell{flex:1 1 0;min-height:0}
   html[data-kb=on] .stage>.view-fit .composer textarea{min-height:52px;max-height:96px}
+  html[data-kb=on] .slash-pop{max-height:min(320px,var(--app-h) - var(--sat) - 190px)}   /* the @ list stops below the clock */
 }
 /* From the Home Screen the whole screen is ours, and only vh says how tall that is on every iPhone. */
 @media (display-mode:standalone) and (pointer:coarse){:root{--app-full:100vh}}
