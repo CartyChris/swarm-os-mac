@@ -65,7 +65,8 @@ async function open(browser, t, name) {
   t.after(() => ctx.close());
   const page = await ctx.newPage();
   const errors = [];
-  page.on("pageerror", (e) => errors.push(e.message));
+  // Blocking service workers makes Playwright touch them inside the sealed preview frames too; that complaint is its own.
+  page.on("pageerror", (e) => { if (!/sandboxed and lacks/.test(e.message)) errors.push(e.message); });
   await page.goto(base);
   await page.waitForFunction(() => window.SWARM?.state?.ready, null, { timeout: 30000 });
   await page.addStyleTag({ content: `:root{--sat:${p.sat}px!important;--sar:${p.sar}px!important;--sab:${p.sab}px!important;--sal:${p.sal}px!important}*{animation:none!important;transition:none!important}` });
@@ -102,7 +103,7 @@ for (const [engineName, engine, options] of [["chromium", chromium, { executable
   for (const name of Object.keys(PHONES)) {
     test(`${engineName} ${name}: the bars stay clear of the clock and the home bar`, async (t) => {
       const { page, p, errors } = await open(browser, t, name);
-      const shot = async (label) => { await phoneChrome(page, p); await page.screenshot({ path: path.join(outDir, `${engineName}-${name}-${label}.png`) }); await page.evaluate(() => document.getElementById("fake-phone").remove()); };
+      const shot = async (label) => { await phoneChrome(page, p); await page.screenshot({ path: path.join(outDir, `${engineName}-${name}-${label}.jpg`), type: "jpeg", quality: 70, scale: label === "providers" && name === "air" ? "device" : "css" }); await page.evaluate(() => document.getElementById("fake-phone").remove()); };
       const problems = [];
       const check = async (label, within) => { for (const b of await covered(page, p, within)) problems.push(`${label}: ${b}`); };
 
